@@ -177,6 +177,8 @@ public sealed class EnrollmentUseCaseTests
             Task.FromResult(_findCalls++ == 0
                 ? null
                 : Enrollments.SingleOrDefault(e => e.UserId == userId && e.CourseVersionId == courseVersionId));
+        Task<Enrollment?> IEnrollmentRepository.FindByIdAsync(Guid enrollmentId, CancellationToken ct) =>
+            Task.FromResult(Enrollments.SingleOrDefault(e => e.Id == enrollmentId));
         public void Add(Enrollment enrollment) => _pending.Add(enrollment);
         public Task<IReadOnlyList<EnrollmentDto>> ListAsync(Guid userId, CancellationToken ct) => Task.FromResult(Listed);
     }

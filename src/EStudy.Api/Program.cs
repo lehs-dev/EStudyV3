@@ -66,7 +66,11 @@ app.UseExceptionHandler(error => error.Run(async ctx =>
 {
     var exception = ctx.Features.Get<IExceptionHandlerFeature>()?.Error;
     if (exception is UseCaseException ex)
-        await Results.Problem(statusCode: ex.Status, title: ex.Message, extensions: new Dictionary<string, object?> { ["code"] = ex.Code }).ExecuteAsync(ctx);
+    {
+        var extensions = new Dictionary<string, object?> { ["code"] = ex.Code };
+        if (ex.Details is not null) foreach (var (key, value) in ex.Details) extensions[key] = value;
+        await Results.Problem(statusCode: ex.Status, title: ex.Message, extensions: extensions).ExecuteAsync(ctx);
+    }
     else if (exception is BadHttpRequestException badRequest)
         await Results.Problem(statusCode: badRequest.StatusCode).ExecuteAsync(ctx);
     else await Results.Problem(statusCode: 500, title: "Unexpected server error.").ExecuteAsync(ctx);
@@ -151,6 +155,11 @@ enrollments.MapPost("", async (EnrollInput input, ClaimsPrincipal user, IIdentit
     Results.Ok(await useCases.EnrollAsync(await GetActor(user, identity, ct), input.CourseVersionId, ct)));
 enrollments.MapGet("", async (ClaimsPrincipal user, IIdentityAccess identity, EnrollmentUseCases useCases, CancellationToken ct) =>
     await useCases.ListAsync(await GetActor(user, identity, ct), ct));
+var sessions = api.MapGroup("/sessions").RequireAuthorization();
+sessions.MapPost("", async (StartSessionInput input, ClaimsPrincipal user, IIdentityAccess identity, SessionUseCases useCases, CancellationToken ct) =>
+    Results.Ok(await useCases.StartAsync(await GetActor(user, identity, ct), input.EnrollmentId, input.LessonId, input.Mode, input.RequestKey, input.ForceNew, ct)));
+sessions.MapGet("/{id:guid}", async (Guid id, ClaimsPrincipal user, IIdentityAccess identity, SessionUseCases useCases, CancellationToken ct) =>
+    await useCases.GetAsync(await GetActor(user, identity, ct), id, ct));
 var studio = api.MapGroup("/studio/courses").RequireAuthorization();
 studio.MapGet("", async (ClaimsPrincipal user, IIdentityAccess identity, CourseUseCases useCases, CancellationToken ct) => await useCases.OwnAsync(await GetActor(user, identity, ct), ct));
 studio.MapPost("", async (CreateCourse input, ClaimsPrincipal user, IIdentityAccess identity, CourseUseCases useCases, CancellationToken ct) =>
@@ -190,6 +199,7 @@ static async Task<Actor> GetActor(ClaimsPrincipal principal, IIdentityAccess ide
 record Credentials(string Email, string Password, bool RememberMe = false);
 record ForgotPasswordInput(string? Email);
 record EnrollInput(Guid CourseVersionId);
+record StartSessionInput(Guid EnrollmentId, Guid LessonId, string Mode, string RequestKey, bool ForceNew);
 record ConfirmEmailInput(Guid UserId, string? Token);
 record ResendConfirmationInput(string? Email);
 record CreateCourse(string Title, string Level, string? Summary = null, string? Objective = null, IReadOnlyList<string>? Topics = null);

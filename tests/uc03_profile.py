@@ -57,6 +57,9 @@ def main():
             guest.request(missing, HTTPStatus.NOT_FOUND)
             a.request("/enrollments", HTTPStatus.FORBIDDEN, code="profile.onboarding_required")
             a.post("/enrollments", {"courseVersionId": str(uuid4())}, HTTPStatus.FORBIDDEN, "profile.onboarding_required")
+            a.post("/sessions", {"enrollmentId": str(uuid4()), "lessonId": str(uuid4()), "mode": "Study",
+                                  "requestKey": str(uuid4()), "forceNew": False}, HTTPStatus.FORBIDDEN, "profile.onboarding_required")
+            a.request("/sessions/" + str(uuid4()), HTTPStatus.FORBIDDEN, code="profile.onboarding_required")
             assert a.request("/profile/me")["profile"] is None
             options = a.request("/profile/options")
             assert not options["placementTestAvailable"] and "Asia/Kolkata" in options["timeZones"]

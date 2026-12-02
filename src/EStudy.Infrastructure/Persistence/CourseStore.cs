@@ -16,6 +16,28 @@ internal sealed class CourseStore(StudyDbContext db) : ICourseRepository, ICours
         foreach (var topic in version.Topics) db.Attach(topic);
         db.CourseVersions.Add(version);
     }
+    public async Task CommitAsync(CancellationToken ct)
+    {
+        try { await db.SaveChangesAsync(ct); }
+        catch (DbUpdateException ex)
+        {
+            // A failed save leaves its entities tracked as Added/Modified;
+            // a retry in the same request (e.g. recording the loser's key
+            // after a session race) would re-insert them and fail again.
+            // Discard the failed changes so the next save only writes new
+            // ones; the request scope ends here on every other path.
+            var profileConflict = ex is DbUpdateConcurrencyException &&
+                ex.Entries.Any(e => e.Entity is EStudy.Domain.Learning.LearningProfile);
+            db.ChangeTracker.Clear();
+            if (profileConflict || IsUniqueViolation(ex, "PK_LearningProfiles"))
+                throw new UseCaseException(409, "profile.concurrent_update", "Reload profile before saving.");
+            if (ex is DbUpdateConcurrencyException) throw new UseCaseException(409, "content.concurrent_update", "Refresh the course and retry.");
+            if (IsEnrollmentConflict(ex)) throw new UseCaseException(409, "learning.enrollment_exists", "Already enrolled.");
+            if (IsOpenSessionConflict(ex)) throw new UseCaseException(409, "learning.session_exists", "A session is already open for this lesson.");
+            if (IsRequestKeyConflict(ex)) throw new UseCaseException(409, "learning.request_key_conflict", "The same request key was used concurrently.");
+            throw;
+        }
+    }
     public async Task CommitReorderAsync(Guid courseId, CancellationToken ct)
     {
         // Positions are unique per version (sections) and per section
@@ -35,26 +57,31 @@ internal sealed class CourseStore(StudyDbContext db) : ICourseRepository, ICours
         }
         catch (DbUpdateConcurrencyException) { throw new UseCaseException(409, "content.concurrent_update", "Refresh the course and retry."); }
     }
-    public async Task CommitAsync(CancellationToken ct)
-    {
-        try { await db.SaveChangesAsync(ct); }
-        catch (DbUpdateConcurrencyException ex) when (ex.Entries.Any(e => e.Entity is EStudy.Domain.Learning.LearningProfile))
-        { throw new UseCaseException(409, "profile.concurrent_update", "Reload profile before saving."); }
-        catch (DbUpdateException ex) when (ex.InnerException is SqlException sql && sql.Number is 2601 or 2627 &&
-            sql.Message.Contains("PK_LearningProfiles", StringComparison.Ordinal))
-        { throw new UseCaseException(409, "profile.concurrent_update", "Reload profile before saving."); }
-        catch (DbUpdateConcurrencyException) { throw new UseCaseException(409, "content.concurrent_update", "Refresh the course and retry."); }
-        catch (DbUpdateException ex) when (IsEnrollmentConflict(ex)) { throw new UseCaseException(409, "learning.enrollment_exists", "Already enrolled."); }
-    }
 
     // SQL Server reports a duplicate unique-index row as 2601 and a
     // unique-constraint violation as 2627. Only the enrollments
     // (UserId, CourseVersionId) index maps to an idempotent retry; every
     // other unique violation keeps its original failure.
     private static bool IsEnrollmentConflict(DbUpdateException ex) =>
+        IsUniqueViolation(ex, "IX_Enrollments_UserId_CourseVersionId");
+
+    // Same pattern for a concurrent session start: the filtered unique
+    // index on open sessions (EnrollmentId, LessonId) means the winner's
+    // session is the one to return.
+    private static bool IsOpenSessionConflict(DbUpdateException ex) =>
+        IsUniqueViolation(ex, "IX_Sessions_EnrollmentId_LessonId");
+
+    // A duplicate request key, whether it hits the Sessions row or the
+    // recorded-request table, means a concurrent request with the same
+    // key committed first; the use case re-reads that answer.
+    private static bool IsRequestKeyConflict(DbUpdateException ex) =>
+        IsUniqueViolation(ex, "IX_Sessions_EnrollmentId_StartRequestKey")
+        || IsUniqueViolation(ex, "IX_SessionStartRequests_EnrollmentId_RequestKey");
+
+    private static bool IsUniqueViolation(DbUpdateException ex, string indexName) =>
         ex.InnerException is SqlException sql
         && (sql.Number == 2601 || sql.Number == 2627)
-        && sql.Message.Contains("IX_Enrollments_UserId_CourseVersionId", StringComparison.Ordinal);
+        && sql.Message.Contains(indexName, StringComparison.Ordinal);
     public async Task<CatalogPage> CatalogAsync(CatalogFilter filter, CancellationToken ct)
     {
         const int pageSize = 30;

@@ -81,6 +81,10 @@ public static class DependencyInjection
         services.AddScoped<LearnerOnboarding>();
         services.AddScoped<LearningProfileUseCases>();
         services.AddSingleton<ITimeZoneCatalogue, IanaTimeZoneCatalogue>();
+        services.AddScoped<SessionStore>();
+        services.AddScoped<ISessionRepository>(s => s.GetRequiredService<SessionStore>());
+        services.AddScoped<ISessionQueries>(s => s.GetRequiredService<SessionStore>());
+        services.AddScoped<SessionUseCases>();
         services.AddSingleton(TimeProvider.System);
         return services;
     }
