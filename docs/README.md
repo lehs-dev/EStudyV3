@@ -17,6 +17,7 @@ Nguồn: các quyết định của cuộc trao đổi về AIO English (video, 
 | [requirements/non-functional.md](requirements/non-functional.md) | NFR và release gates |
 | [domain/model.md](domain/model.md) | Context, aggregates, conceptual ERD |
 | [domain/data-dictionary.md](domain/data-dictionary.md) | Schema roadmap, constraints, versioning |
+| [architecture/database/README.md](architecture/database/README.md) | Đặc tả database target M0–M7 (proposed), ERD, physical data dictionary, policy & rollout; chưa phải migration |
 | [design/ux-ui.md](design/ux-ui.md) | IA, journeys, design tokens, assets |
 | [architecture/system-design.md](architecture/system-design.md) | Layers, deployment, API, identity |
 | [architecture/api-contract.md](architecture/api-contract.md) | API starter và contract dự kiến |

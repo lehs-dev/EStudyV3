@@ -10,7 +10,13 @@ Each milestone implement vertical slices, update traceability, include tests and
 | M3 Learning engine | enroll, session, typing/MCQ/fill, score/feedback, progress, resume | idempotent submission/completion; version fixed; E2E learner |
 | M4 Retention | vocabulary entry/sense, personal bank, due scheduling/log, daily plan | SRS due + ownership + retry tests |
 | M5 Engagement/analytics | XP ledger, streak, goal, Creator aggregate analytics | atomic/unique XP, timezone tests, privacy |
-| M6 Optional | grammar/dictionary/media, AI, IPA, video, leaderboard, reports/reviews | individual AC; quota/consent and licenses |
+| M6 Optional | grammar/dictionary/media, IPA, video, leaderboard, reports/reviews; AI architecture only (deferred integration) | individual AC; ranking privacy and licenses; AI-specific gates deferred |
 | M7 QA/release | deployment ADR, security, real SQL integration, E2E, load/accessibility, recovery | NFR gates, demo, report |
 
 Use the [M0 report](verification.md) and the [local setup](../../README.md) to rerun the foundation checks. For later changes, list rule IDs, actor, permissions, invariants, transaction, API/UI, tests, migration and risks in each change plan.
+
+Owner review 03/12/2026: Teacher separate role; Admin course assignment and ownership approved; approve permission contract and partnership application review criteria before implementation. Leaderboard mandatory eligible participation with anonymity, daily/weekly/monthly/all-time. No AI migration/provider/runtime in M0–M7; future integration needs separate approval.
+
+Review 3: M1 Teacher partnership form/decision/role grant (workflow proposed; no self-grant); M2 Teacher course ownership and Admin assignment. Plan reviewed legacy Creator grant migration, no automatic escalation. M4 approved SRS intervals; M5/M6 leaderboard UTC+7 and ShowName default.
+
+Teacher Partnership review: authorized Admin approves/rejects; applicant may edit/reapply after rejection. Form: full name, bio, teaching experience, motivation, qualification/certification. Approve provisions a distinct Teacher login/role only and sends in-app notification to original Learner; email future. Teacher workspace/API isolated, no automatic role switch. Approved: retain original Learner account unchanged; separate Teacher login uses a unique system-generated username, password self-set at activation. Proposed activation implementation, expiry/reissue and recovery remain pending. No source/runtime migration implied.

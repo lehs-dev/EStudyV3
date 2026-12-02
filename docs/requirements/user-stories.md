@@ -20,7 +20,7 @@ Mỗi dòng có dạng Là [actor], tôi muốn [capability], để [value]. AC 
 | US-14 | Learner | xem tiến độ | biết đã đi bao xa | Completed vs passed; pinned version |
 | US-15 | Learner | xem streak | duy trì thói quen | Once per valid study day; gap resets |
 | US-16 | Learner | nhận XP | có động lực | Server ledger, retry no duplicate |
-| US-17 | Learner | ẩn thành tích | bảo vệ riêng tư | Opt-out removes public leaderboard entry |
+| US-17 | Learner | ẩn thành tích | bảo vệ riêng tư | Anonymous display hides identity without removing rank/XP; learner participation mandatory (eligible accounts) |
 | US-18 | Creator | tạo khóa học no-code | chia sẻ chuyên môn | Granted Creator creates valid draft; learner denied |
 | US-19 | Creator | sắp xếp chương/bài | tổ chức nội dung | Unique order, owner only, locked version denied |
 | US-20 | Creator | chọn exercise template | tạo bài nhanh | Schema validates per type; invalid answer rejected |
@@ -33,4 +33,10 @@ Mỗi dòng có dạng Là [actor], tôi muốn [capability], để [value]. AC 
 | US-27 | Admin | trả lại hoặc duyệt | bảo đảm chất lượng | Reason on return; no self-review; approve then publish; stale 409 |
 | US-28 | Admin | quản lý quyền | bảo vệ hệ thống | No escalation; last super admin; audit; next request revoke |
 | US-29 | Admin | xử lý báo cáo | duy trì chất lượng | Permission, status, reason and audit |
-| US-30 | Admin | xem AI usage | kiểm soát chi phí | Quota enforced; stats no PII; provider errors handled |
+| US-30 | Admin | xem AI usage | kiểm soát chi phí | Deferred AI integration: future quota enforced; stats no PII; provider errors handled |
+
+Review 03/12/2026: Teacher actor separate from Creator; Teacher threshold override scoped to course/lesson, assignment/capabilities pending. One open session per enrollment+lesson, auto-pause after 120s, latest valid answer determines exercise result; leaderboard daily/weekly/monthly/all-time. AI stories are future design only.
+
+Review 3 target: Teacher role owns/creates courses, Admin assigns additional courses; Learner applies via Settings. Proposed acceptance: submitting form does not grant Teacher, authorized approval grants on separate Teacher account, rejection grants nothing, duplicate pending rejected; exact form/approval criteria pending. Leaderboard UTC+7, ShowName default; SRS 7 stages approved.
+
+Teacher Partnership review: authorized Admin approves/rejects; applicant may edit/reapply after rejection. Form: full name, bio, teaching experience, motivation, qualification/certification. Approve provisions a distinct Teacher login/role only and sends in-app notification to original Learner; email future. Teacher workspace/API isolated, no automatic role switch. Approved: retain original Learner account unchanged; separate Teacher login uses a unique system-generated username, password self-set at activation. Proposed activation implementation, expiry/reissue and recovery remain pending. No source/runtime migration implied.
