@@ -15,4 +15,6 @@ Each milestone implement vertical slices, update traceability, include tests and
 
 Use the [M0 report](verification.md) and the [local setup](../../README.md) to rerun the foundation checks. For later changes, list rule IDs, actor, permissions, invariants, transaction, API/UI, tests, migration and risks in each change plan.
 
-Owner review 03/12/2026: Teacher separate actor; approve scoped assignment/permission contract before implementation of threshold editor. Leaderboard mandatory eligible participation with anonymity, daily/weekly/monthly/all-time. No AI migration/provider/runtime in M0–M7; future integration needs separate approval.
+Owner review 03/12/2026: Teacher separate role; Admin course assignment and ownership approved; approve permission contract and partnership application review criteria before implementation. Leaderboard mandatory eligible participation with anonymity, daily/weekly/monthly/all-time. No AI migration/provider/runtime in M0–M7; future integration needs separate approval.
+
+Review 3: M1 Teacher partnership form/decision/role grant (workflow proposed; no self-grant); M2 Teacher course ownership and Admin assignment. Plan reviewed legacy Creator grant migration, no automatic escalation. M4 approved SRS intervals; M5/M6 leaderboard UTC+7 and ShowName default.
