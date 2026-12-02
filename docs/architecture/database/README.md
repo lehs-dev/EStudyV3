@@ -1,6 +1,6 @@
 # Đặc tả thiết kế cơ sở dữ liệu EStudy V3 (M0–M7)
 
-**Trạng thái: Proposed design — Scoring, XP amounts và idle cap đã được chủ dự án duyệt ngày 03/12/2026; các policy khác chờ review.** Baseline M0: commit 9e5006f5dd82d9f1bedb15164642f43ff6f52f07. Thiết kế này không phải migration, không khẳng định các chức năng target đã tồn tại. SQL Server 2022, EF Core 10.0.14, .NET 10/C# 14 theo ADR-0001 tại baseline. Chủ dự án cho phép đề xuất tái thiết kế nhưng chưa yêu cầu thay đổi runtime.
+**Trạng thái: Proposed design — Scoring, XP amounts, one open session per lesson, 120s auto-pause, latest attempt, mandatory leaderboard with anonymity, Teacher actor separation and AI deferral approved 03/12/2026; other details pending.** Baseline M0: commit 9e5006f5dd82d9f1bedb15164642f43ff6f52f07. Thiết kế này không phải migration, không khẳng định các chức năng target đã tồn tại. SQL Server 2022, EF Core 10.0.14, .NET 10/C# 14 theo ADR-0001 tại baseline. Chủ dự án cho phép đề xuất tái thiết kế nhưng chưa yêu cầu thay đổi runtime.
 
 ## 1. Mục tiêu và tiêu chí nghiệm thu
 
@@ -23,7 +23,7 @@ Một database, một modular monolith, một StudyDbContext ở Infrastructure 
 | retention | Dictionary/sense, learner vocabulary, SRS history | M4 |
 | engagement | XP ledger, daily activity/goal, leaderboard exclusion | M5/M6 |
 | governance | Audit, reports, course reviews | M1/M6 |
-| ai | AI request, feedback, quota | M6 |
+| ai | Future reference: request, feedback, quota | Deferred beyond current M0–M7 |
 | ops | Versioned policy, outbox khi cần durable external work | M1–M7 |
 
 Catalog, dashboard, daily plan và creator analytics ban đầu là query projections, không có bảng nguồn thứ hai. Cache/read model chỉ thêm khi đo được nhu cầu; có thể rebuild từ nguồn chuẩn. Guest không tạo enrollment/session/progress. Không giả định multi-tenant: owner và learner scope bắt buộc; thêm tenant là ADR riêng.
@@ -45,7 +45,7 @@ M0 có 7 bảng Identity, content.CourseVersions, content.Lessons và lịch s�
 
 Course là identity ổn định; CourseVersion giữ bản sao hoàn chỉnh. Section/lesson/block/exercise ID của snapshot mới phải khác; LogicalLessonId được giữ khi clone cùng bài, không tái sử dụng khi thay nghĩa/mục tiêu thành bài khác (policy P-08). FK composite ở dictionary chặn ghép version sai, kể cả khi application có lỗi. ContentVersion lifecycle: Draft/ChangesRequested edit; InReview khóa; Approved không edit; Published/Archived payload immutable. Status/metadata phân phối được chuyển theo workflow, không sửa nội dung/đáp án. PublishedAt là thời điểm publish đầu tiên, không ghi đè; Publication lưu cửa sổ phân phối. Media bytes được định danh bằng object key immutable/checksum, không overwrite nội dung đã tham chiếu. Vocabulary sense thay nghĩa phải tạo entry mới; sửa typo không hồi tố snapshot: lesson-vocabulary link pin label/meaning nếu hiển thị trong bài.
 
-Lesson session luôn pin Enrollment+CourseVersion+Lesson, tập activity/điểm/policy copy lúc start; không lấy policy hiện hành khi chấm lại. Submission append-only, original answer giới hạn kích thước; trạng thái pending AI có thể hoàn tất đúng một lần, không đổi score đã final. Ngưỡng Passed mặc định 80%, Teacher/Creator có quyền sở hữu cấu hình tại CourseVersion hoặc Lesson khi còn draft; ưu tiên Lesson > CourseVersion > global; pin effective threshold và source trong Session. Published snapshot không sửa trực tiếp. Session Completed độc lập Passed; no assessment => Passed NULL. LessonProgress là projection rebuild được, không thay lịch sử. XP append-only có source unique theo logical lesson, không theo version; reversal riêng. StudyDate lưu timezone tại lúc ghi, không tính lại khi user đổi timezone.
+Lesson session luôn pin Enrollment+CourseVersion+Lesson, tập activity/điểm/policy copy lúc start; không lấy policy hiện hành khi chấm lại. Submission append-only; latest valid final AttemptNumber quyết định điểm exercise; lưu AcceptedSubmissionId, không đổi score của submission đã final. Một open session mỗi enrollment+lesson, tự Pause sau 120 giây inactivity; không xóa answers. AI pending chỉ là future design, không tích hợp M0–M7. Ngưỡng Passed mặc định 80%, Teacher (actor riêng) có permission và phạm vi course được cấp cấu hình tại CourseVersion hoặc Lesson khi còn draft; ưu tiên Lesson > CourseVersion > global; pin effective threshold và source trong Session. Published snapshot không sửa trực tiếp. Session Completed độc lập Passed; no assessment => Passed NULL. LessonProgress là projection rebuild được, không thay lịch sử. XP append-only có source unique theo logical lesson, không theo version; reversal riêng. Leaderboard ngày/tuần/tháng/all-time tham gia bắt buộc với learner đủ điều kiện, ẩn danh chỉ đổi display identity, không đổi rank. StudyDate lưu timezone tại lúc ghi, không tính lại khi user đổi timezone.
 
 ## 5. Authorization và PII
 
@@ -67,7 +67,7 @@ PII: dbo.AspNetUsers, profile, submission text, media, consent, AI data, audit a
 | Start/submit | Enrollment/lesson scope, session snapshot hoặc submission, activity và session revision | Unique session+key, compare hash; same returns original, khác payload 409 |
 | Complete | Session result, progress, XP/vocab/daily changes nếu enabled, outbox nếu cần | Unique source; rollback cả tx; retry returns persisted result |
 | Rate recall | LearnerVocabulary revision, review log, due XP nếu enabled | Same key same result, different payload 409; stale 409 |
-| AI request/settle | Consent+quota reserve, request state/outbox; sau external call finalize feedback/usage | No external call trong tx; dedup provider result; failure pending/retry |
+| AI request/settle (future only) | Consent+quota reserve, request state/outbox; sau external call finalize feedback/usage | No external call trong tx; dedup provider result; failure pending/retry |
 | Moderate | Report state, audit, publication nếu có quyền | Revision + authorization recheck; no partial success |
 
 Revision GUID application-generated thay đổi ở root ngay cả khi child-only edit. Ledger/log append-only không cần Revision; unique constraints authoritative dưới race. SQL unique violations chỉ map 409 theo known constraint, không swallow mọi DB error. Idempotency key opaque case-sensitive, hash SHA-256 canonical request gồm operation/scope + payload; không tái sử dụng key cho intent khác, giữ response snapshot cần replay. No blind retry user intent; execution strategy retry toàn DB unit với idempotency; external work ngoài transaction. Outbox chỉ khi consumer tồn tại, lease/attempt/dedup event ID, dead letter và operator replay có audit.
@@ -87,7 +87,7 @@ SQL Server Unicode NVARCHAR, GUID application-generated, datetimeoffset(7) UTC, 
 | XP/history | UserId+OccurredAt+Id; unique UserId+SourceKey |
 | Study days | UserId+StudyDate |
 | Audit / reports | occurred time+Id; status+assignee+created time |
-| AI quota | UserId+PeriodStart+Purpose; reserve atomic |
+| AI quota (future only) | UserId+PeriodStart+Purpose; reserve atomic |
 | Outbox claim | Status+NextAttemptAt+Id; lease expiry reclaim |
 
 Use no tracking projections, bounded pagination, stable tie-breaker; no N+1, parameterized SQL. NFR-01 proposed p95 <500 ms (20 concurrent, 1000 courses/10000 lessons, exclude AI/media); measure with actual SQL and execution plans. NFR-12 demo RPO 24h/RTO 4h target only; encrypted backup, isolated restore drill, record results before release. No production auto-migration.
@@ -108,3 +108,5 @@ Use no tracking projections, bounded pagination, stable tie-breaker; no N+1, par
 ## 9. Verification status
 
 Design-only: source inspection and cross-document review; no runtime/schema changes, no migration or live SQL execution. M0 verification is historical. Before accepting physical implementation, run repository CI, real-provider integration, FK mismatch, unique races, immutable snapshot, permission revocation, retention/security, migration backfill and restore tests. See rollout for expected failures. Các policy chưa được chủ dự án xác nhận vẫn là proposed; no feature status changed.
+
+Teacher là actor riêng biệt với Creator; quyền threshold được duyệt, mô hình phân công khóa học và permission code chi tiết vẫn proposed (dictionary M). Không tự tạo role/grant hoặc quyền truy cập learner data. AI architecture-only: no AI provider calls, tables, migrations, feature endpoints or workers in current release. Leaderboard timezone/default anonymity/visibility still pending; no opt-out participation.
