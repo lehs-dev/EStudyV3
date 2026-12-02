@@ -1,4 +1,5 @@
 using System.ComponentModel.DataAnnotations;
+using System.Net.Mail;
 using EStudy.Application.Common;
 
 namespace EStudy.Application.Identity;
@@ -58,7 +59,8 @@ public sealed class RegistrationUseCases(IRegistrationAccess access, IConfirmati
     {
         var email = value?.Trim();
         if (email is null || email.Length is < 1 or > 254 || email.Any(char.IsControl) ||
-            !new EmailAddressAttribute().IsValid(email))
+            !new EmailAddressAttribute().IsValid(email) || !MailAddress.TryCreate(email, out var address) ||
+            !string.Equals(address.Address, email, StringComparison.Ordinal))
             throw new UseCaseException(400, "identity.invalid_email", "Provide a valid email address.");
         return email;
     }
