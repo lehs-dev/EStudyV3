@@ -9,9 +9,10 @@ Learner sử dụng nhiều nguồn rời rạc, không biết học tiếp gì,
 ## Actors / persona (giả thuyết)
 - Guest: người chưa có tài khoản, xem catalog và preview có giới hạn.
 - Learner: sinh viên/người đi làm, A1–B2 ban đầu, học theo thời lượng 10–30 phút mỗi ngày.
-- Creator: giáo viên/gia sư, muốn soạn một lần, tái sử dụng block, xem analytics tổng hợp.
+- Teacher: actor riêng, cấu hình ngưỡng Passed cho course/lesson thuộc phạm vi được cấp; các quyền dạy học khác và mô hình phân công cần duyệt.
+- Creator: người biên soạn học liệu, muốn soạn một lần, tái sử dụng block, xem analytics tổng hợp.
 - Admin: nhân sự nội dung/vận hành có permission riêng; không có actor Reviewer độc lập.
-Một account có nhiều role; quyền Creator/Admin không tự cấp. Không thiết kế theo lớp học trường học/tenant trong MVP.
+Một account có nhiều role; quyền Teacher/Creator/Admin không tự cấp. Không thiết kế theo lớp học trường học/tenant trong MVP.
 
 ## Objectives
 OBJ-01 tập trung công cụ học; OBJ-02 lộ trình; OBJ-03 ghi nhớ; OBJ-04 phản hồi/tiến độ; OBJ-05 thói quen; OBJ-06 no-code authoring; OBJ-07 mở rộng catalog; OBJ-08 quản trị chất lượng.
@@ -20,7 +21,7 @@ OBJ-01 tập trung công cụ học; OBJ-02 lộ trình; OBJ-03 ghi nhớ; OBJ-0
 Khám phá → enroll → practice → feedback → progress / vocabulary → review → recommend. Creator tạo → xem trước → submit → Admin kiểm duyệt → publish → Learner học → analytics → cải tiến phiên bản.
 
 ## MoSCoW (target)
-Must: Identity/RBAC, onboarding, catalog/enrollment, course builder/section/lesson/block, workflow duyệt, typing/MCQ/fill blank, session/progress, kho từ/SRS, admin role management/audit, phiên bản xuất bản bất biến. Should: grammar rich text, daily plan, XP/streak, media audio, basic dictionary, analytics creator, tạo version mới. Could: AI authoring/translation feedback, IPA, video/subtitle, leaderboard, đánh giá khóa học. Won't: payment/revenue split, real-time chat, mobile native, marketplace thương mại, luyện thi đầy đủ. Starter thực thi một lát cắt nội dung đơn giản, không phải toàn bộ Must.
+Must: Identity/RBAC, onboarding, catalog/enrollment, course builder/section/lesson/block, workflow duyệt, typing/MCQ/fill blank, session/progress, kho từ/SRS, admin role management/audit, phiên bản xuất bản bất biến. Should: grammar rich text, daily plan, XP/streak, media audio, basic dictionary, analytics creator, tạo version mới. Could: IPA, video/subtitle, leaderboard, đánh giá khóa học. AI authoring/translation feedback deferred: architecture-only trong M0–M7. Won't: payment/revenue split, real-time chat, mobile native, marketplace thương mại, luyện thi đầy đủ. Starter thực thi một lát cắt nội dung đơn giản, không phải toàn bộ Must.
 
 ## Success metrics (đề xuất, chưa có dữ liệu)
 Activation = số learner hoàn thành bài đầu trong 24h / đăng ký hợp lệ; retention D7 = learner có hoạt động học ngày 7 / cohort ngày 0; completion = enrollment hoàn tất / enrollment; review due completion = mục từ đến hạn được ôn / mục đến hạn; creator activation = creator gửi duyệt lần đầu / creator được cấp quyền; review SLA = median từ submit đến quyết định; question error rate = số lần sai / số lần trả lời hợp lệ. XP không phải thước đo khả năng tiếng Anh. Thu thập event tối thiểu, phân nhóm cohort và loại demo/bot. Mục tiêu định lượng cần baseline thực tế.
