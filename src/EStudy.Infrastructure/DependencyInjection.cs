@@ -4,6 +4,8 @@ using EStudy.Application.Identity;
 using EStudy.Infrastructure.Identity;
 using EStudy.Infrastructure.Persistence;
 using Microsoft.AspNetCore.Identity;
+using Microsoft.AspNetCore.DataProtection;
+using Microsoft.Extensions.Hosting;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
@@ -12,7 +14,7 @@ namespace EStudy.Infrastructure;
 
 public static class DependencyInjection
 {
-    public static IServiceCollection AddInfrastructure(this IServiceCollection services, IConfiguration config)
+    public static IServiceCollection AddInfrastructure(this IServiceCollection services, IConfiguration config, IHostEnvironment environment)
     {
         // Placeholder allows EF design-time model creation; real DB commands require explicit configuration.
         var connection = config.GetConnectionString("StudyDb") ?? throw new InvalidOperationException("Configure ConnectionStrings:StudyDb.");
@@ -20,12 +22,43 @@ public static class DependencyInjection
         services.AddIdentity<IdentityUser<Guid>, IdentityRole<Guid>>(o =>
         {
             o.User.RequireUniqueEmail = true;
-            o.Password.RequiredLength = 12;
+            o.Password.RequiredLength = 8;
+            o.Password.RequireUppercase = true;
+            o.Password.RequireLowercase = true;
+            o.Password.RequireDigit = true;
+            o.Password.RequireNonAlphanumeric = true;
             o.Lockout.MaxFailedAccessAttempts = 5;
             o.Lockout.DefaultLockoutTimeSpan = TimeSpan.FromMinutes(15);
-            // Local starter only. Email verification and recovery must be completed before public deployment.
-            o.SignIn.RequireConfirmedEmail = false;
+            // Teacher username activation is a later use case; current email accounts must confirm.
+            o.SignIn.RequireConfirmedEmail = true;
         }).AddEntityFrameworkStores<StudyDbContext>().AddDefaultTokenProviders();
+        // Stable across process restarts. Cloud must mount a durable, private directory.
+        var keysPath = config["DataProtection:KeysPath"];
+        if (string.IsNullOrWhiteSpace(keysPath))
+        {
+            if (!environment.IsDevelopment())
+                throw new InvalidOperationException("Configure DataProtection:KeysPath.");
+            keysPath = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
+                "EStudy", "DataProtectionKeys");
+        }
+        if (!Path.IsPathFullyQualified(keysPath))
+            throw new InvalidOperationException("DataProtection:KeysPath must be an absolute path.");
+        var directory = OperatingSystem.IsWindows()
+            ? Directory.CreateDirectory(keysPath)
+            : Directory.CreateDirectory(keysPath, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
+        // Do not chmod a directory supplied by the operator; reject an unsafe mount instead.
+        if (!OperatingSystem.IsWindows() &&
+            (File.GetUnixFileMode(directory.FullName) & (UnixFileMode.GroupRead | UnixFileMode.GroupWrite |
+                UnixFileMode.GroupExecute | UnixFileMode.OtherRead | UnixFileMode.OtherWrite | UnixFileMode.OtherExecute)) != 0)
+            throw new InvalidOperationException("DataProtection:KeysPath must be private to the service account (mode 0700).");
+        var probe = Path.Combine(directory.FullName, $".write-test-{Guid.NewGuid():N}");
+        using (File.Create(probe, 1, FileOptions.DeleteOnClose)) { }
+        services.AddDataProtection().SetApplicationName("EStudy.V3").PersistKeysToFileSystem(directory);
+        services.AddSingleton(_ => SmtpSettings.Read(config, environment));
+        services.Configure<DataProtectionTokenProviderOptions>(o => o.TokenLifespan = TimeSpan.FromHours(24));
+        services.AddScoped<IRegistrationAccess, RegistrationAccess>();
+        services.AddScoped<IConfirmationDelivery, SmtpConfirmationDelivery>();
+        services.AddScoped<RegistrationUseCases>();
         services.AddScoped<IIdentityAccess, IdentityAccess>();
         services.AddScoped<CourseStore>();
         services.AddScoped<ICourseRepository>(s => s.GetRequiredService<CourseStore>());
