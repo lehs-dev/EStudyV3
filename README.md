@@ -104,3 +104,13 @@ Kết quả chạy thực tế và phạm vi đã xác minh được ghi trong [
   ```
   Dùng cùng directory/application name trong một deployment khi restart/redeploy; tách key store giữa các environment. Filesystem key ring không tự mã hóa XML keys khi chỉ dùng PersistKeysToFileSystem; yêu cầu private/encrypted storage, ACL, backup và cơ chế bảo vệ key at rest được duyệt trước public deployment. Không xóa key cũ khi rotate. Token phát hành với key ring ephemeral cũ không thể khôi phục; yêu cầu gửi lại email. API không tự chứng minh storage mount tồn tại qua redeploy; operator xác nhận.
 - Test nâng cấp M0: `tests/uc01_upgrade.py --sql-container ... --database EStudyM0UpgradeSafe`; chạy với database chưa tồn tại và connection string tương ứng. Chạy fixture thứ hai với `--unsafe-learner` và tên DB khác. Chỉ môi trường test cô lập.
+
+### UC-02: đăng nhập và quên mật khẩu
+
+Đăng nhập/đăng ký từ catalog mở Auth Modal; direct /login, /register, /forgot-password và /resend-confirmation mở modal. Xác thực email bắt buộc. Remember Me mặc định tắt, ticket 8 giờ hoặc 30 ngày nếu bật. Mailpit chứa reset link 30 phút; mở /reset-password từ email, nhập mật khẩu mới và xác nhận; sau thành công đăng nhập lại. Cookie cũ của account bị thu hồi; không thay đổi role. Vẫn cần persistent Data Protection key ring như UC-01. Không migration mới.
+
+```sh
+python3 tests/uc02_authentication.py --sql-container "$(docker compose ps -q sqlserver)" --database EStudyM0UC02
+```
+
+Chạy trên Linux với database EStudyM0 cô lập đã migrate và connection string tương ứng; Mailpit loopback. Test dùng các địa chỉ source loopback khác nhau để kiểm chứng account throttle độc lập IP, cập nhật suspension chỉ trên account fixture. Không chạy trên DB production/shared. Xem [UC-02 notes](docs/delivery/uc02-authentication.md).
