@@ -25,7 +25,8 @@ export function AuthPage({ mode }: { mode: AuthMode }) {
   const submit = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
     if (busy) return;
-    const form = new FormData(event.currentTarget);
+    const formElement = event.currentTarget;
+    const form = new FormData(formElement);
     setError(''); setNotice(''); setBusy(true);
     try {
       if (register) {
@@ -35,7 +36,7 @@ export function AuthPage({ mode }: { mode: AuthMode }) {
         await api('/auth/register', { email: form.get('email'), password: form.get('password'),
           confirmPassword: form.get('confirmPassword'), displayName: form.get('displayName') });
         setNotice('Nếu email có thể đăng ký, bạn sẽ nhận được liên kết xác thực. Hãy kiểm tra hộp thư và thư rác.');
-        setPassword(''); (event.currentTarget as HTMLFormElement | null)?.reset();
+        setPassword(''); formElement.reset();
       } else if (login) {
         await api('/auth/login', { email: form.get('email'), password: form.get('password') });
         window.location.assign('/');
