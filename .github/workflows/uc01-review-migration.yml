@@ -1,0 +1,39 @@
+name: UC01 review migration generation
+on:
+  push:
+    branches: [chatgpt/uc01-review-migration]
+permissions:
+  contents: read
+jobs:
+  generate:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '10.0.x'
+      - name: Restore M0 migration baseline in isolated checkout
+        run: |
+          git restore --source=7131c7514174fc6ab3401f6e37e158344e59143d -- src/EStudy.Infrastructure/Persistence/Migrations/StudyDbContextModelSnapshot.cs
+          rm src/EStudy.Infrastructure/Persistence/Migrations/20261202212758_LearnerRegistration{,.Designer}.cs
+      - run: dotnet restore EStudy.slnx
+      - run: dotnet build EStudy.slnx -c Release --no-restore
+      - run: dotnet tool restore
+      - name: Generate migration using EF CLI
+        run: dotnet ef migrations add LearnerRegistration --project src/EStudy.Infrastructure --startup-project src/EStudy.Api --context StudyDbContext --configuration Release --no-build --output-dir Persistence/Migrations
+      - name: Export generated files
+        run: |
+          python3 - <<'PY'
+          import pathlib, subprocess, base64
+          root = pathlib.Path("src/EStudy.Infrastructure/Persistence/Migrations")
+          files = subprocess.check_output(["git", "ls-files", "--modified", "--others", "--exclude-standard", "--", str(root)], text=True).splitlines()
+          for name in sorted(set(files)):
+              if pathlib.Path(name).is_file():
+                  print("EF_GENERATED " + name + " " + base64.b64encode(pathlib.Path(name).read_bytes()).decode("ascii"))
+          PY
+      - run: dotnet build EStudy.slnx -c Release --no-restore
+      - run: dotnet ef migrations has-pending-model-changes --project src/EStudy.Infrastructure --startup-project src/EStudy.Api --context StudyDbContext --configuration Release --no-build
+      - run: dotnet test EStudy.slnx -c Release --no-build
