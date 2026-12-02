@@ -10,6 +10,7 @@ permission revocation when using the repository's SQL Server container.
 import argparse
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import contextmanager
+from copy import copy
 from http.cookiejar import CookieJar
 from http.cookies import SimpleCookie
 from http import HTTPStatus
@@ -347,9 +348,13 @@ def verify_workflow(url, env, sql_container, database):
     racer.post("/auth/register", racer_login | {"confirmPassword": racer_login["password"]}, HTTPStatus.NO_CONTENT)
     racer.post("/auth/confirm-email", confirm_registration(racer, racer_login), HTTPStatus.NO_CONTENT)
     racer.request("/auth/login", HTTPStatus.NO_CONTENT, racer_login, racer.csrf())
+    # Race the enrollment requests, not six extra credential submissions. Keep
+    # the real authenticated identity and independent cookie jars/CSRF requests.
+    authenticated_cookies = tuple(copy(cookie) for cookie in racer.cookies)
     def enroll_race(_):
         session = Session(url)
-        session.request("/auth/login", HTTPStatus.NO_CONTENT, racer_login, session.csrf())
+        for cookie in authenticated_cookies:
+            session.cookies.set_cookie(copy(cookie))
         return session.post("/enrollments", {"courseVersionId": course_id})
     with ThreadPoolExecutor(max_workers=6) as pool:
         results = list(pool.map(enroll_race, range(6)))

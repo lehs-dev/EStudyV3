@@ -30,3 +30,11 @@
 | UC02-T09 | Modal browser 320/768/1280, keyboard/focus/Escape, catalog state, direct email links |
 
 Run Release build/tests/EF consistency, npm ci/typecheck/build, isolated SQL/Mailpit `tests/uc02_authentication.py`, UC01 and M0 workflow. See README. Không production DB. Kết quả thực tế ghi trong verification.md và PR; chưa claim pass.
+
+## UC-02 — 03/12/2026, PR #10
+
+- [CI bản tích hợp UC-18/UC-05](https://github.com/lehs-dev/EStudyV3/actions/runs/46987001817): Release build, **65/65 .NET tests** (18 Domain, 45 Application, 1 Architecture, 1 Infrastructure), EF consistency, TypeScript/Vite build đều đạt. Infrastructure test xác nhận cấu hình provider 30m, wrong purpose/security stamp và expired validation với test-only negative lifetime; không đợi mốc 30 phút thực.
+- [SQL/Mailpit trước tích hợp UC-05](https://github.com/lehs-dev/EStudyV3/actions/runs/46986060960): migrations, UC-02, UC-01, M0/UC-04 regression đạt; kiểm tra concurrent reset exactly one winner, token replay/binding/purpose, API restart, email changed notice, old password/cookies denied, role preserved, unrelated session, CSRF, IP/account limit, suspended/locked deny. Cookie thường nonpersistent, Remember Me expiration gần 30d.
+- [Runner bản tích hợp UC-05](https://github.com/lehs-dev/EStudyV3/actions/runs/46987001793): targeted formatter `--verify-no-changes` đạt (file C# thuộc PR, không generated); Playwright/Chromium với API mock đạt 320/768/1280px, modal focus/Escape/restore, chuyển tab, password matching/visibility, Remember Me, forgot/reset/confirm deep links và giữ search. Bản tích hợp UC-05: SQL/Mailpit đang chạy tại thời điểm ghi nhận; không tuyên bố đã đạt.
+- Bản code kiểm chứng: `34eb59d`; các commit sau chỉ cập nhật bằng chứng tài liệu. No migration new; migration UC-18/UC-05 từ main giữ nguyên. Temporary runner workflows không thuộc feature PR. Không kết nối Cloud của reviewer/production.
+- Chưa đo elapsed boundary đúng 30m/8h/30d; browser mock API không thay full browser-to-live-DB E2E. SMTP notification best effort, no outbox; per-account/IP throttle single-process, mất counter khi restart; timing side-channel, pre-account-takeover UC-01, persistent key store operational assurance/at-rest protection, admin MFA/recovery, Teacher provisioning, audit và session registry còn public gates. Public guard giữ nguyên.
