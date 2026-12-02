@@ -1,6 +1,7 @@
 using EStudy.Application.Common;
 using EStudy.Application.Content;
 using EStudy.Domain.Content;
+using Microsoft.Data.SqlClient;
 using Microsoft.EntityFrameworkCore;
 
 namespace EStudy.Infrastructure.Persistence;
@@ -19,7 +20,17 @@ internal sealed class CourseStore(StudyDbContext db) : ICourseRepository, ICours
     {
         try { await db.SaveChangesAsync(ct); }
         catch (DbUpdateConcurrencyException) { throw new UseCaseException(409, "content.concurrent_update", "Refresh the course and retry."); }
+        catch (DbUpdateException ex) when (IsEnrollmentConflict(ex)) { throw new UseCaseException(409, "learning.enrollment_exists", "Already enrolled."); }
     }
+
+    // SQL Server reports a duplicate unique-index row as 2601 and a
+    // unique-constraint violation as 2627. Only the enrollments
+    // (UserId, CourseVersionId) index maps to an idempotent retry; every
+    // other unique violation keeps its original failure.
+    private static bool IsEnrollmentConflict(DbUpdateException ex) =>
+        ex.InnerException is SqlException sql
+        && (sql.Number == 2601 || sql.Number == 2627)
+        && sql.Message.Contains("IX_Enrollments_UserId_CourseVersionId", StringComparison.Ordinal);
     public async Task<CatalogPage> CatalogAsync(CatalogFilter filter, CancellationToken ct)
     {
         const int pageSize = 30;
