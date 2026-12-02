@@ -21,8 +21,8 @@ The starter uses email as the username. SQL Server enforces email uniqueness ind
 | LearningProfiles | UserId unique; Level, Goal, Accent, DailyMinutes, TimeZoneId, consent flags |
 | Courses | Id, OwnerId, ActivePublicationId, status |
 | CourseVersions | CourseId + Number unique; snapshot policy; Revision |
-| Sections | VersionId + Position unique, objective |
-| Lessons | SectionId + Position unique, logical lesson key |
+| Sections | VersionId + Position unique; Title S(160), Objective S(1000)?, IsDefault (UC-19) |
+| Lessons | SectionId + Position unique; SectionId bắt buộc, bài cũ vào section mặc định "Bài học" (UC-19); logical lesson key (UC-24) |
 | ContentBlocks | LessonId + Position unique; Type, SchemaVersion, payload |
 | Exercises | BlockId unique; evaluator version, answer rubric, required, max points |
 | MediaAssets | Id, OwnerId, object key unique, MIME, bytes, checksum, license, status |

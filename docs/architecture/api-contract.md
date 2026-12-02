@@ -19,14 +19,20 @@ Base `/api/v1`. JSON camelCase, GUID ids, UTC ISO timestamps, status strings. Er
 | GET /enrollments | — | authenticated; own enrollments, newest first, max 50; `EnrollmentDto[]` |
 | GET /studio/courses | — | content.create, own; max 50 |
 | POST /studio/courses | title,level (A1–C2), summary? (≤2000), objective? (≤1000), topics? (0–3 slugs from the predefined list: grammar, vocabulary, speaking, listening, reading, writing, pronunciation, travel; unknown slug → 400) | content.create; CourseDto |
-| POST /studio/courses/{id}/lessons | revision,title,instruction | owner + content.create; CourseDto |
+| POST /studio/courses/{id}/lessons | revision,title,instruction,sectionId? (bỏ trống = section mặc định "Bài học") | owner + content.create; CourseDto |
+| POST /studio/courses/{id}/sections | revision,title (≤160),objective? (≤1000) | owner + content.create; CourseDto |
+| POST /studio/courses/{id}/sections/{sectionId}/rename | revision,title (≤160),objective? (≤1000) | owner + content.create; CourseDto |
+| POST /studio/courses/{id}/sections/reorder | revision,ids (toàn bộ section id đã xếp) | owner + content.create; CourseDto; danh sách sai → 400 `content.invalid_order` |
+| POST /studio/courses/{id}/sections/{sectionId}/lessons/reorder | revision,ids (toàn bộ lesson id trong section đã xếp) | owner + content.create; CourseDto; danh sách sai → 400 `content.invalid_order` |
+| POST /studio/courses/{id}/lessons/{lessonId}/edit | revision,title,instruction | owner + content.create; CourseDto |
+| POST /studio/courses/{id}/lessons/{lessonId}/move | revision,sectionId,position? (bỏ trống = cuối section đích) | owner + content.create; CourseDto; vị trí ngoài khoảng → 400 `content.invalid_position` |
 | POST /studio/courses/{id}/submit | revision | owner + content.create; CourseDto |
 | GET /admin/courses | — | admin.access + content.review; max 50 InReview/Approved |
 | POST /admin/courses/{id}/approve | revision | admin.access + content.approve; not author |
 | POST /admin/courses/{id}/return | revision,note | admin.access + content.review; not author |
 | POST /admin/courses/{id}/publish | revision | admin.access + content.publish; Approved only |
 
-CourseDto: id, courseId, title, level, status, revision, reviewNote, lessons [{id,title,instruction,position}], summary, objective, topics [{slug,name}]. CatalogItem: id,title,level,publishedAt. CatalogPage: items,total,page,pageSize,totalPages. CoursePreview: id,courseId,title,level,publishedAt,lessons [{id,title,position}]. EnrollmentDto: id,courseVersionId,courseId,title,level,status, enrolledAt. No author id in payload used to authorize. UI refresh on conflict. Starter bounded lists lack pagination for studio/admin; implement cursor/page before large dataset. No update/delete endpoints yet. UC-04: Level filter only — Topic filtering is deferred to M2 (see PR #3 database design: Topics/VersionTopics, backfill empty). UC-05: enrollment pins the published version (BR-019); one enrollment per learner+version, unique in `learning.Enrollments`.
+CourseDto: id, courseId, title, level, status, revision, reviewNote, lessons [{id,sectionId,title,instruction,position}], summary, objective, topics [{slug,name}], sections [{id,title,objective,position,isDefault,lessons:[{id,sectionId,title,instruction,position}]}]. CatalogItem: id,title,level,publishedAt. CatalogPage: items,total,page,pageSize,totalPages. CoursePreview: id,courseId,title,level,publishedAt,lessons [{id,title,position}]. EnrollmentDto: id,courseVersionId,courseId,title,level,status, enrolledAt. No author id in payload used to authorize. UI refresh on conflict. Starter bounded lists lack pagination for studio/admin; implement cursor/page before large dataset. No update/delete endpoints yet. UC-04: Level filter only — Topic filtering is deferred to M2 (see PR #3 database design: Topics/VersionTopics, backfill empty). UC-05: enrollment pins the published version (BR-019); one enrollment per learner+version, unique in `learning.Enrollments`.
 
 ## Planned (not exposed)
 `POST /sessions`, `POST /sessions/{id}/answers`, `POST /sessions/{id}/complete`, `GET /progress`, `GET /vocabulary/due`, `POST /vocabulary/{id}/review`, `GET /studio/analytics`, `POST /studio/courses/{id}/versions`, admin `/roles`, `/role-assignments`, `/reports`, `/audit`. Define DTOs with schema before implementing. Answer/review/complete require idempotency key, payload hash, ownership and snapshot. Do not expose answers prior to response. API contract tests verify error shape and auth.

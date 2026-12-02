@@ -3,7 +3,7 @@ import type { FormEvent } from 'react';
 import { AuthModal, AuthPage, authErrorMessage } from './AuthPage';
 import type { LoginInput, ModalMode } from './AuthPage';
 import { api, ApiError } from '../shared/api';
-import type { Actor, Course, CatalogItem, CatalogPage, CoursePreview, Enrollment } from '../shared/api';
+import type { Actor, Course, CourseSection, CatalogItem, CatalogPage, CoursePreview, Enrollment } from '../shared/api';
 type Space = 'learn' | 'studio' | 'admin';
 const statuses: Record<string, string> = { Draft: 'Bản nháp', InReview: 'Chờ duyệt', ChangesRequested: 'Cần chỉnh sửa', Approved: 'Đã duyệt', Published: 'Đã xuất bản' };
 const topics = [
@@ -23,6 +23,38 @@ export function App() {
     case '/reset-password': return <AuthPage mode="reset-password" />;
     default: return <Workspace />;
   }
+}
+function CourseSections({ course, busy, mutate }: { course: Course; busy: boolean; mutate: (path: string, body: object) => void }) {
+  const editable = ['Draft', 'ChangesRequested'].includes(course.status);
+  const moveItem = (list: { id: string }[], index: number, delta: number, url: string) => {
+    const next = [...list];
+    const [item] = next.splice(index, 1);
+    next.splice(index + delta, 0, item);
+    mutate(url, { revision: course.revision, ids: next.map(i => i.id) });
+  };
+  return <>
+    {(course.sections ?? []).map((s: CourseSection, si: number) => <section key={s.id}>
+      <h4>{s.position}. {s.title}{s.isDefault ? ' (mặc định)' : ''}</h4>
+      {s.objective && <p className="breakable">{s.objective}</p>}
+      <ol>{s.lessons.map((l, li) => <li key={l.id}><strong>{l.title}</strong><p className="breakable">{l.instruction}</p>
+        {editable && <div className="actions">
+          <button type="button" className="secondary" disabled={busy || li === 0} onClick={() => moveItem(s.lessons, li, -1, `/studio/courses/${course.id}/sections/${s.id}/lessons/reorder`)}>Bài lên ↑</button>
+          <button type="button" className="secondary" disabled={busy || li === s.lessons.length - 1} onClick={() => moveItem(s.lessons, li, 1, `/studio/courses/${course.id}/sections/${s.id}/lessons/reorder`)}>Bài xuống ↓</button>
+          <label>Chuyển sang section<select disabled={busy} defaultValue="" onChange={e => { if (e.target.value) mutate(`/studio/courses/${course.id}/lessons/${l.id}/move`, { revision: course.revision, sectionId: e.target.value }); }}><option value="">Chọn section…</option>{course.sections.filter(o => o.id !== s.id).map(o => <option key={o.id} value={o.id}>{o.title}</option>)}</select></label>
+        </div>}
+        {editable && <form onSubmit={e => { e.preventDefault(); const f = new FormData(e.currentTarget); mutate(`/studio/courses/${course.id}/lessons/${l.id}/edit`, { revision: course.revision, title: f.get('title'), instruction: f.get('instruction') }); }}><label>Tên bài<input name="title" required maxLength={160} defaultValue={l.title} /></label><label>Nội dung<textarea name="instruction" required maxLength={4000} defaultValue={l.instruction} /></label><button disabled={busy}>Lưu bài</button></form>}
+      </li>)}</ol>
+      {editable && <>
+        <form onSubmit={e => { e.preventDefault(); const f = new FormData(e.currentTarget); mutate(`/studio/courses/${course.id}/lessons`, { revision: course.revision, title: f.get('title'), instruction: f.get('instruction'), sectionId: s.id }); }}><label>Tên bài<input name="title" required maxLength={160} /></label><label>Nội dung<textarea name="instruction" required maxLength={4000} /></label><button disabled={busy}>Thêm bài vào section này</button></form>
+        <form onSubmit={e => { e.preventDefault(); const f = new FormData(e.currentTarget); mutate(`/studio/courses/${course.id}/sections/${s.id}/rename`, { revision: course.revision, title: f.get('title'), objective: f.get('objective') || null }); }}><label>Tên section<input name="title" required maxLength={160} defaultValue={s.title} /></label><label>Mục tiêu<textarea name="objective" maxLength={1000} defaultValue={s.objective ?? ''} /></label><button disabled={busy}>Đổi tên section</button></form>
+        <div className="actions">
+          <button type="button" className="secondary" disabled={busy || si === 0} onClick={() => moveItem(course.sections, si, -1, `/studio/courses/${course.id}/sections/reorder`)}>Section lên ↑</button>
+          <button type="button" className="secondary" disabled={busy || si === course.sections.length - 1} onClick={() => moveItem(course.sections, si, 1, `/studio/courses/${course.id}/sections/reorder`)}>Section xuống ↓</button>
+        </div>
+      </>}
+    </section>)}
+    {editable && <form onSubmit={e => { e.preventDefault(); const f = new FormData(e.currentTarget); mutate(`/studio/courses/${course.id}/sections`, { revision: course.revision, title: f.get('title'), objective: f.get('objective') || null }); }}><label>Tên section mới<input name="title" required maxLength={160} /></label><label>Mục tiêu<textarea name="objective" maxLength={1000} /></label><button disabled={busy}>Thêm section</button></form>}
+  </>;
 }
 function Workspace() {
   const [authMode, setAuthMode] = useState<ModalMode | null>(() => {
@@ -209,8 +241,8 @@ function Workspace() {
         <p className="muted">Luồng học và lưu tiến độ sẽ được triển khai ở milestone tiếp theo.</p></section>}
       {space === 'learn' && actor && <section><h2>Khóa học của tôi</h2>{enrollmentsLoading ? <p className="muted">Đang tải danh sách...</p> : enrollmentsError ? <p className="error" role="alert">Không tải được danh sách khóa học đã đăng ký: {enrollmentsError}</p> : enrollments.length === 0 ? <p className="empty">Chưa đăng ký khóa học nào.</p> : <div className="grid">{enrollments.map(e => <article className="panel course" key={e.id}><span className="tag">{e.level}</span><h3>{e.title}</h3><small>Đã đăng ký · {new Date(e.enrolledAt).toLocaleDateString('vi-VN')}</small></article>)}</div>}</section>}
       {space === 'studio' && actor && <section><h2>Khóa học của tôi</h2><form className="panel" onSubmit={create}><label>Tiêu đề<input name="title" required maxLength={160} /></label><label>Trình độ<select name="level">{['A1','A2','B1','B2','C1','C2'].map(l => <option key={l}>{l}</option>)}</select></label><label>Mô tả ngắn<textarea name="summary" maxLength={2000} /></label><label>Mục tiêu<textarea name="objective" maxLength={1000} /></label><fieldset><legend>Chủ đề (tối đa 3)</legend>{topics.map(t => <label key={t.slug}><input type="checkbox" checked={selectedTopics.includes(t.slug)} disabled={!selectedTopics.includes(t.slug) && selectedTopics.length >= 3} onChange={() => toggleTopic(t.slug)} /> {t.name}</label>)}</fieldset><button disabled={busy}>Tạo bản nháp</button></form></section>}
-      {actor && space !== 'learn' && courses.map(c => <article className="panel" key={c.id}><span className="tag">{c.level} · {statuses[c.status] ?? c.status}</span><h3>{c.title}</h3>{c.summary && <p className="breakable">{c.summary}</p>}{c.objective && <p className="breakable">Mục tiêu: {c.objective}</p>}{c.topics?.length > 0 && <p>{c.topics.map(t => t.name).join(' · ')}</p>}{c.reviewNote && <p>Lý do trả lại: {c.reviewNote}</p>}<ol>{c.lessons.map(l => <li key={l.id}><strong>{l.title}</strong><p>{l.instruction}</p></li>)}</ol>
-        {space === 'studio' && ['Draft','ChangesRequested'].includes(c.status) && <><form onSubmit={e => { e.preventDefault(); const f = new FormData(e.currentTarget); mutate(`/studio/courses/${c.id}/lessons`, { revision: c.revision, title: f.get('title'), instruction: f.get('instruction') }); }}><label>Tên bài<input name="title" required maxLength={160} /></label><label>Nội dung<textarea name="instruction" required maxLength={4000} /></label><button disabled={busy}>Thêm bài</button></form><button className="secondary" disabled={busy || !c.lessons.length} onClick={() => mutate(`/studio/courses/${c.id}/submit`, { revision: c.revision })}>Gửi duyệt</button></>}
+      {actor && space !== 'learn' && courses.map(c => <article className="panel" key={c.id}><span className="tag">{c.level} · {statuses[c.status] ?? c.status}</span><h3>{c.title}</h3>{c.summary && <p className="breakable">{c.summary}</p>}{c.objective && <p className="breakable">Mục tiêu: {c.objective}</p>}{c.topics?.length > 0 && <p>{c.topics.map(t => t.name).join(' · ')}</p>}{c.reviewNote && <p>Lý do trả lại: {c.reviewNote}</p>}<CourseSections course={c} busy={busy} mutate={mutate} />
+        {space === 'studio' && ['Draft','ChangesRequested'].includes(c.status) && <button className="secondary" disabled={busy || !c.lessons.length} onClick={() => mutate(`/studio/courses/${c.id}/submit`, { revision: c.revision })}>Gửi duyệt</button>}
         {space === 'admin' && c.status === 'InReview' && <><button disabled={busy || !has('content.approve')} onClick={() => mutate(`/admin/courses/${c.id}/approve`, { revision: c.revision })}>Phê duyệt</button><form onSubmit={e => { e.preventDefault(); const f = new FormData(e.currentTarget); mutate(`/admin/courses/${c.id}/return`, { revision: c.revision, note: f.get('note') }); }}><label>Lý do yêu cầu sửa<textarea name="note" required maxLength={2000} /></label><button className="secondary" disabled={busy}>Trả lại</button></form></>}
         {space === 'admin' && c.status === 'Approved' && <button disabled={busy || !has('content.publish')} onClick={() => mutate(`/admin/courses/${c.id}/publish`, { revision: c.revision })}>Xuất bản</button>}
       </article>)}

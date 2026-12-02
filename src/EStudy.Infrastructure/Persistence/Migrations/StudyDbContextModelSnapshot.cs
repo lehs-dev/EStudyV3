@@ -101,6 +101,45 @@ namespace EStudy.Infrastructure.Persistence.Migrations
                     b.Property<int>("Position")
                         .HasColumnType("int");
 
+                    b.Property<Guid>("SectionId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<string>("Title")
+                        .IsRequired()
+                        .HasMaxLength(160)
+                        .HasColumnType("nvarchar(160)");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("CourseVersionId");
+
+                    b.HasIndex("SectionId", "Position")
+                        .IsUnique();
+
+                    b.ToTable("Lessons", "content", t =>
+                        {
+                            t.HasCheckConstraint("CK_Lessons_Position", "[Position] >= 1");
+                        });
+                });
+
+            modelBuilder.Entity("EStudy.Domain.Content.Section", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<Guid>("CourseVersionId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<bool>("IsDefault")
+                        .HasColumnType("bit");
+
+                    b.Property<string>("Objective")
+                        .HasMaxLength(1000)
+                        .HasColumnType("nvarchar(1000)");
+
+                    b.Property<int>("Position")
+                        .HasColumnType("int");
+
                     b.Property<string>("Title")
                         .IsRequired()
                         .HasMaxLength(160)
@@ -111,7 +150,10 @@ namespace EStudy.Infrastructure.Persistence.Migrations
                     b.HasIndex("CourseVersionId", "Position")
                         .IsUnique();
 
-                    b.ToTable("Lessons", "content");
+                    b.ToTable("Sections", "content", t =>
+                        {
+                            t.HasCheckConstraint("CK_Sections_Position", "[Position] >= 1");
+                        });
                 });
 
             modelBuilder.Entity("EStudy.Domain.Content.Topic", b =>
@@ -509,6 +551,21 @@ namespace EStudy.Infrastructure.Persistence.Migrations
                     b.HasOne("EStudy.Domain.Content.CourseVersion", null)
                         .WithMany("Lessons")
                         .HasForeignKey("CourseVersionId")
+                        .OnDelete(DeleteBehavior.NoAction)
+                        .IsRequired();
+
+                    b.HasOne("EStudy.Domain.Content.Section", null)
+                        .WithMany("Lessons")
+                        .HasForeignKey("SectionId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("EStudy.Domain.Content.Section", b =>
+                {
+                    b.HasOne("EStudy.Domain.Content.CourseVersion", null)
+                        .WithMany("Sections")
+                        .HasForeignKey("CourseVersionId")
                         .OnDelete(DeleteBehavior.Cascade)
                         .IsRequired();
                 });
@@ -609,6 +666,13 @@ namespace EStudy.Infrastructure.Persistence.Migrations
                 });
 
             modelBuilder.Entity("EStudy.Domain.Content.CourseVersion", b =>
+                {
+                    b.Navigation("Lessons");
+
+                    b.Navigation("Sections");
+                });
+
+            modelBuilder.Entity("EStudy.Domain.Content.Section", b =>
                 {
                     b.Navigation("Lessons");
                 });
