@@ -76,6 +76,8 @@ dotnet format EStudy.slnx --verify-no-changes --no-restore
 
 ## Definition of done
 
+- For every implementation task, deliver substantive changes in all three areas: `src/` (behavior), `tests/` (positive/negative and regression evidence), and `docs/` (contracts, traceability and observed verification). UI changes additionally belong in `client/`. Do not add placeholder files or unrelated edits merely to satisfy this rule. Each UC should link its implementation notes and test commands; PR title/body/review in Vietnamese, technical terms unchanged, conventional English commit messages.
+
 Behavior and failure paths covered; invariants preserved; dependency direction intact; auth/tenant checks verified; persistence/concurrency and migration risks reviewed; tests/build run as available; no unrelated edits. Final response: summary, key decisions, changed files, actual verification results and remaining risks.
 
 Teacher Partnership review: authorized Admin approves/rejects; applicant may edit/reapply after rejection. Form: full name, bio, teaching experience, motivation, qualification/certification. Approve provisions a distinct Teacher login/role only and sends in-app notification to original Learner; email future. Teacher workspace/API isolated, no automatic role switch. Approved: retain original Learner account unchanged; separate Teacher login uses a unique system-generated username, password self-set at activation. Proposed activation implementation, expiry/reissue and recovery remain pending. No source/runtime migration implied.

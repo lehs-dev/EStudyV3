@@ -1,5 +1,3 @@
-using System.ComponentModel.DataAnnotations;
-using System.Net.Mail;
 using EStudy.Application.Common;
 
 namespace EStudy.Application.Identity;
@@ -24,17 +22,8 @@ public sealed class RegistrationUseCases(IRegistrationAccess access, IConfirmati
 {
     public async Task RegisterAsync(RegistrationInput input, CancellationToken ct)
     {
-        var email = ValidateEmail(input.Email);
-        var password = input.Password;
-        // Match the Identity password policy: ASCII classes, non-alphanumeric required.
-        if (password is null || password.Length is < 8 or > 128 ||
-            !password.Any(c => c is >= 'A' and <= 'Z') ||
-            !password.Any(c => c is >= 'a' and <= 'z') ||
-            !password.Any(c => c is >= '0' and <= '9') ||
-            !password.Any(c => !(c is >= 'A' and <= 'Z' or >= 'a' and <= 'z' or >= '0' and <= '9')))
-            throw new UseCaseException(400, "identity.invalid_password", "Use 8–128 characters, uppercase, lowercase, digit and special character.");
-        if (!string.Equals(password, input.ConfirmPassword, StringComparison.Ordinal))
-            throw new UseCaseException(400, "identity.password_mismatch", "Passwords do not match.");
+        var email = IdentityInput.ValidateEmail(input.Email);
+        var password = IdentityInput.ValidatePassword(input.Password, input.ConfirmPassword);
         var name = input.DisplayName?.Trim();
         if (name is { Length: > 40 } || (name?.Any(char.IsControl) ?? false))
             throw new UseCaseException(400, "identity.invalid_display_name", "Display name must be at most 40 characters.");
@@ -44,7 +33,7 @@ public sealed class RegistrationUseCases(IRegistrationAccess access, IConfirmati
 
     public async Task ResendAsync(string? email, CancellationToken ct)
     {
-        var confirmation = await access.GetConfirmationAsync(ValidateEmail(email), ct);
+        var confirmation = await access.GetConfirmationAsync(IdentityInput.ValidateEmail(email), ct);
         if (confirmation is not null) await delivery.SendAsync(confirmation, ct);
     }
 
@@ -53,15 +42,5 @@ public sealed class RegistrationUseCases(IRegistrationAccess access, IConfirmati
         if (userId == Guid.Empty || string.IsNullOrWhiteSpace(token) || token.Length > 4096 ||
             !await access.ConfirmEmailAsync(userId, token, ct))
             throw new UseCaseException(400, "identity.invalid_confirmation", "Confirmation link is invalid or expired. Request a new link.");
-    }
-
-    private static string ValidateEmail(string? value)
-    {
-        var email = value?.Trim();
-        if (email is null || email.Length is < 1 or > 254 || email.Any(char.IsControl) ||
-            !new EmailAddressAttribute().IsValid(email) || !MailAddress.TryCreate(email, out var address) ||
-            !string.Equals(address.Address, email, StringComparison.Ordinal))
-            throw new UseCaseException(400, "identity.invalid_email", "Provide a valid email address.");
-        return email;
     }
 }

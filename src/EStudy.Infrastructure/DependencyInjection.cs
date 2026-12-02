@@ -32,7 +32,9 @@ public static class DependencyInjection
             o.Lockout.DefaultLockoutTimeSpan = TimeSpan.FromMinutes(15);
             // Teacher username activation is a later use case; current email accounts must confirm.
             o.SignIn.RequireConfirmedEmail = true;
-        }).AddEntityFrameworkStores<StudyDbContext>().AddDefaultTokenProviders();
+            o.Tokens.PasswordResetTokenProvider = PasswordResetTokenProvider.ProviderName;
+        }).AddEntityFrameworkStores<StudyDbContext>().AddDefaultTokenProviders()
+            .AddTokenProvider<PasswordResetTokenProvider>(PasswordResetTokenProvider.ProviderName);
         // Stable across process restarts. Cloud must mount a durable, private directory.
         var keysPath = config["DataProtection:KeysPath"];
         if (string.IsNullOrWhiteSpace(keysPath))
@@ -58,7 +60,12 @@ public static class DependencyInjection
         services.AddSingleton(_ => SmtpSettings.Read(config, environment));
         services.Configure<DataProtectionTokenProviderOptions>(o => o.TokenLifespan = TimeSpan.FromHours(24));
         services.AddScoped<IRegistrationAccess, RegistrationAccess>();
-        services.AddScoped<IConfirmationDelivery, SmtpConfirmationDelivery>();
+        services.AddScoped<SmtpConfirmationDelivery>();
+        services.AddScoped<IConfirmationDelivery>(s => s.GetRequiredService<SmtpConfirmationDelivery>());
+        services.AddScoped<IPasswordRecoveryDelivery>(s => s.GetRequiredService<SmtpConfirmationDelivery>());
+        services.AddSingleton<PasswordRecoveryThrottle>();
+        services.AddScoped<IPasswordRecoveryAccess, PasswordRecoveryAccess>();
+        services.AddScoped<PasswordRecoveryUseCases>();
         services.AddScoped<RegistrationUseCases>();
         services.AddScoped<IIdentityAccess, IdentityAccess>();
         services.AddScoped<CourseStore>();

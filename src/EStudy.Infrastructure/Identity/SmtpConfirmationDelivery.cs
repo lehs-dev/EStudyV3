@@ -6,17 +6,36 @@ using Microsoft.Extensions.Logging;
 namespace EStudy.Infrastructure.Identity;
 
 internal sealed class SmtpConfirmationDelivery(SmtpSettings settings,
-    ILogger<SmtpConfirmationDelivery> logger) : IConfirmationDelivery
+    ILogger<SmtpConfirmationDelivery> logger) : IConfirmationDelivery, IPasswordRecoveryDelivery
 {
-    public async Task SendAsync(EmailConfirmation confirmation, CancellationToken ct)
+    public Task SendAsync(EmailConfirmation confirmation, CancellationToken ct)
     {
-        // No request Host header, credentials, token, recipient or SMTP exception text in logs.
-        // Fragment avoids sending the confirmation token in HTTP request paths or proxy logs.
-        var link = new Uri(settings.Origin, "/confirm-email#userId=" + confirmation.UserId + "&token=" + Uri.EscapeDataString(confirmation.Token));
-        using var message = new MailMessage(settings.From,
-            confirmation.Email, "EStudy – xác thực email",
-            "Chỉ xác thực nếu chính bạn đã đăng ký EStudy. Mở liên kết trong 24 giờ:\n" + link.AbsoluteUri +
-            "\nNếu bạn không đăng ký, hãy bỏ qua email này.");
+        var link = BuildLink("/confirm-email", confirmation.UserId, confirmation.Token);
+        return SendMailAsync(confirmation.Email, "EStudy – xác thực email",
+            "Chỉ xác thực nếu chính bạn đã đăng ký EStudy. Mở liên kết trong 24 giờ:\n" + link +
+            "\nNếu bạn không đăng ký, hãy bỏ qua email này.", ct);
+    }
+
+    public Task SendResetLinkAsync(PasswordResetLink reset, CancellationToken ct)
+    {
+        var link = BuildLink("/reset-password", reset.UserId, reset.Token);
+        return SendMailAsync(reset.Email, "EStudy – đặt lại mật khẩu",
+            "Mở liên kết trong 30 phút để đặt lại mật khẩu:\n" + link +
+            "\nNếu bạn không yêu cầu, hãy bỏ qua email này.", ct);
+    }
+
+    public Task SendChangedNoticeAsync(string email, CancellationToken ct) =>
+        SendMailAsync(email, "EStudy – mật khẩu đã được thay đổi",
+            "Mật khẩu tài khoản EStudy của bạn đã được thay đổi. Các phiên cũ đã bị thu hồi. " +
+            "Nếu bạn không thực hiện, hãy yêu cầu đặt lại mật khẩu và liên hệ hỗ trợ.", ct);
+
+    private string BuildLink(string path, Guid userId, string token) =>
+        // Fragment avoids sending secrets in HTTP paths/proxy logs. Only configured trusted origin.
+        new Uri(settings.Origin, path + "#userId=" + userId + "&token=" + Uri.EscapeDataString(token)).AbsoluteUri;
+
+    private async Task SendMailAsync(string email, string subject, string body, CancellationToken ct)
+    {
+        using var message = new MailMessage(settings.From, email, subject, body);
         using var smtp = new SmtpClient(settings.Host, settings.Port)
         {
             EnableSsl = settings.EnableSsl,
@@ -27,9 +46,8 @@ internal sealed class SmtpConfirmationDelivery(SmtpSettings settings,
         try { await smtp.SendMailAsync(message, ct); }
         catch (SmtpException)
         {
-            // Account is already committed. Same public response for unknown/duplicate/accepted email;
-            // resend is the recovery path. Do not log raw SMTP exceptions or message contents.
-            logger.LogWarning("Email confirmation delivery failed; recipient may request a new link.");
+            // Database changes are already committed. Do not log exception text or message contents.
+            logger.LogWarning("Identity email delivery failed.");
         }
     }
 }

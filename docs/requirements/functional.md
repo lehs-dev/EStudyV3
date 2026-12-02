@@ -4,7 +4,7 @@ M = Must, S = Should, C = Could. Partial = starter subset; Planned = no implemen
 
 | FR | Capability | Priority | UC | Rules | Status |
 |---|---|---|---|---|---|
-| FR-01 | Register/login/logout, session protection | M | 01,02 | 001–004 | UC-01 implemented on feature branch: registration + email verification; UC-02 recovery/session hardening pending |
+| FR-01 | Register/login/logout, session protection | M | 01,02 | 001–004 | UC-01 merged; UC-02 feature branch: login/Remember Me, password recovery and session stamp revocation; see verification notes before release |
 | FR-02 | Learning Profile/onboarding | M | 03,14 | 005–007 | Planned |
 | FR-03 | Catalog public/filter/preview | M | 04 | 012 | Partial: public list, title search, Level filter, pagination, preview; Topic deferred to M2 |
 | FR-04 | Enrollment version | M | 05 | 019–020 | Partial: enroll pinned version + my enrollments list; session/progress are UC-06+ |

@@ -34,3 +34,9 @@
 | T-27 | report reason, unpublish audit, creator aggregate privacy | BR-050–052 | planned |
 
 Manual baseline walkthrough README. On each mutation inspect persisted state and negative path. Test DB isolated; never reset live. Release checklist: build pass, unit+real SQL+HTTP integration, UI E2E, migration review, accessibility, audit/security, restore backup. Record actual results; no blanket skip/disable.
+
+## UC-02 — Authentication & recovery
+
+Trace FR-01, UC-01/02, BR-001–004, AUTH-009/012, NFR-02–04/09. See [UC-02 notes](../delivery/uc02-authentication.md) for policy, detailed cases UC02-T01–T09 and commands; [verification](../delivery/verification.md) records observed evidence. Use real SQL Server/Mailpit for account, token, cookie and concurrent reset checks; browser test with mock API covers only UI. Enrollment race uses independent HTTP sessions initialized from one real synthetic authenticated cookie; each request obtains its own CSRF token. This tests six concurrent enrollment operations without hitting the independent login rate limit; rate limit itself remains covered by auth tests.
+
+Optional UI test: run the Vite preview on loopback port 4173, install Playwright and Chromium in an isolated test environment (not a runtime dependency), then `python3 tests/uc02_browser.py`. No production API or user accounts. Provider expiry test uses expired test-only options, not actual elapsed 30 minutes; verify elapsed boundaries and deployed key storage before public release.

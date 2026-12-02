@@ -6,14 +6,14 @@ namespace EStudy.Infrastructure.Identity;
 
 internal sealed class IdentityAccess(UserManager<IdentityUser<Guid>> users, SignInManager<IdentityUser<Guid>> signIn, RoleManager<IdentityRole<Guid>> roles, StudyDbContext db) : IIdentityAccess
 {
-    public async Task<bool> LoginAsync(string email, string password, CancellationToken ct)
+    public async Task<bool> LoginAsync(string email, string password, bool rememberMe, CancellationToken ct)
     {
         ct.ThrowIfCancellationRequested();
         var user = await users.FindByEmailAsync(email);
         if (user is null || !user.EmailConfirmed) return false;
         var state = await db.AccountStates.FindAsync([user.Id], ct);
         if (state is not null && (state.IsSuspended || state.ActivationState != "Active" || state.AccountKind == "Teacher")) return false;
-        var result = await signIn.PasswordSignInAsync(user, password, isPersistent: false, lockoutOnFailure: true);
+        var result = await signIn.PasswordSignInAsync(user, password, isPersistent: rememberMe, lockoutOnFailure: true);
         return result.Succeeded;
     }
     public async Task LogoutAsync(CancellationToken ct) { ct.ThrowIfCancellationRequested(); await signIn.SignOutAsync(); }
