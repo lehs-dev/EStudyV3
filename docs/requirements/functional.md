@@ -16,7 +16,7 @@ M = Must, S = Should, C = Could. Partial = starter subset; Planned = no implemen
 | FR-10 | Goal, XP, streak | S | 14,15 | 037–044 | Planned |
 | FR-11 | AI assist | C | 16 | 053–059 | Deferred: architecture only, no integration M0–M7 |
 | FR-12 | Review/report | C | 17,29 | 048–051 | Planned |
-| FR-13 | Course draft | M | 18 | 010,013 | Starter verified in M0 |
+| FR-13 | Course draft | M | 18 | 010,013 | M2: draft có Summary/Objective tùy chọn và tối đa 3 Topics có sẵn (UC-18, PR #6) |
 | FR-14 | Section/lesson/block builder | M | 19,20 | 008–011 | Partial: add text lesson only |
 | FR-15 | Media management | S | 21 | 017 | Planned |
 | FR-16 | Preview mode | M | 22 | 011,037 | Planned |

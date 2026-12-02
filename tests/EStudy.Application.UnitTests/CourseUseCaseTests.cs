@@ -17,6 +17,44 @@ public sealed class CourseUseCaseTests
     public async Task StaleRevisionDoesNotMutate()
     { var store = new Store(); var service = Service(store); var actor = Creator(); var c = await service.CreateAsync(actor, "Travel", "A1", default); var ex = await Assert.ThrowsAsync<UseCaseException>(() => service.AddLessonAsync(actor, c.Id, Guid.NewGuid(), "Hello", "Say hello", default)); Assert.Equal(409, ex.Status); Assert.Empty(store.Course!.Lessons); }
     [Fact]
+    public async Task CreateWithSummaryObjectiveAndTopics()
+    {
+        var store = new Store(); var service = Service(store);
+        var c = await service.CreateAsync(Creator(), "Travel", "A1", default, "  Travel English  ", "Introduce yourself", ["speaking", "Travel"]);
+        Assert.Equal("Travel English", c.Summary);
+        Assert.Equal("Introduce yourself", c.Objective);
+        Assert.Equal(["speaking", "travel"], c.Topics!.Select(t => t.Slug));
+        Assert.Equal(1, store.Commits);
+    }
+    [Fact]
+    public async Task CreateWithUnknownTopicIsRejectedWithoutCommit()
+    {
+        var store = new Store(); var service = Service(store);
+        var ex = await Assert.ThrowsAsync<UseCaseException>(() => service.CreateAsync(Creator(), "Travel", "A1", default, null, null, ["cooking"]));
+        Assert.Equal(400, ex.Status); Assert.Equal("content.invalid_topic", ex.Code); Assert.Equal(0, store.Commits);
+    }
+    [Fact]
+    public async Task CreateWithMoreThanThreeTopicsIsRejectedWithoutCommit()
+    {
+        var store = new Store(); var service = Service(store);
+        var ex = await Assert.ThrowsAsync<UseCaseException>(() => service.CreateAsync(Creator(), "Travel", "A1", default, null, null, ["grammar", "vocabulary", "speaking", "listening"]));
+        Assert.Equal(400, ex.Status); Assert.Equal(0, store.Commits);
+    }
+    [Fact]
+    public async Task CreateWithDuplicateTopicsIsRejectedWithoutCommit()
+    {
+        var store = new Store(); var service = Service(store);
+        var ex = await Assert.ThrowsAsync<UseCaseException>(() => service.CreateAsync(Creator(), "Travel", "A1", default, null, null, ["grammar", "Grammar"]));
+        Assert.Equal(400, ex.Status); Assert.Equal(0, store.Commits);
+    }
+    [Fact]
+    public async Task CreateWithTooLongSummaryIsRejectedWithoutCommit()
+    {
+        var store = new Store(); var service = Service(store);
+        var ex = await Assert.ThrowsAsync<UseCaseException>(() => service.CreateAsync(Creator(), "Travel", "A1", default, new string('x', 2001)));
+        Assert.Equal(400, ex.Status); Assert.Equal(0, store.Commits);
+    }
+    [Fact]
     public async Task CatalogRejectsInvalidLevel()
     {
         var store = new Store();

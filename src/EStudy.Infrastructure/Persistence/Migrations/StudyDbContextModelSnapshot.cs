@@ -41,6 +41,10 @@ namespace EStudy.Infrastructure.Persistence.Migrations
                     b.Property<int>("Number")
                         .HasColumnType("int");
 
+                    b.Property<string>("Objective")
+                        .HasMaxLength(1000)
+                        .HasColumnType("nvarchar(1000)");
+
                     b.Property<DateTimeOffset?>("PublishedAt")
                         .HasColumnType("datetimeoffset");
 
@@ -59,6 +63,10 @@ namespace EStudy.Infrastructure.Persistence.Migrations
                         .IsRequired()
                         .HasMaxLength(32)
                         .HasColumnType("nvarchar(32)");
+
+                    b.Property<string>("Summary")
+                        .HasMaxLength(2000)
+                        .HasColumnType("nvarchar(2000)");
 
                     b.Property<string>("Title")
                         .IsRequired()
@@ -104,6 +112,79 @@ namespace EStudy.Infrastructure.Persistence.Migrations
                         .IsUnique();
 
                     b.ToTable("Lessons", "content");
+                });
+
+            modelBuilder.Entity("EStudy.Domain.Content.Topic", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<string>("Name")
+                        .IsRequired()
+                        .HasMaxLength(160)
+                        .HasColumnType("nvarchar(160)");
+
+                    b.Property<string>("Slug")
+                        .IsRequired()
+                        .HasMaxLength(160)
+                        .HasColumnType("nvarchar(160)");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("Slug")
+                        .IsUnique();
+
+                    b.ToTable("Topics", "content");
+
+                    b.HasData(
+                        new
+                        {
+                            Id = new Guid("574b9de6-8705-45dc-960b-5a1dc37002e2"),
+                            Name = "Grammar",
+                            Slug = "grammar"
+                        },
+                        new
+                        {
+                            Id = new Guid("d175a7d4-748d-4498-bdbe-32062fbd1cd1"),
+                            Name = "Vocabulary",
+                            Slug = "vocabulary"
+                        },
+                        new
+                        {
+                            Id = new Guid("318281e2-b1f3-464d-ba12-be2528166eeb"),
+                            Name = "Speaking",
+                            Slug = "speaking"
+                        },
+                        new
+                        {
+                            Id = new Guid("54c48f70-02ba-49c2-b91d-5c09c2fbcecb"),
+                            Name = "Listening",
+                            Slug = "listening"
+                        },
+                        new
+                        {
+                            Id = new Guid("24b888f2-9264-4885-87f5-d62b65d8d211"),
+                            Name = "Reading",
+                            Slug = "reading"
+                        },
+                        new
+                        {
+                            Id = new Guid("fa8a39c3-8913-49f2-bf79-40e33befb347"),
+                            Name = "Writing",
+                            Slug = "writing"
+                        },
+                        new
+                        {
+                            Id = new Guid("aec8acef-eafd-4dc4-a43a-b2f9057db846"),
+                            Name = "Pronunciation",
+                            Slug = "pronunciation"
+                        },
+                        new
+                        {
+                            Id = new Guid("48bbe108-0f19-400d-81e6-db22a313c637"),
+                            Name = "Travel",
+                            Slug = "travel"
+                        });
                 });
 
             modelBuilder.Entity("EStudy.Infrastructure.Identity.AccountState", b =>
@@ -162,6 +243,7 @@ namespace EStudy.Infrastructure.Persistence.Migrations
                         });
                 });
 
+            
             modelBuilder.Entity("Microsoft.AspNetCore.Identity.IdentityRole<System.Guid>", b =>
                 {
                     b.Property<Guid>("Id")
@@ -365,6 +447,21 @@ namespace EStudy.Infrastructure.Persistence.Migrations
                     b.ToTable("AspNetUserTokens", (string)null);
                 });
 
+            modelBuilder.Entity("VersionTopics", b =>
+                {
+                    b.Property<Guid>("CourseVersionId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<Guid>("TopicId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.HasKey("CourseVersionId", "TopicId");
+
+                    b.HasIndex("TopicId");
+
+                    b.ToTable("VersionTopics", "content");
+                });
+
             modelBuilder.Entity("EStudy.Domain.Content.Lesson", b =>
                 {
                     b.HasOne("EStudy.Domain.Content.CourseVersion", null)
@@ -435,6 +532,21 @@ namespace EStudy.Infrastructure.Persistence.Migrations
                     b.HasOne("Microsoft.AspNetCore.Identity.IdentityUser<System.Guid>", null)
                         .WithMany()
                         .HasForeignKey("UserId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("VersionTopics", b =>
+                {
+                    b.HasOne("EStudy.Domain.Content.CourseVersion", null)
+                        .WithMany()
+                        .HasForeignKey("CourseVersionId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.HasOne("EStudy.Domain.Content.Topic", null)
+                        .WithMany()
+                        .HasForeignKey("TopicId")
                         .OnDelete(DeleteBehavior.Cascade)
                         .IsRequired();
                 });
