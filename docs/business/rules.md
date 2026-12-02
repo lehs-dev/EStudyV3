@@ -129,3 +129,10 @@ Learner nộp form trong Settings. Teacher là role người dùng cuối riêng
 ### UC-01 — owner-approved registration policy (03/12/2026)
 
 Guest đăng ký chỉ tạo Learner, email và password/confirmation bắt buộc, display name tùy chọn (không phải họ tên pháp lý). Password 8–128 ký tự, uppercase/lowercase/digit/special; confirm phải khớp. Email unique normalized, xác thực bằng link 24h trước login; resend generic để tránh enumeration. SMTP cấu hình linh động, Mailpit local. Không cấp Teacher/Admin từ đăng ký. Không tự tạo profile onboarding; không gửi credentials hoặc token vào log. Xem [UC-01 notes](../delivery/uc01-registration.md).
+
+### UC-02 — chính sách đăng nhập/khôi phục đã duyệt (03/12/2026)
+
+- Kế thừa xác thực email 24 giờ UC-01; chưa xác thực không login. Email account active, không suspend/lockout; lỗi credential chung 401. 5 lần sai khóa 15 phút (Identity baseline).
+- Remember Me mặc định tắt; ticket cố định 8 giờ, cookie session; nếu bật ticket 30 ngày, cookie persistent. Không sliding renewal. SecurityStamp kiểm tra tại mỗi request đã xác thực; quyền vẫn đọc DB như AUTH-009. Logout xóa cookie thiết bị hiện tại; reset thu hồi tất cả phiên cũ từ request tiếp theo, không auto-login.
+- Forgot Password trả 204 chung cho email hợp lệ; chỉ account email đã xác thực, eligible (không Teacher, không suspended/pending activation) nhận link 30 phút; throttle 3/15 phút/IP và theo account, single-process baseline. Reset dùng Identity token purpose riêng, một lần thành công; mật khẩu UC-01; hash/stamp atomic, không đổi grants, suspension, learning data hay account liên kết. SMTP gửi thông báo đổi mật khẩu sau commit. Không raw password/token trong log hoặc storage ngoài hash.
+- Teacher username login/recovery riêng ở Teacher Partnership; management account recovery/MFA và pre-account-takeover/distributed limits còn public gate. Auth Modal dùng chung đăng ký/đăng nhập/forgot/resend; link email có route riêng.

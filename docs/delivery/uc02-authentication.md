@@ -1,0 +1,32 @@
+# UC-02 — Đăng nhập, quên mật khẩu và bảo vệ phiên
+
+## Quyết định đã duyệt
+
+03/12/2026: Remember Me có, mặc định tắt; cookie thường ticket 8h, persistent 30d; token reset 30 phút; reset thành công thu hồi tất cả session cũ, yêu cầu đăng nhập lại và gửi email thông báo. Teacher login/recovery triển khai riêng khi Teacher Partnership. Auth Modal chung Login/Register dựa trên hình tham chiếu, dùng EStudy branding; không social login hoặc CAPTCHA trong task này. UC-01 xác thực email 24h không đổi.
+
+## Contract và boundary
+
+- BR-001–004, AUTH-009/012, FR-01, UC-01/02. Email login dùng Identity SignInManager, kiểm tra trạng thái/quyền hiện tại trong DB; không nhận role từ client. Default deny; lỗi login chung 401, 5 lần sai khóa 15m.
+- Application PasswordRecoveryUseCases phối hợp input validation + ports. IdentityInput dùng chung password/email policy UC-01 (8–128, upper/lower/digit/special, confirmation). API thin endpoints, CSRF/limits. Infrastructure PasswordRecoveryAccess và SMTP adapter, DataProtectorTokenProvider riêng 30m; default 24h không đổi. Fragment URL bị xóa sau khi đọc, không lưu raw token. Mail gửi sau commit, SMTP failure không rollback reset.
+- Reset chỉ cho email đã xác thực, eligible Learner và M0 verified email accounts (giữ legacy grants); Teacher bị loại trừ. Locked account có thể reset nhưng lockout vẫn theo Identity; không đổi suspension/grants. Admin MFA/recovery policy riêng trước public. Unknown/unconfirmed/suspended/account-throttled forgot trả 204; invalid syntax 400. IP và account 3/15m; reset 12/min/IP. Account throttle keyed eligible UserId, in-process; restart reset counters; distributed limits và SMTP timing side-channel là public gates, không cam kết constant-time.
+- Identity ResetPasswordAsync kiểm tra stamp, purpose, expiry; EF update atomically PasswordHash/SecurityStamp bằng ConcurrencyStamp. Racing stale update trả 400 generic. Tất cả reset token cùng stamp cũ mất hiệu lực. SMTP notice best-effort, chưa outbox; lỗi delivery không được retry password change đã commit.
+- Cookie lifetime cố định 8h/30d, no sliding, HttpOnly/SameSite=Lax/Secure ngoài Development. OnValidatePrincipal kiểm tra stamp/eligibility mỗi request, không renew. Cookie cũ bị từ chối ở request kế tiếp, không hủy request đã in-flight. Logout xóa cookie hiện tại, chưa server-side session registry. Legacy ticket age bị giới hạn theo policy mới. Dynamic permissions tiếp tục đọc từ DB.
+- Không bảng/dependency/migration mới. Persistent private Data Protection key ring UC-01 vẫn bắt buộc. Public deployment guard giữ nguyên.
+- Native Auth Modal login/register, forgot/resend; focus trap, Escape, focus restore, responsive. Confirm/reset mở route riêng; không auto-login. Không fake social/legal links.
+- DOD src/, tests/, docs/ + client/. PR tiếng Việt, không đổi main trực tiếp.
+
+## Verification plan
+
+| ID | Check |
+|---|---|
+| UC02-T01 | Application invalid email/password/mismatch/token, generic no delivery, success notice |
+| UC02-T02 | HTTP verified login, normal/persistent cookie, unconfirmed/suspended/locked deny, CSRF |
+| UC02-T03 | Forgot valid/unknown/unconfirmed, IP/account throttles |
+| UC02-T04 | Purpose/account binding, tampered/replay, concurrent reset one winner |
+| UC02-T05 | Reset link/session qua restart; old password/cookies denied, unrelated account/roles preserved |
+| UC02-T06 | Password changed mail, no auto-login, logout |
+| UC02-T07 | Expiration policy/provider; actual elapsed 30m and 8h boundary nếu môi trường hỗ trợ |
+| UC02-T08 | UC-01/M0/UC-04 regression, EF consistency, format, TS/Vite |
+| UC02-T09 | Modal browser 320/768/1280, keyboard/focus/Escape, catalog state, direct email links |
+
+Run Release build/tests/EF consistency, npm ci/typecheck/build, isolated SQL/Mailpit `tests/uc02_authentication.py`, UC01 and M0 workflow. See README. Không production DB. Kết quả thực tế ghi trong verification.md và PR; chưa claim pass.

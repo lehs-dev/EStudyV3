@@ -8,7 +8,9 @@ Base `/api/v1`. JSON camelCase, GUID ids, UTC ISO timestamps, status strings. Er
 | POST /auth/register | email,password,confirmPassword,displayName? | public; 204 generic accepted/duplicate, 400 invalid input, 429 limited; Learner only |
 | POST /auth/confirm-email | userId,token | public; 204 confirmed, 400 invalid/expired, 429 limited |
 | POST /auth/resend-confirmation | email | public; 204 generic, 400 invalid email, 429 limited |
-| POST /auth/login | email,password | public; 204 or 401 |
+| POST /auth/login | email,password,rememberMe? (default false) | public; 204 or 401 generic; 429 rate limited |
+| POST /auth/forgot-password | email | public; 204 generic even unknown/ineligible/account-throttled; 400 invalid email, 429 IP-limited |
+| POST /auth/reset-password | userId,token,newPassword,confirmPassword | public; 204 password changed/no auto-login; 400 invalid_reset/invalid_password/password_mismatch; 429 IP-limited |
 | POST /auth/logout | {} | authenticated; 204 |
 | GET /auth/me | — | authenticated; id,permissions[] |
 | GET /catalog?level=&q=&page=1 | level A1–C2 (invalid → 400), q title search 1–160 chars, page 1–1000 | public; Published only, 30/page, `{items,total,page,pageSize,totalPages}` |
@@ -28,3 +30,5 @@ CourseDto: id, courseId, title, level, status, revision, reviewNote, lessons [{i
 `POST /enrollments`, `POST /sessions`, `POST /sessions/{id}/answers`, `POST /sessions/{id}/complete`, `GET /progress`, `GET /vocabulary/due`, `POST /vocabulary/{id}/review`, `GET /studio/analytics`, `POST /studio/courses/{id}/versions`, admin `/roles`, `/role-assignments`, `/reports`, `/audit`. Define DTOs with schema before implementing. Answer/review/complete require idempotency key, payload hash, ownership and snapshot. Do not expose answers prior to response. API contract tests verify error shape and auth.
 
 UC-01: verification link valid 24h, confirm before login; optional display name max 40, password 8–128 with uppercase/lowercase/digit/special character, confirmation must match; no auto-login. See [UC-01 implementation notes](../delivery/uc01-registration.md). Implemented on UC-01 feature branch; release requires PR review and verification.
+
+UC-02: cookie ticket fixed 8h (session) or 30d (persistent Remember Me); no sliding renewal; validate SecurityStamp and account eligibility every authenticated request. Reset link lifetime 30m (distinct Identity provider from 24h confirmation), token in URL fragment, POST body only, no token returned by endpoint. Single successful reset revokes all existing tickets at next request; logout clears current browser ticket. Generic forgot response for valid emails; no guarantee of identical SMTP/network timing. Account throttle in process, IP limits unchanged for UC-01. See [UC-02 implementation notes](../delivery/uc02-authentication.md). Teacher authentication deferred.

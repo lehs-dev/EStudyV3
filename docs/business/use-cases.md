@@ -10,11 +10,13 @@ Precondition, main flow, alternate/exception, postcondition (trạng thái cuố
 **Exceptions / alternate:** Email trùng trả phản hồi chung không tiết lộ account; invalid input trả 400. Lỗi DB rollback; lỗi SMTP giữ account chưa xác thực, cho gửi lại link. CSRF và rate limit bắt buộc. **Rules:** BR-001–004.
 
 ## UC-02 — Đăng nhập
-**Actor:** User. **Trigger:** actor chọn đăng nhập. **Preconditions:** Account tồn tại, chưa khóa.
+**Actor:** Guest/User (email account). **Trigger:** đăng nhập hoặc quên mật khẩu. **Preconditions:** account có email đã xác thực, active, không suspend/lockout khi đăng nhập; Teacher username login/recovery thuộc Teacher Partnership.
 
-**Main flow / success outcome:** Identity kiểm tra credentials, tạo session.
+**Main flow / success outcome:** Identity kiểm tra credentials; cookie HttpOnly/SameSite=Lax, 8 giờ hoặc 30 ngày nếu Remember Me (mặc định tắt), thời hạn cố định. Logout xóa cookie hiện tại. Kiểm tra SecurityStamp và account state ở request xác thực kế tiếp. Email chưa xác thực dùng resend của UC-01.
 
-**Exceptions / alternate:** Sai credentials/lockout → 401. Khi lỗi không commit trạng thái dở dang. **Rules:** BR-002.
+**Recovery:** email hợp lệ nhận 204 chung; account đủ điều kiện nhận reset link 30 phút. Reset token được bind user/purpose/stamp; nhập mật khẩu mới + xác nhận theo UC-01; một lần thành công, cập nhật hash/stamp atomically, tất cả phiên cũ mất hiệu lực ở request kế tiếp; gửi email thông báo sau commit, không auto login.
+
+**Exceptions / alternate:** Sai credentials/lockout/unconfirmed/suspended → 401 chung; token sai/hết hạn/đã dùng → 400; IP throttled → 429; account throttled không tiết lộ existence (204). SMTP lỗi không rollback password đã đổi; có thể yêu cầu link mới. CSRF bắt buộc. **Rules:** BR-001–004, AUTH-009/012.
 
 ## UC-03 — Thiết lập profile
 **Actor:** Learner. **Trigger:** actor chọn thiết lập profile. **Preconditions:** Đã đăng nhập.
