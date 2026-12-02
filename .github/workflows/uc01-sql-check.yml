@@ -1,0 +1,47 @@
+name: UC01 SQL acceptance (temporary)
+on:
+  push:
+    branches: [chatgpt/uc01-sql-check]
+permissions:
+  contents: read
+jobs:
+  sql:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      ASPNETCORE_ENVIRONMENT: Development
+      DOTNET_ENVIRONMENT: Development
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '10.0.x'
+      - run: dotnet restore EStudy.slnx
+      - run: dotnet build EStudy.slnx -c Release --no-restore
+      - run: dotnet test EStudy.slnx -c Release --no-build
+      - run: dotnet tool restore
+      - name: Verify EF model
+        run: dotnet ef migrations has-pending-model-changes --project src/EStudy.Infrastructure --startup-project src/EStudy.Api --context StudyDbContext --configuration Release --no-build
+      - name: Start isolated SQL Server and Mailpit
+        shell: bash
+        run: |
+          password="Aa1!$(openssl rand -hex 24)"
+          echo "::add-mask::$password"
+          echo "MSSQL_SA_PASSWORD=$password" >> "$GITHUB_ENV"
+          echo "ConnectionStrings__StudyDb=Server=127.0.0.1,1433;Database=EStudyM0UC01;User Id=sa;Password=$password;Encrypt=True;TrustServerCertificate=True" >> "$GITHUB_ENV"
+          export MSSQL_SA_PASSWORD="$password"
+          docker compose up -d sqlserver mailpit
+          for i in {1..60}; do
+            if docker compose exec -T sqlserver sh -c 'export SQLCMDPASSWORD="$MSSQL_SA_PASSWORD"; /opt/mssql-tools18/bin/sqlcmd -S localhost -U sa -C -b -Q "SELECT 1"' >/dev/null 2>&1; then exit 0; fi
+            sleep 2
+          done
+          echo "SQL Server did not become ready"; exit 1
+      - name: Apply migrations
+        run: dotnet ef database update --project src/EStudy.Infrastructure --startup-project src/EStudy.Api --context StudyDbContext --configuration Release --no-build
+      - name: Run UC01 acceptance
+        run: python3 tests/uc01_registration.py --sql-container "$(docker compose ps -q sqlserver)" --database EStudyM0UC01
+      - name: Run M0 regression
+        run: python3 tests/m0_workflow.py --sql-container "$(docker compose ps -q sqlserver)" --database EStudyM0UC01
+      - name: Stop test services
+        if: always()
+        run: docker compose down -v
