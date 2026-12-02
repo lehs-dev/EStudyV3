@@ -21,6 +21,8 @@ internal sealed class CourseStore(StudyDbContext db) : ICourseRepository, ICours
         try { await db.SaveChangesAsync(ct); }
         catch (DbUpdateConcurrencyException) { throw new UseCaseException(409, "content.concurrent_update", "Refresh the course and retry."); }
         catch (DbUpdateException ex) when (IsEnrollmentConflict(ex)) { throw new UseCaseException(409, "learning.enrollment_exists", "Already enrolled."); }
+        catch (DbUpdateException ex) when (IsOpenSessionConflict(ex)) { throw new UseCaseException(409, "learning.session_exists", "A session is already open for this lesson."); }
+        catch (DbUpdateException ex) when (IsRequestKeyConflict(ex)) { throw new UseCaseException(409, "learning.request_key_conflict", "The same request key was used concurrently."); }
     }
     public async Task CommitReorderAsync(Guid courseId, CancellationToken ct)
     {
@@ -47,9 +49,25 @@ internal sealed class CourseStore(StudyDbContext db) : ICourseRepository, ICours
     // (UserId, CourseVersionId) index maps to an idempotent retry; every
     // other unique violation keeps its original failure.
     private static bool IsEnrollmentConflict(DbUpdateException ex) =>
+        IsUniqueViolation(ex, "IX_Enrollments_UserId_CourseVersionId");
+
+    // Same pattern for a concurrent session start: the filtered unique
+    // index on open sessions (EnrollmentId, LessonId) means the winner's
+    // session is the one to return.
+    private static bool IsOpenSessionConflict(DbUpdateException ex) =>
+        IsUniqueViolation(ex, "IX_Sessions_EnrollmentId_LessonId");
+
+    // A duplicate request key, whether it hits the Sessions row or the
+    // recorded-request table, means a concurrent request with the same
+    // key committed first; the use case re-reads that answer.
+    private static bool IsRequestKeyConflict(DbUpdateException ex) =>
+        IsUniqueViolation(ex, "IX_Sessions_EnrollmentId_StartRequestKey")
+        || IsUniqueViolation(ex, "IX_SessionStartRequests_EnrollmentId_RequestKey");
+
+    private static bool IsUniqueViolation(DbUpdateException ex, string indexName) =>
         ex.InnerException is SqlException sql
         && (sql.Number == 2601 || sql.Number == 2627)
-        && sql.Message.Contains("IX_Enrollments_UserId_CourseVersionId", StringComparison.Ordinal);
+        && sql.Message.Contains(indexName, StringComparison.Ordinal);
     public async Task<CatalogPage> CatalogAsync(CatalogFilter filter, CancellationToken ct)
     {
         const int pageSize = 30;
