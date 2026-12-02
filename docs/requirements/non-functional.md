@@ -1,0 +1,19 @@
+# Non-functional Requirements
+
+Mục tiêu đề xuất, chưa được đo.
+| ID | Requirement | Verification |
+|---|---|---|
+| NFR-01 | p95 API thông thường <500ms ở 20 concurrent users, DB local có 1000 courses/10000 lessons; không tính AI/media | Load test ghi cấu hình, dataset, p50/p95/errors |
+| NFR-02 | Responsive 360/768/1280px, không overflow ngang | Playwright/device/manual |
+| NFR-03 | Hướng WCAG 2.2 AA; contrast 4.5:1 text thường, keyboard/focus/labels, reduced motion | axe + manual keyboard/reader |
+| NFR-04 | Auth server, deny default, ownership, CSRF, rate limits, TLS prod, secret store | security integration tests |
+| NFR-05 | No duplicate progress/XP/review, atomic constraints | SQL Server race tests |
+| NFR-06 | Resume persisted session, retry idempotency | network interruption E2E |
+| NFR-07 | Data minimization, consent, export/delete policy, no PII logs | privacy review |
+| NFR-08 | Inward dependencies; domain isolated | architecture tests |
+| NFR-09 | Unit/integration/E2E cover rules and negatives | trace matrix |
+| NFR-10 | New exercise type does not break others | registry/contract tests |
+| NFR-11 | Correlation id, audit, failed requests, usage metrics, alerting | operational test |
+| NFR-12 | Restore backup on isolated SQL Server; target RPO 24h/RTO 4h for demo | recovery drill |
+
+Public release additionally requires identity confirmation/recovery, admin MFA, session revocation, role escalation safeguards, audit and moderation, media licensing/security, dependency audit, deployment HTTPS/secrets, backup restore, accessibility and privacy review. Starter explicitly blocks non-Development startup; no public deployment supported.

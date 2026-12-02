@@ -1,0 +1,32 @@
+# Functional Requirements / Traceability
+
+M = Must, S = Should, C = Could. Partial = starter subset; Planned = no implementation. Runtime evidence for the starter is in the [M0 report](../delivery/verification.md).
+
+| FR | Capability | Priority | UC | Rules | Status |
+|---|---|---|---|---|---|
+| FR-01 | Register/login/logout, session protection | M | 01,02 | 001–004 | Partial: no verification/recovery |
+| FR-02 | Learning Profile/onboarding | M | 03,14 | 005–007 | Planned |
+| FR-03 | Catalog public/filter/preview | M | 04 | 012 | Partial: public list only |
+| FR-04 | Enrollment version | M | 05 | 019–020 | Planned |
+| FR-05 | Learning session start/resume | M | 06,09 | 019–020,025 | Planned |
+| FR-06 | Exercise engine: typing, MCQ, fill | M | 07 | 011,021,059 | Planned |
+| FR-07 | Completion, score, progress | M | 08,13 | 022–029 | Planned |
+| FR-08 | Personal vocabulary + SRS | M | 10,11 | 030–036 | Partial: pure scheduling policy |
+| FR-09 | Dictionary and audio | S | 12 | 017,030 | Planned |
+| FR-10 | Goal, XP, streak | S | 14,15 | 037–044 | Planned |
+| FR-11 | AI assist | C | 16 | 053–059 | Planned |
+| FR-12 | Review/report | C | 17,29 | 048–051 | Planned |
+| FR-13 | Course draft | M | 18 | 010,013 | Starter verified in M0 |
+| FR-14 | Section/lesson/block builder | M | 19,20 | 008–011 | Partial: add text lesson only |
+| FR-15 | Media management | S | 21 | 017 | Planned |
+| FR-16 | Preview mode | M | 22 | 011,037 | Planned |
+| FR-17 | Review lifecycle | M | 23,26,27 | 012,018,045–047 | Partial: starter review and publication verified in M0 |
+| FR-18 | Versioning/archival | M/S | 24 | 014–016 | Partial: published immutable, branch/archive planned |
+| FR-19 | Creator analytics | S | 25 | 052 | Planned |
+| FR-20 | Dynamic role permission management | M | 28 | AUTH-001–012 | Partial: DB role grants + local seed only |
+| FR-21 | Admin audit and moderation | M | 28–30 | AUTH-008,051 | Planned |
+| FR-22 | Daily plan recommendation | S | 03,13,14 | 006,027 | Planned |
+| FR-23 | Grammar content + quiz | S | 07,20 | 011,059 | Planned |
+| FR-24 | IPA, video, translation, leaderboard | C | 07,15,16 | 017,043,054 | Planned |
+
+Starter acceptance: register separate Creator and Admin accounts, grant permissions, create a draft with a text lesson, submit, return or approve, then publish. Public catalog shows only Published courses. The M0 report records checks for missing permissions, foreign ownership, self-review, stale revisions and missing CSRF tokens.

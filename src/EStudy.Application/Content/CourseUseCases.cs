@@ -1,0 +1,64 @@
+using EStudy.Application.Common;
+using EStudy.Application.Identity;
+using EStudy.Domain.Content;
+using EStudy.Domain.Common;
+
+namespace EStudy.Application.Content;
+
+public sealed record LessonDto(Guid Id, string Title, string Instruction, int Position);
+public sealed record CourseDto(Guid Id, Guid CourseId, string Title, string Level, string Status, Guid Revision, string? ReviewNote, IReadOnlyList<LessonDto> Lessons);
+public sealed record CatalogItem(Guid Id, string Title, string Level, DateTimeOffset? PublishedAt);
+public interface ICourseRepository
+{
+    Task<CourseVersion?> FindAsync(Guid id, CancellationToken ct);
+    void Add(CourseVersion version);
+}
+public interface ICourseQueries
+{
+    Task<IReadOnlyList<CatalogItem>> CatalogAsync(int page, CancellationToken ct);
+    Task<IReadOnlyList<CourseDto>> OwnAsync(Guid authorId, CancellationToken ct);
+    Task<IReadOnlyList<CourseDto>> PendingAsync(CancellationToken ct);
+}
+public sealed class CourseUseCases(ICourseRepository repository, ICourseQueries queries, IUnitOfWork unitOfWork, TimeProvider clock)
+{
+    public Task<IReadOnlyList<CatalogItem>> CatalogAsync(int page, CancellationToken ct) => queries.CatalogAsync(Math.Clamp(page, 1, 1000), ct);
+    public Task<IReadOnlyList<CourseDto>> OwnAsync(Actor actor, CancellationToken ct)
+    { Require(actor, Permissions.Create); return queries.OwnAsync(actor.Id, ct); }
+    public Task<IReadOnlyList<CourseDto>> PendingAsync(Actor actor, CancellationToken ct)
+    { RequireAdmin(actor, Permissions.Review); return queries.PendingAsync(ct); }
+    public async Task<CourseDto> CreateAsync(Actor actor, string title, string level, CancellationToken ct)
+    {
+        Require(actor, Permissions.Create);
+        if (!Enum.TryParse<ProficiencyLevel>(level, true, out var parsed) || !Enum.IsDefined(parsed) || !Enum.GetNames<ProficiencyLevel>().Contains(level, StringComparer.OrdinalIgnoreCase))
+            throw new UseCaseException(400, "content.invalid_level", "Choose A1–C2.");
+        CourseVersion course;
+        try { course = CourseVersion.Create(Guid.NewGuid(), Guid.NewGuid(), actor.Id, title, parsed, Guid.NewGuid()); }
+        catch (DomainException ex) { throw new UseCaseException(400, ex.Code, ex.Message); }
+        repository.Add(course); await unitOfWork.CommitAsync(ct); return ToDto(course);
+    }
+    public Task<CourseDto> AddLessonAsync(Actor actor, Guid id, Guid revision, string title, string instruction, CancellationToken ct) =>
+        MutateAsync(actor, id, revision, Permissions.Create, true, c => c.AddLesson(Guid.NewGuid(), title, instruction, Guid.NewGuid()), ct);
+    public Task<CourseDto> SubmitAsync(Actor actor, Guid id, Guid revision, CancellationToken ct) =>
+        MutateAsync(actor, id, revision, Permissions.Create, true, c => c.SubmitForReview(Guid.NewGuid()), ct);
+    public Task<CourseDto> ApproveAsync(Actor actor, Guid id, Guid revision, CancellationToken ct) =>
+        MutateAsync(actor, id, revision, Permissions.Approve, false, c => c.Approve(actor.Id, Guid.NewGuid()), ct);
+    public Task<CourseDto> ReturnAsync(Actor actor, Guid id, Guid revision, string note, CancellationToken ct) =>
+        MutateAsync(actor, id, revision, Permissions.Review, false, c => c.RequestChanges(actor.Id, note, Guid.NewGuid()), ct);
+    public Task<CourseDto> PublishAsync(Actor actor, Guid id, Guid revision, CancellationToken ct) =>
+        MutateAsync(actor, id, revision, Permissions.Publish, false, c => c.Publish(clock.GetUtcNow(), Guid.NewGuid()), ct);
+    private async Task<CourseDto> MutateAsync(Actor actor, Guid id, Guid revision, string permission, bool ownerOnly, Action<CourseVersion> change, CancellationToken ct)
+    {
+        if (ownerOnly) Require(actor, permission); else RequireAdmin(actor, permission);
+        var course = await repository.FindAsync(id, ct);
+        if (course is null || (ownerOnly && course.AuthorId != actor.Id)) throw new UseCaseException(404, "content.not_found", "Course not found.");
+        if (revision != course.Revision) throw new UseCaseException(409, "content.stale_revision", "Refresh the course and retry.");
+        try { change(course); }
+        catch (DomainException ex) { throw new UseCaseException(409, ex.Code, ex.Message); }
+        await unitOfWork.CommitAsync(ct); return ToDto(course);
+    }
+    private static void Require(Actor actor, string permission)
+    { if (!actor.Has(permission)) throw new UseCaseException(403, "access.denied", "Permission denied."); }
+    private static void RequireAdmin(Actor actor, string permission) { Require(actor, Permissions.AdminAccess); Require(actor, permission); }
+    public static CourseDto ToDto(CourseVersion c) => new(c.Id, c.CourseId, c.Title, c.Level.ToString(), c.Status.ToString(), c.Revision, c.ReviewNote,
+        c.Lessons.OrderBy(l => l.Position).Select(l => new LessonDto(l.Id, l.Title, l.Instruction, l.Position)).ToArray());
+}

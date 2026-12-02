@@ -1,0 +1,364 @@
+"""Run with Python 3 against a fresh, migrated SQL Server test database.
+
+Restore the EF tool, build EStudy.slnx in Release, and set
+ConnectionStrings__StudyDb to a fresh loopback database named EStudyM0….
+Run python3 tests/m0_workflow.py. This creates accounts, roles, and a
+published course. Pass --sql-container and --database to also check live
+permission revocation when using the repository's SQL Server container.
+"""
+
+import argparse
+from contextlib import contextmanager
+from http.cookiejar import CookieJar
+from http.cookies import SimpleCookie
+from http import HTTPStatus
+import json
+import os
+from pathlib import Path
+import secrets
+import socket
+import subprocess
+import tempfile
+import time
+from urllib.error import HTTPError, URLError
+from urllib.request import (
+    HTTPCookieProcessor,
+    HTTPRedirectHandler,
+    ProxyHandler,
+    Request,
+    build_opener,
+)
+from uuid import UUID, uuid4
+
+
+ROOT = Path(__file__).resolve().parents[1]
+API_PROJECT = ROOT / "src/EStudy.Api"
+API_DLL = API_PROJECT / "bin/Release/net10.0/EStudy.Api.dll"
+STUDIO = "/studio/courses"
+ADMIN = "/admin/courses"
+CATALOG = "/catalog"
+
+
+class NoRedirect(HTTPRedirectHandler):
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        return None
+
+
+class Session:
+    def __init__(self, url):
+        self.url = url
+        self.cookies = CookieJar()
+        self.opener = build_opener(ProxyHandler({}), HTTPCookieProcessor(self.cookies), NoRedirect())
+
+    def request(self, route, status=HTTPStatus.OK, body=None, csrf=None, code=None):
+        headers = {"Accept": "application/json"}
+        data = None
+        if body is not None:
+            headers["Content-Type"] = "application/json"
+            data = body if isinstance(body, bytes) else json.dumps(body).encode()
+        if csrf is not None:
+            headers["X-CSRF-TOKEN"] = csrf
+        request = Request(self.url + "/api/v1" + route, data=data, headers=headers)
+        try:
+            response = self.opener.open(request, timeout=15)
+        except HTTPError as error:
+            response = error
+        with response:
+            payload = response.read()
+            assert response.status == status, (
+                f"{request.get_method()} {route}: expected {status}, got "
+                f"{response.status}"
+            )
+            if route == "/auth/csrf":
+                assert "no-store" in response.headers.get("Cache-Control", "")
+            if route == "/auth/login" and status == HTTPStatus.NO_CONTENT:
+                cookies = SimpleCookie()
+                for header in response.headers.get_all("Set-Cookie", []):
+                    cookies.load(header)
+                identity = cookies[".AspNetCore.Identity.Application"]
+                assert identity["httponly"] and identity["samesite"].lower() == "lax"
+        result = json.loads(payload) if payload else None
+        if code is not None:
+            assert result.get("code") == code, f"{route}: expected problem code {code}"
+        return result
+
+    def csrf(self):
+        return self.request("/auth/csrf")["token"]
+
+    def post(self, route, body, status=HTTPStatus.OK, code=None):
+        return self.request(route, status, body, self.csrf(), code)
+
+
+@contextmanager
+def run_api(url, env):
+    with tempfile.TemporaryFile() as log:
+        process = subprocess.Popen(
+            ["dotnet", API_DLL, "--urls", url],
+            cwd=API_PROJECT,
+            env=env,
+            stdout=log,
+            stderr=subprocess.STDOUT,
+        )
+        try:
+            opener = build_opener(ProxyHandler({}), NoRedirect())
+            deadline = time.monotonic() + 30
+            while time.monotonic() < deadline and process.poll() is None:
+                try:
+                    with opener.open(url + "/health/live", timeout=1) as response:
+                        if response.status == HTTPStatus.OK:
+                            break
+                except (URLError, TimeoutError):
+                    time.sleep(0.1)
+            else:
+                raise RuntimeError("Development API failed to become ready on loopback.")
+            yield
+        finally:
+            if process.poll() is None:
+                process.terminate()
+                try:
+                    process.wait(timeout=10)
+                except subprocess.TimeoutExpired:
+                    process.kill()
+                    process.wait()
+
+
+def seed_roles(env, creator, admin):
+    subprocess.run(
+        ["dotnet", API_DLL, "--seed-local"],
+        cwd=API_PROJECT,
+        env=env | {"LocalSeed__CreatorEmail": creator, "LocalSeed__AdminEmail": admin},
+        check=True,
+        timeout=30,
+    )
+
+
+def revoke_approve(container, database, admin_id):
+    # Match the account registered by this run before changing its seeded role.
+    admin_id = UUID(admin_id)
+    statement = f"""
+        SET XACT_ABORT ON;
+        BEGIN TRANSACTION;
+        DELETE claim
+        FROM dbo.AspNetRoleClaims claim
+        JOIN dbo.AspNetRoles role ON role.Id = claim.RoleId
+        JOIN dbo.AspNetUserRoles membership ON membership.RoleId = role.Id
+        WHERE role.NormalizedName = 'CONTENTADMIN'
+          AND claim.ClaimType = 'permission' AND claim.ClaimValue = 'content.approve'
+          AND membership.UserId = '{admin_id}';
+        IF @@ROWCOUNT <> 1 THROW 50000, 'Expected one approval grant in the test database.', 1;
+        COMMIT TRANSACTION;
+    """
+    subprocess.run(
+        [
+            "docker", "exec", container, "sh", "-c",
+            'export SQLCMDPASSWORD="$MSSQL_SA_PASSWORD"; '
+            'exec /opt/mssql-tools18/bin/sqlcmd -S localhost -U sa -C -b "$@"',
+            "sh", "-d", database, "-Q", statement,
+        ],
+        check=True,
+        timeout=30,
+    )
+
+
+def verify_workflow(url, env, sql_container, database):
+    guest, creator, other, admin = (Session(url) for _ in range(4))
+    creator_login, other_login, admin_login = (
+        {"email": f"m0-{uuid4().hex}@example.test", "password": "Aa1!" + secrets.token_urlsafe(18)}
+        for _ in range(3)
+    )
+    course_body = {"title": "M0 English for travel", "level": "A1"}
+
+    assert guest.request(CATALOG) == []
+    for route in ("/auth/me", STUDIO, ADMIN):
+        guest.request(route, HTTPStatus.UNAUTHORIZED)
+    guest.post(STUDIO, course_body, HTTPStatus.UNAUTHORIZED)
+    malformed = b'{"password":"FakeCredentialForErrorCheck42!",broken}'
+    problem = guest.post("/auth/login", malformed, HTTPStatus.BAD_REQUEST)
+    assert problem["status"] == HTTPStatus.BAD_REQUEST
+    assert problem["title"]
+    assert "FakeCredentialForErrorCheck42!" not in json.dumps(problem)
+    assert "detail" not in problem
+    problem = creator.request("/auth/register", HTTPStatus.BAD_REQUEST, creator_login)
+    assert problem["title"] == "Invalid CSRF token."
+
+    for session, credentials in ((creator, creator_login), (other, other_login), (admin, admin_login)):
+        session.post("/auth/register", credentials, HTTPStatus.NO_CONTENT)
+        if session is creator:
+            duplicate = credentials | {"email": credentials["email"].upper()}
+            session.post("/auth/register", duplicate, HTTPStatus.BAD_REQUEST)
+        anonymous_token = session.csrf()
+        if session is creator:
+            session.request("/auth/login", HTTPStatus.BAD_REQUEST, credentials, "invalid-token")
+        session.request("/auth/login", HTTPStatus.NO_CONTENT, credentials, anonymous_token)
+        assert session.request("/auth/me")["permissions"] == []
+        if session is creator:
+            problem = session.request(STUDIO, HTTPStatus.BAD_REQUEST, course_body, anonymous_token)
+            assert problem["title"] == "Invalid CSRF token."
+    creator.post(STUDIO, course_body, HTTPStatus.FORBIDDEN, "access.denied")
+    admin_id = admin.request("/auth/me")["id"]
+    other_id = other.request("/auth/me")["id"]
+
+    seed_roles(env, creator_login["email"], admin_login["email"])
+    seed_roles(env, other_login["email"], admin_login["email"])
+    assert set(creator.request("/auth/me")["permissions"]) == {"content.create"}
+    assert set(admin.request("/auth/me")["permissions"]) == {
+        "admin.access", "content.review", "content.approve", "content.publish",
+    }
+    creator.request(ADMIN, HTTPStatus.FORBIDDEN, code="access.denied")
+    admin.request(STUDIO, HTTPStatus.FORBIDDEN, code="access.denied")
+    problem = creator.request(STUDIO, HTTPStatus.BAD_REQUEST, course_body)
+    assert problem["title"] == "Invalid CSRF token."
+    problem = creator.request(STUDIO, HTTPStatus.BAD_REQUEST, course_body, other.csrf())
+    assert problem["title"] == "Invalid CSRF token."
+    assert creator.request(STUDIO) == []
+    print("PASS: login, default deny, live grants, and missing/invalid/cross-session CSRF", flush=True)
+
+    course = creator.post(STUDIO, course_body | {"authorId": other_id})
+    course_id = course["id"]
+    edit = f"{STUDIO}/{course_id}"
+    review = f"{ADMIN}/{course_id}"
+    lesson = {"title": "Greetings", "instruction": "Say hello."}
+    draft_revision = {"revision": course["revision"]}
+    assert course["status"] == "Draft"
+    assert creator.request(STUDIO) == [course]
+    assert other.request(STUDIO) == []
+    other.post(edit + "/lessons", draft_revision | lesson | {"authorId": other_id},
+               HTTPStatus.NOT_FOUND, "content.not_found")
+    other.post(edit + "/submit", draft_revision, HTTPStatus.NOT_FOUND, "content.not_found")
+    creator.post(edit + "/submit", draft_revision, HTTPStatus.CONFLICT, "content.empty_course")
+    assert guest.request(CATALOG) == []
+    assert admin.request(ADMIN) == []
+
+    course = creator.post(edit + "/lessons", draft_revision | lesson)
+    assert len(course["lessons"]) == 1 and course["lessons"][0]["position"] == 1
+    creator.post(edit + "/submit", draft_revision, HTTPStatus.CONFLICT, "content.stale_revision")
+    course = creator.post(edit + "/submit", {"revision": course["revision"]})
+    revision = {"revision": course["revision"]}
+    assert course["status"] == "InReview"
+    assert admin.request(ADMIN) == [course]
+    assert guest.request(CATALOG) == []
+    creator.post(edit + "/lessons", revision | lesson, HTTPStatus.CONFLICT, "content.not_editable")
+    creator.post(review + "/approve", revision, HTTPStatus.FORBIDDEN, "access.denied")
+    admin.post(review + "/publish", revision, HTTPStatus.CONFLICT, "content.invalid_transition")
+    print("PASS: trusted author, hidden foreign resources, and revision/state guards", flush=True)
+
+    seed_roles(env, other_login["email"], creator_login["email"])
+    assert "content.approve" in creator.request("/auth/me")["permissions"]
+    creator.post(review + "/approve", revision, HTTPStatus.CONFLICT, "content.self_review")
+    creator.post(review + "/return", revision | {"note": "Self review"},
+                 HTTPStatus.CONFLICT, "content.self_review")
+    admin.post(review + "/return", revision | {"note": " "}, HTTPStatus.CONFLICT, "content.invalid_text")
+    assert admin.request(ADMIN) == [course]
+    course = admin.post(review + "/return", revision | {"note": "Add a closing greeting."})
+    assert course["status"] == "ChangesRequested"
+    assert course["reviewNote"] == "Add a closing greeting."
+    assert creator.request(STUDIO) == [course]
+    assert admin.request(ADMIN) == []
+    assert guest.request(CATALOG) == []
+    course = creator.post(edit + "/lessons", {
+        "revision": course["revision"], "title": "Farewells", "instruction": "Say goodbye.",
+    })
+    course = creator.post(edit + "/submit", {"revision": course["revision"]})
+    assert course["status"] == "InReview" and course["reviewNote"] is None
+    assert [lesson["position"] for lesson in course["lessons"]] == [1, 2]
+    print("PASS: dual-role self-review blocked; different admin can return and creator can resubmit", flush=True)
+
+    revision = {"revision": course["revision"]}
+    if sql_container:
+        revoke_approve(sql_container, database, admin_id)
+        try:
+            assert "content.approve" not in admin.request("/auth/me")["permissions"]
+            admin.post(review + "/approve", revision, HTTPStatus.FORBIDDEN, "access.denied")
+            assert admin.request(ADMIN) == [course]
+        finally:
+            seed_roles(env, other_login["email"], admin_login["email"])
+        print("PASS: SQL role-claim revocation took effect on the existing cookie", flush=True)
+    else:
+        print("Live permission revocation was not run. Supply --sql-container and --database.", flush=True)
+
+    course = admin.post(review + "/approve", revision)
+    assert course["status"] == "Approved"
+    assert admin.request(ADMIN) == [course]
+    assert guest.request(CATALOG) == []
+    course = admin.post(review + "/publish", {"revision": course["revision"]})
+    assert course["status"] == "Published"
+    creator.post(edit + "/lessons", {"revision": course["revision"]} | lesson,
+                 HTTPStatus.CONFLICT, "content.not_editable")
+    assert creator.request(STUDIO) == [course]
+    assert admin.request(ADMIN) == []
+    catalog = guest.request(CATALOG)
+    assert len(catalog) == 1 and catalog[0]["id"] == course_id
+    assert catalog[0]["title"] == course_body["title"] and catalog[0]["publishedAt"]
+    assert catalog[0]["level"] == course_body["level"]
+    other.request("/auth/logout", HTTPStatus.BAD_REQUEST, {})
+    assert other.request("/auth/me")["id"] == other_id
+    other.post("/auth/logout", {}, HTTPStatus.NO_CONTENT)
+    other.request("/auth/me", HTTPStatus.UNAUTHORIZED)
+    print("PASS: publish only after independent approval, public catalog, immutable version, logout", flush=True)
+    return catalog, course, creator_login
+
+
+def require_isolated_db(env, expected_db):
+    try:
+        result = subprocess.run(
+            [
+                "dotnet", "ef", "dbcontext", "info", "--json", "--no-build",
+                "--configuration", "Release", "--context", "StudyDbContext",
+                "--project", "src/EStudy.Infrastructure", "--startup-project", "src/EStudy.Api",
+            ],
+            cwd=ROOT,
+            env=env,
+            capture_output=True,
+            check=True,
+            timeout=30,
+        )
+        target = json.loads(result.stdout)
+    except (subprocess.SubprocessError, json.JSONDecodeError):
+        raise SystemExit("Could not inspect the EF target. Restore the EF tool and check the Release build.") from None
+    host = target["dataSource"].lower().removeprefix("tcp:").split(",", 1)[0].strip()
+    if not (
+        target["providerName"] == "Microsoft.EntityFrameworkCore.SqlServer"
+        and host in {"localhost", "127.0.0.1", "[::1]", "::1", "(local)", "."}
+        and target["databaseName"].startswith("EStudyM0")
+    ):
+        raise SystemExit("The test requires a fresh EStudyM0… database on local SQL Server.")
+    if expected_db and expected_db != target["databaseName"]:
+        raise SystemExit("--database must match the SQL Server database configured for the API.")
+
+
+def main():
+    if not __debug__:
+        raise SystemExit("Run the smoke test with Python assertions enabled.")
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--sql-container", help="Isolated SQL Server Docker container for live revocation")
+    parser.add_argument("--database", help="Migrated test database in that container")
+    options = parser.parse_args()
+    if bool(options.sql_container) != bool(options.database):
+        parser.error("Provide both --sql-container and --database for live revocation.")
+    if not os.environ.get("ConnectionStrings__StudyDb"):
+        parser.error("Set ConnectionStrings__StudyDb to a fresh, migrated SQL Server test database.")
+    if not API_DLL.is_file():
+        parser.error("Build EStudy.slnx in Release before running this test.")
+
+    env = os.environ | {
+        "DOTNET_ENVIRONMENT": "Development",
+        "ASPNETCORE_ENVIRONMENT": "Development",
+        "Logging__LogLevel__Default": "Warning",
+    }
+    require_isolated_db(env, options.database)
+    with socket.socket() as address:
+        address.bind(("127.0.0.1", 0))
+        url = f"http://127.0.0.1:{address.getsockname()[1]}"
+
+    with run_api(url, env):
+        catalog, course, creator_login = verify_workflow(url, env, options.sql_container, options.database)
+    with run_api(url, env):
+        assert Session(url).request(CATALOG) == catalog
+        creator = Session(url)
+        creator.post("/auth/login", creator_login, HTTPStatus.NO_CONTENT)
+        assert creator.request(STUDIO) == [course]
+    print("PASS: SQL Server preserved the published catalog and ordered lessons after API restart")
+
+
+if __name__ == "__main__":
+    main()

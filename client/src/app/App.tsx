@@ -1,0 +1,60 @@
+import { useCallback, useEffect, useState } from 'react';
+import type { FormEvent } from 'react';
+import { api, ApiError } from '../shared/api';
+import type { Actor, Course, CatalogItem } from '../shared/api';
+type Space = 'learn' | 'studio' | 'admin';
+const statuses: Record<string, string> = { Draft: 'Bản nháp', InReview: 'Chờ duyệt', ChangesRequested: 'Cần chỉnh sửa', Approved: 'Đã duyệt', Published: 'Đã xuất bản' };
+const message = (e: unknown) => e instanceof Error ? e.message : 'Có lỗi xảy ra.';
+export function App() {
+  const [actor, setActor] = useState<Actor | null>(null);
+  const [space, setSpace] = useState<Space>('learn');
+  const [catalog, setCatalog] = useState<CatalogItem[]>([]);
+  const [courses, setCourses] = useState<Course[]>([]);
+  const [error, setError] = useState(''); const [notice, setNotice] = useState('');
+  const [busy, setBusy] = useState(false); const [loading, setLoading] = useState(false);
+  const has = (p: string) => actor?.permissions.includes(p) ?? false;
+  const refreshActor = useCallback(async () => {
+    try { setActor(await api<Actor>('/auth/me')); }
+    catch (e) { if (e instanceof ApiError && e.status === 401) setActor(null); else setError(message(e)); }
+  }, []);
+  useEffect(() => { void refreshActor(); }, [refreshActor]);
+  const refresh = useCallback(async () => {
+    setLoading(true);
+    try { if (space === 'learn') setCatalog(await api<CatalogItem[]>('/catalog')); else setCourses(await api<Course[]>(`/${space}/courses`)); }
+    catch (e) { setError(message(e)); } finally { setLoading(false); }
+  }, [space]);
+  useEffect(() => { setCourses([]); setCatalog([]); setError(''); void refresh(); }, [refresh, actor?.id]);
+  const run = async (fn: () => Promise<void>) => {
+    setBusy(true); setError(''); setNotice('');
+    try { await fn(); } catch (e) { setError(message(e)); } finally { setBusy(false); }
+  };
+  const login = (event: FormEvent<HTMLFormElement>, register: boolean) => {
+    event.preventDefault(); const form = new FormData(event.currentTarget);
+    void run(async () => {
+      await api(`/auth/${register ? 'register' : 'login'}`, { email: form.get('email'), password: form.get('password') });
+      if (register) setNotice('Đã tạo tài khoản. Hãy đăng nhập.'); else await refreshActor();
+    });
+  };
+  const mutate = (path: string, body: object) => void run(async () => { await api(path, body); await refresh(); setNotice('Đã lưu thay đổi.'); });
+  const create = (event: FormEvent<HTMLFormElement>) => { event.preventDefault(); const form = new FormData(event.currentTarget); mutate('/studio/courses', { title: form.get('title'), level: form.get('level') }); };
+  const select = (s: Space) => { setSpace(s); setNotice(''); };
+  return <div className="layout">
+    <aside className="sidebar"><div className="brand"><span className="logo">E</span><div>EStudy<small>Learning platform</small></div></div><nav aria-label="Không gian làm việc">
+      <button className={space === 'learn' ? 'active' : ''} onClick={() => select('learn')}>Khám phá học liệu</button>
+      {has('content.create') && <button className={space === 'studio' ? 'active' : ''} onClick={() => select('studio')}>Creator Studio</button>}
+      {has('admin.access') && has('content.review') && <button className={space === 'admin' ? 'active' : ''} onClick={() => select('admin')}>Admin · Kiểm duyệt</button>}
+    </nav><div className="sidefoot">Foundation / v0.1<br />Môi trường phát triển</div></aside>
+    <main><header><span className="eyebrow">{space === 'learn' ? 'LEARNING SPACE' : space === 'studio' ? 'CREATOR STUDIO' : 'ADMIN PORTAL'}</span><button className="secondary" disabled={busy || loading} onClick={() => void run(async () => { await refreshActor(); await refresh(); })}>Làm mới</button></header>
+      <section className="hero"><span className="eyebrow">EStudy / {space}</span><h1>{space === 'learn' ? 'Học một chút mỗi ngày.' : space === 'studio' ? 'Tạo học liệu của riêng bạn.' : 'Đảm bảo chất lượng học liệu.'}</h1><p>{space === 'learn' ? 'Khám phá các khóa học đã được duyệt và xuất bản.' : space === 'studio' ? 'Tạo bản nháp, thêm bài và gửi kiểm duyệt.' : 'Kiểm tra nội dung trước khi đưa lên catalog.'}</p></section>
+      {error && <p role="alert" className="error">{error}</p>}{notice && <p role="status" className="notice">{notice}</p>}
+      {!actor ? <section className="panel"><h2>Tài khoản</h2><form onSubmit={e => login(e, (e.nativeEvent as SubmitEvent).submitter?.getAttribute('value') === 'register')}><label>Email<input type="email" name="email" required autoComplete="email" maxLength={254} /></label><label>Mật khẩu<input type="password" name="password" minLength={12} maxLength={128} required autoComplete="current-password" /></label><div className="actions"><button disabled={busy} value="login">Đăng nhập</button><button disabled={busy} value="register" className="secondary">Đăng ký</button></div><small>Mật khẩu ít nhất 12 ký tự, có chữ hoa, chữ thường, số và ký tự đặc biệt.</small></form></section> : <div className="session"><span>Đã đăng nhập · {actor.permissions.length ? 'Có quyền bổ sung' : 'Learner'}</span><button className="secondary" disabled={busy} onClick={() => void run(async () => { await api('/auth/logout', {}); setActor(null); select('learn'); })}>Đăng xuất</button></div>}
+      {loading && <p role="status">Đang tải dữ liệu…</p>}
+      {space === 'learn' && <section><h2>Catalog</h2><div className="grid">{catalog.map(c => <article className="panel course" key={c.id}><span className="tag">{c.level}</span><h3>{c.title}</h3><small>Đã xuất bản</small></article>)}</div>{!loading && catalog.length === 0 && <p className="empty">Chưa có khóa học công khai.</p>}<p className="muted">Luồng học và lưu tiến độ sẽ được triển khai ở milestone tiếp theo.</p></section>}
+      {space === 'studio' && actor && <section><h2>Khóa học của tôi</h2><form className="panel" onSubmit={create}><label>Tiêu đề<input name="title" required maxLength={160} /></label><label>Trình độ<select name="level">{['A1','A2','B1','B2','C1','C2'].map(l => <option key={l}>{l}</option>)}</select></label><button disabled={busy}>Tạo bản nháp</button></form></section>}
+      {space !== 'learn' && courses.map(c => <article className="panel" key={c.id}><span className="tag">{c.level} · {statuses[c.status] ?? c.status}</span><h3>{c.title}</h3>{c.reviewNote && <p>Lý do trả lại: {c.reviewNote}</p>}<ol>{c.lessons.map(l => <li key={l.id}><strong>{l.title}</strong><p>{l.instruction}</p></li>)}</ol>
+        {space === 'studio' && ['Draft','ChangesRequested'].includes(c.status) && <><form onSubmit={e => { e.preventDefault(); const f = new FormData(e.currentTarget); mutate(`/studio/courses/${c.id}/lessons`, { revision: c.revision, title: f.get('title'), instruction: f.get('instruction') }); }}><label>Tên bài<input name="title" required maxLength={160} /></label><label>Nội dung<textarea name="instruction" required maxLength={4000} /></label><button disabled={busy}>Thêm bài</button></form><button className="secondary" disabled={busy || !c.lessons.length} onClick={() => mutate(`/studio/courses/${c.id}/submit`, { revision: c.revision })}>Gửi duyệt</button></>}
+        {space === 'admin' && c.status === 'InReview' && <><button disabled={busy || !has('content.approve')} onClick={() => mutate(`/admin/courses/${c.id}/approve`, { revision: c.revision })}>Phê duyệt</button><form onSubmit={e => { e.preventDefault(); const f = new FormData(e.currentTarget); mutate(`/admin/courses/${c.id}/return`, { revision: c.revision, note: f.get('note') }); }}><label>Lý do yêu cầu sửa<textarea name="note" required maxLength={2000} /></label><button className="secondary" disabled={busy}>Trả lại</button></form></>}
+        {space === 'admin' && c.status === 'Approved' && <button disabled={busy || !has('content.publish')} onClick={() => mutate(`/admin/courses/${c.id}/publish`, { revision: c.revision })}>Xuất bản</button>}
+      </article>)}
+    </main></div>;
+}

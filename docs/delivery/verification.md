@@ -1,0 +1,56 @@
+# Xác minh bàn giao M0 — 03/12/2026
+
+Phạm vi là starter Development của EStudy V3. Các kiểm tra chạy trên Linux x86-64, .NET SDK `10.0.114`, ASP.NET Core runtime `10.0.14`, VSTest và xUnit. SQL dùng SQL Server 2022 Developer `16.0.4305.5` trong Docker, bind vào loopback và dùng các cơ sở dữ liệu riêng cho migration, HTTP và trình duyệt. Frontend được kiểm tra trên Node `22.23.5` và npm `10.9.9`.
+
+## SDK, kiến trúc và phụ thuộc
+
+| Kiểm tra | Kết quả thực tế |
+|---|---|
+| `dotnet --info` và thiết lập MSBuild | **Đạt.** SDK thỏa `global.json`. Các dự án kế thừa `net10.0`, C# `14.0` và nullable từ `Directory.Build.props`. |
+| `dotnet restore EStudy.slnx --force-evaluate --disable-build-servers -m:1` và `dotnet build EStudy.slnx -c Release --no-restore --disable-build-servers -m:1` | **Đạt.** Build cuối có 0 cảnh báo, 0 lỗi. |
+| `dotnet test EStudy.slnx -c Release --no-build` | **Đạt.** 14/14 kiểm thử, gồm 9 Domain, 4 Application và 1 Architecture. Tham chiếu dự án trỏ vào trong, Domain và Application chỉ dùng các phụ thuộc được cho phép. |
+| `dotnet tool restore`, `dotnet ef --version` | **Đạt.** EF CLI `10.0.14` khớp EF Core, Identity và OpenAPI đã ghim. |
+| `dotnet package list --project EStudy.slnx --vulnerable --include-transitive --no-restore` | **Đạt.** NuGet.org báo 0 gói có advisory trong cây phụ thuộc đã khôi phục. |
+| `npm ci`, `npm run typecheck`, `npm run build` trong `client/` | **Đạt.** Lockfile v3 do npm sinh. Vite build thành công và npm báo 0 lỗ hổng trong 69 gói được audit. |
+
+Ghim driver SQL có sẵn trong cây EF Core từ SqlClient `6.1.7` lên `6.1.8` trong Infrastructure. Kiểm tra lại bằng `dotnet nuget why` xác nhận `System.Security.Cryptography.Pkcs` lên `9.0.21`, xử lý hai cảnh báo NU1902/NU1903 ban đầu. Vite được cập nhật trong nhánh 7 từ `7.1.2` lên `7.3.8` theo kết quả npm audit. [SqlClient 6.1.8](https://github.com/dotnet/SqlClient/releases/tag/v6.1.8), [CVE-2026-70162](https://github.com/advisories/GHSA-2fmv-rv2c-59x7), [CVE-2026-84008](https://github.com/advisories/GHSA-846f-f764-76mx), [Vite 7.3.8](https://github.com/vitejs/vite/releases/tag/v7.3.8).
+
+CI dùng `npm ci` và kiểm tra `has-pending-model-changes` trên bản build Release. Các lệnh tương ứng đã chạy cục bộ. GitHub Actions chưa được chạy trong lần xác minh này.
+
+## Migration và dữ liệu SQL Server
+
+EF CLI sinh `20261202185543_InitialCreate`, designer và snapshot. Migration tạo schema `content`, bảng Identity và khóa ngoại từ lesson tới course version. Các chỉ mục duy nhất bảo vệ `(CourseId, Number)`, `(CourseVersionId, Position)`, tên người dùng chuẩn hóa và email chuẩn hóa khác `NULL`. Model snapshot gắn token đồng thời vào `Revision`. `Up` tạo schema, bảng và chỉ mục. `Down` xóa bảng theo thứ tự phụ thuộc.
+
+Lần áp dụng thử phát hiện khóa tổng hợp mặc định ở `AspNetUserLogins` và `AspNetUserTokens` có thể vượt giới hạn 900 byte của khóa clustered. Mapping giới hạn các cột chuỗi của hai khóa ở 128 ký tự theo cấu hình Identity mặc định tương ứng, đồng thời thêm chỉ mục email chuẩn hóa cho BR-001. EF CLI tạo lại migration đầu tiên trước khi áp dụng vào cơ sở dữ liệu kiểm thử mới. [Cấu hình Identity 10.0.14](https://github.com/dotnet/aspnetcore/blob/v10.0.14/src/Identity/UI/src/IdentityServiceCollectionUIExtensions.cs#L44-L47), [Giới hạn SQL Server](https://learn.microsoft.com/en-us/sql/sql-server/maximum-capacity-specifications-for-sql-server?view=sql-server-ver16).
+
+Các lệnh bên dưới dùng tham số chung `--project src/EStudy.Infrastructure --startup-project src/EStudy.Api --context StudyDbContext --configuration Release --no-build`.
+
+| Kiểm tra | Kết quả thực tế |
+|---|---|
+| `dotnet ef migrations script --idempotent` | Đã xem SQL và chạy hai lần trên cùng một cơ sở dữ liệu thử nghiệm mới bằng `sqlcmd -I -b`. Cả hai lần thành công, lịch sử chỉ có một bản ghi migration. Tổng cộng 10 bảng, gồm bảng lịch sử. SQL Server không cảnh báo về kích thước khóa. |
+| `dotnet ef database update` và `dotnet ef migrations has-pending-model-changes` | Lần cập nhật đầu áp dụng `InitialCreate`; lần thứ hai báo cơ sở dữ liệu đã cập nhật. Snapshot khớp model runtime. |
+| EF đọc lại aggregate ở scope mới | Khôi phục `Revision`, trạng thái, level và các lesson với `Position` đã lưu từ private collection. |
+| Hai writer EF cùng đọc một revision | Đã kiểm tra cả thêm lesson và xét duyệt. Lần lưu thứ nhất thành công, lần lưu stale trả `409 content.concurrent_update`. Dữ liệu của writer thắng được giữ nguyên. |
+| Ràng buộc duy nhất và rollback | SQL Server từ chối course/version trùng, vị trí lesson trùng và email chuẩn hóa trùng dù username khác nhau. Hai tài khoản trong lần ghi email trùng đều được rollback. |
+| Khởi động lại API và SQL Server | Sau khi khởi động lại API, danh mục công khai, phiên bản Published và danh sách lesson vẫn đọc được. Phép thử riêng sau khi khởi động lại container SQL cho kết quả như trước khi dừng, gồm lịch sử migration, một course version và một lesson. |
+
+## Luồng Creator → Admin → Published Catalog
+
+`python3 tests/m0_workflow.py --sql-container <container SQL thử nghiệm> --database <DB EStudyM0 mới>` chạy với API Release, cookie Identity thật và SQL Server đã áp dụng migration. Xem [cách chạy lại](../../README.md#4-kiểm-thử-http-m0).
+
+| Mã truy vết | Kết quả kiểm tra HTTP |
+|---|---|
+| UC-01/02, BR-001, AUTH-004/009 | Đăng ký, đăng nhập và đăng xuất hoạt động. Đăng ký lại email chỉ khác hoa/thường trả 400. Người chưa đăng nhập nhận 401, Learner chưa có grant nhận 403. Thu hồi `content.approve` trong DB có hiệu lực ở yêu cầu kế tiếp dù Admin dùng cùng cookie. |
+| AUTH-012, NFR-04 | CSRF thiếu, sai, thuộc phiên khác hoặc thuộc trạng thái trước đăng nhập đều trả 400. Endpoint cấp token có `Cache-Control: no-store`. Cookie đăng nhập có `HttpOnly` và `SameSite=Lax`. JSON sai cú pháp trả 400 với Problem Details chung sau khi sửa ánh xạ `BadHttpRequestException`. |
+| BR-013, AUTH-010 | API lấy chủ sở hữu từ phiên đã xác thực. Creator khác không thấy course trong Studio và nhận 404 khi cố sửa hoặc gửi duyệt. |
+| BR-008/018/045–047, AUTH-011 | Bản nháp rỗng và revision cũ bị từ chối. `InReview` khóa chỉnh sửa. Tác giả có thêm quyền Admin vẫn bị chặn tự approve và return. Admin khác có thể return kèm lý do, Creator thêm bài và gửi lại. |
+| UC-04/18/19/23/26/27, BR-012/014 | Catalog ẩn Draft, InReview, ChangesRequested và Approved. Sau approve rồi publish, khách thấy course mới. Course Published từ chối thêm lesson. |
+
+Smoke trình duyệt chạy với Chrome for Testing `156.0.8078.4` qua Playwright, Vite dev server và API Release trên một cơ sở dữ liệu mới. Hai tài khoản riêng đi qua đầy đủ các bước đăng ký, đăng nhập, tạo course, thêm lesson, gửi, trả lại, gửi lại, duyệt và xuất bản. Đã kiểm tra tên truy cập của các điều khiển được dùng, navigation theo quyền, proxy `/health` và CSRF header trên từng POST của UI. Sau khi khởi động lại API, cửa sổ ẩn danh mới vẫn thấy course Published. Script Playwright dùng tạm cho lần chạy này.
+
+## Phạm vi còn lại
+
+- UC-27 diễn đạt điều kiện self-review chung cho nhóm thao tác. BR-018, AUTH-011 và hợp đồng endpoint giới hạn phép thử ở approve và return. Quyền publish sau phê duyệt độc lập vẫn theo hợp đồng starter. Việc có cấm tác giả giữ quyền publish trong trường hợp này cần được xác nhận trước khi mở rộng governance.
+- `dotnet format` đạt khi kiểm tra `Program.cs` và `StudyDbContext.cs`. Kiểm tra toàn giải pháp báo 44 chẩn đoán, gồm định dạng khoảng trắng và dòng cuối trong mã nền, cùng UTF-8 BOM do EF CLI sinh trong file migration. Workspace thiếu metadata để xác minh diff qua Git.
+- Đã đọc `Down` của migration và kiểm tra thứ tự xóa bảng. Phép chạy trên SQL Server dùng `Up` và chạy lại theo lịch sử migration.
+- Kiểm tra M0 áp dụng cho Development. Xác minh email, khôi phục tài khoản, MFA, role editor, last-admin, audit, triển khai công khai và kiểm thử tải/khả năng tiếp cận đầy đủ nằm trong các mốc sau.

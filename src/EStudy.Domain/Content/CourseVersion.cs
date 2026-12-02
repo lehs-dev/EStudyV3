@@ -1,0 +1,104 @@
+using EStudy.Domain.Common;
+
+namespace EStudy.Domain.Content;
+
+public enum PublicationStatus { Draft, InReview, ChangesRequested, Approved, Published, Archived }
+public enum ProficiencyLevel { A1, A2, B1, B2, C1, C2 }
+
+// Initial aggregate: one immutable published version; version branching is a future use case.
+public sealed class CourseVersion
+{
+    private readonly List<Lesson> _lessons = [];
+    private CourseVersion() { }
+    public Guid Id { get; private set; }
+    public Guid CourseId { get; private set; }
+    public Guid AuthorId { get; private set; }
+    public int Number { get; private set; }
+    public string Title { get; private set; } = null!;
+    public ProficiencyLevel Level { get; private set; }
+    public PublicationStatus Status { get; private set; }
+    public string? ReviewNote { get; private set; }
+    public Guid? ReviewerId { get; private set; }
+    public DateTimeOffset? PublishedAt { get; private set; }
+    public Guid Revision { get; private set; }
+    public IReadOnlyList<Lesson> Lessons => _lessons.AsReadOnly();
+
+    public static CourseVersion Create(Guid courseId, Guid versionId, Guid authorId, string title, ProficiencyLevel level, Guid revision)
+    {
+        if (courseId == Guid.Empty || versionId == Guid.Empty || authorId == Guid.Empty || revision == Guid.Empty)
+            throw new DomainException("content.invalid_id", "Identifiers are required.");
+        if (!Enum.IsDefined(level)) throw new DomainException("content.invalid_level", "Invalid level.");
+        return new CourseVersion { Id = versionId, CourseId = courseId, AuthorId = authorId, Number = 1,
+            Title = Required(title, 160), Level = level, Status = PublicationStatus.Draft, Revision = revision };
+    }
+
+    public void AddLesson(Guid id, string title, string instruction, Guid revision)
+    {
+        RequireEditable();
+        if (id == Guid.Empty || _lessons.Any(l => l.Id == id))
+            throw new DomainException("content.invalid_lesson", "Lesson identifier is invalid or duplicated.");
+        var lesson = new Lesson(id, Required(title, 160), Required(instruction, 4000), _lessons.Count + 1);
+        CheckRevision(revision);
+        _lessons.Add(lesson);
+        Revision = revision;
+    }
+
+    public void SubmitForReview(Guid revision)
+    {
+        RequireEditable();
+        if (_lessons.Count == 0) throw new DomainException("content.empty_course", "Add at least one lesson before review.");
+        CheckRevision(revision);
+        Status = PublicationStatus.InReview; ReviewNote = null; ReviewerId = null; Revision = revision;
+    }
+
+    public void Approve(Guid reviewer, Guid revision)
+    {
+        RequireReview(reviewer); CheckRevision(revision);
+        Status = PublicationStatus.Approved; ReviewerId = reviewer; Revision = revision;
+    }
+
+    public void RequestChanges(Guid reviewer, string note, Guid revision)
+    {
+        RequireReview(reviewer); var validated = Required(note, 2000); CheckRevision(revision);
+        Status = PublicationStatus.ChangesRequested; ReviewNote = validated; ReviewerId = reviewer; Revision = revision;
+    }
+
+    public void Publish(DateTimeOffset now, Guid revision)
+    {
+        if (Status != PublicationStatus.Approved) throw new DomainException("content.invalid_transition", "Approval is required before publication.");
+        CheckRevision(revision);
+        Status = PublicationStatus.Published; PublishedAt = now; Revision = revision;
+    }
+
+    private void RequireEditable()
+    {
+        if (Status is not (PublicationStatus.Draft or PublicationStatus.ChangesRequested))
+            throw new DomainException("content.not_editable", "Only draft or returned versions can be edited.");
+    }
+    private void RequireReview(Guid reviewer)
+    {
+        if (Status != PublicationStatus.InReview) throw new DomainException("content.invalid_transition", "Version is not under review.");
+        if (reviewer == Guid.Empty || reviewer == AuthorId) throw new DomainException("content.self_review", "Authors cannot review their own content.");
+    }
+    private void CheckRevision(Guid revision)
+    {
+        if (revision == Guid.Empty || revision == Revision) throw new DomainException("content.invalid_revision", "A new revision is required.");
+    }
+    internal static string Required(string? value, int max)
+    {
+        if (string.IsNullOrWhiteSpace(value) || value.Trim().Length > max)
+            throw new DomainException("content.invalid_text", $"Text must contain 1 to {max} characters.");
+        return value.Trim();
+    }
+}
+
+public sealed class Lesson
+{
+    private Lesson() { }
+    internal Lesson(Guid id, string title, string instruction, int position)
+    { Id = id; Title = title; Instruction = instruction; Position = position; }
+    public Guid Id { get; private set; }
+    public string Title { get; private set; } = null!;
+    public string Instruction { get; private set; } = null!;
+    public int Position { get; private set; }
+}

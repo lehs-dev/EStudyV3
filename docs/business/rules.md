@@ -1,0 +1,119 @@
+# Business Rules — target
+
+ID giữ theo phân tích trước; các rule dưới đây là đề xuất sản phẩm, không phải AIO internals. Starter chỉ thực hiện subset; xem traceability.
+
+## Account & identity
+
+| ID | Quy tắc |
+|---|---|
+| BR-001 | Email normalized duy nhất, constraint DB; đăng nhập qua Identity. |
+| BR-002 | Account bị khóa/vô hiệu không được thực hiện hành động xác thực. |
+| BR-003 | Guest chỉ preview, không lưu tiến độ account. |
+| BR-004 | Account có nhiều role. |
+| BR-005 | Chỉ quyền phù hợp mới được xem dữ liệu riêng tư. |
+| BR-006 | User cập nhật profile/preferences của mình. |
+| BR-007 | Đồng ý trước khi gửi nội dung cá nhân sang AI bên ngoài. |
+
+## Content
+
+| ID | Quy tắc |
+|---|---|
+| BR-008 | Target course phải có ≥1 section và ≥1 lesson; starter tối giản ≥1 lesson trước submit. |
+| BR-009 | Lesson thuộc đúng một section/course version; starter trực thuộc version. |
+| BR-010 | Course/lesson có trình độ, mục tiêu và loại nội dung; starter chỉ title/level. |
+| BR-011 | Exercise phải hợp lệ theo schema và có evaluator/đáp án nếu bắt buộc. |
+| BR-012 | Catalog chỉ Published, đã được approve. |
+| BR-013 | Creator chỉ sửa nội dung thuộc quyền sở hữu/cộng tác được cấp. |
+| BR-014 | Sửa nội dung Published phải tạo version mới; snapshot cũ bất biến. |
+| BR-015 | Version mới phải qua review trước khi thay thế publication. |
+| BR-016 | Không hard-delete content có lịch sử học; archive hoặc unpublish. |
+| BR-017 | Creator xác nhận quyền sử dụng nội dung/media. |
+| BR-018 | Admin không tự duyệt nội dung mình tạo/cộng tác. |
+
+## Learning
+
+| ID | Quy tắc |
+|---|---|
+| BR-019 | Enroll version trước khi lưu session/progress; preview không tạo progress. |
+| BR-020 | Session gắn learner, enrollment, lesson version, exercise snapshot. |
+| BR-021 | Submission gắn session/exercise và idempotency key. |
+| BR-022 | Complete khi mọi required activity đã hoàn tất. |
+| BR-023 | Completed độc lập Passed. |
+| BR-024 | Pass threshold mặc định 80%, cấu hình snapshot; điểm = earned/max × 100, không làm tròn trước so sánh. |
+| BR-025 | Cho phép học lại, lưu lịch sử session riêng. |
+| BR-026 | Không hồi tố điểm khi sửa version/đáp án. |
+| BR-027 | Chỉ tính active study interval; idle cap đề xuất 120 giây, không tin thời lượng client. |
+| BR-028 | Commit kết quả/progress trước success. |
+| BR-029 | Retry cùng key không tạo thêm kết quả/XP; khác payload cùng key → 409. |
+
+## Retention
+
+| ID | Quy tắc |
+|---|---|
+| BR-030 | Kho từ thuộc learner. |
+| BR-031 | Unique learner + entry/sense. |
+| BR-032 | Lịch ôn riêng mỗi learner entry. |
+| BR-033 | Rating quyết định lịch tiếp theo theo policy version. |
+| BR-034 | Từ thuộc vẫn ôn tiếp. |
+| BR-035 | Cho phép ôn trước hạn; không thưởng XP due cho early review. |
+| BR-036 | Complete bài có thể thêm entry đã cấu hình, không trùng. |
+
+## Engagement
+
+| ID | Quy tắc |
+|---|---|
+| BR-037 | Chỉ activity học hợp lệ có XP. |
+| BR-038 | First completion XP chỉ một lần theo logical lesson + learner, không farm version mới. |
+| BR-039 | Backend tính XP; ledger unique source. |
+| BR-040 | Streak tăng tối đa một lần mỗi ngày học. |
+| BR-041 | Study day theo timezone IANA profile; không hồi tố khi đổi timezone. |
+| BR-042 | Bỏ lỡ một ngày reset; check-in đơn thuần không phải study day. |
+| BR-043 | Opt-out leaderboard. |
+| BR-044 | Gian lận có thể bị loại khỏi leaderboard với audit. |
+
+## Governance
+
+| ID | Quy tắc |
+|---|---|
+| BR-045 | Creator permission phải được cấp trước submit; đăng ký không tự cấp. |
+| BR-046 | Admin trả lại nội dung phải có lý do. |
+| BR-047 | Không sửa version InReview. |
+| BR-048 | Chỉ learner đã enroll được review course. |
+| BR-049 | Một review/learner/course, cập nhật được. |
+| BR-050 | Report có trạng thái, assignee và outcome. |
+| BR-051 | Unpublish/moderation ghi audit. |
+| BR-052 | Creator chỉ xem analytics tổng hợp nội dung mình; không lộ dữ liệu riêng tư. |
+
+## AI
+
+| ID | Quy tắc |
+|---|---|
+| BR-053 | AI-generated content qua kiểm tra con người trước publish. |
+| BR-054 | AI feedback ghi rõ tự động, rubric và model/policy version. |
+| BR-055 | AI không đổi đáp án published. |
+| BR-056 | Quota/rate limit cấu hình server. |
+| BR-057 | Lỗi AI không tự chấm sai; pending/retry hoặc alternative. |
+| BR-058 | Minimize PII, không ghi prompt chứa secret vào log. |
+| BR-059 | Đáp án xác định chấm deterministic, không LLM. |
+
+## Authorization rules
+| ID | Quy tắc |
+|---|---|
+| AUTH-001 | Account nhiều role |
+| AUTH-002 | Role chứa nhiều permission |
+| AUTH-003 | Effective grants là union của role active; không explicit deny trong MVP |
+| AUTH-004 | Default deny |
+| AUTH-005 | Chỉ roles.manage mới sửa role; roles.assign mới cấp role |
+| AUTH-006 | Không tự nâng quyền; chỉ cấp tập quyền nằm trong grantable scope; không tự sửa role của mình theo hướng tăng quyền |
+| AUTH-007 | Không xóa/vô hiệu Super Admin cuối cùng; kiểm tra atomically cùng thay đổi |
+| AUTH-008 | Ghi audit các thay đổi quyền |
+| AUTH-009 | Thu hồi quyền có hiệu lực từ request kế tiếp; kiểm tra DB/cached version có invalidation |
+| AUTH-010 | Ownership và resource eligibility riêng biệt với permission |
+| AUTH-011 | Không tự approve/reject nội dung mình biên soạn, kể cả multi-role |
+| AUTH-012 | Frontend hide chỉ UX; backend bắt buộc check |
+
+## Chính sách đề xuất cần nghiệm thu
+- SRS stages 0–6: 1, 3, 7, 14, 30, 60, 90 ngày. Again → stage 0, due +10 phút; Hard → -1 (min 0), Good → +1, Easy → +2 (max 6). Dùng thời gian server UTC, lưu rating và policy version. Một review request idempotent. Không khẳng định là FSRS.
+- XP: first lesson complete 20, first perfect +10, due successful review 2, first daily goal 15, first section 50. No XP cho mở app/điểm danh. Unique source key trong ledger. Xác nhận trước khi code.
+- Typing normalization mặc định trim, collapse whitespace, Unicode NFC, tùy bài case/punctuation; không bỏ dấu/đổi nghĩa tùy tiện. Hint/reveal ghi cờ; scoring formula cần chốt từng loại. Trắc nghiệm dùng option ID, không gửi đáp án trước submission.
+- Content publication: submit khóa editing; return mở lại, lưu reason; approve chưa public; publish riêng. Version cũ đang học giữ snapshot; gỡ khẩn cấp vi phạm có thể chặn session mới và cần policy riêng cho session đang học.

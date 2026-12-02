@@ -1,0 +1,45 @@
+# UX/UI & assets — EStudy
+
+## Visual direction
+Friendly study notebook, soft paper background, restrained pastel module accents, clean and modern typography. Original EStudy brand, not AIO logo or mascot. Creator/Admin prioritize productivity and density over decoration. Initial React uses CSS tokens conceptually; full component library planned.
+
+| Token | Proposed value / use |
+|---|---|
+| canvas | #F5F3EA warm paper |
+| surface | #FFFDF8 card |
+| ink | #263730 body |
+| primary | #315E50 actions, white text |
+| border | #D9D6CA subtle lines |
+| typing | #D4E5F1 |
+| vocab | #E5DAF3 |
+| grammar | #F2D9C9 |
+| success / error | #245640 / #902D25 text with light background + icon/text |
+| radius | 8 controls / 16 cards / 20 hero |
+| spacing | 4, 8, 12, 16, 24, 32, 40 |
+| typography | system sans fallback supporting Vietnamese and IPA; headings 24–40, body 16, caption 12–14 |
+
+Contrast verify with real colors, do not rely on color alone. Keyboard focus visible, no autoplay sound without preference, reduced motion, accessible labels, no placeholder-only forms, mobile stacking, text resizing. Focus Mode hides navigation but retains exit, save, progress, settings.
+
+## Information architecture (target routes)
+Guest: `/`, `/catalog`, `/courses/:id`, `/login`, `/register`. Learner: `/learn`, `/learn/onboarding`, `/learn/courses`, `/learn/session/:id`, `/learn/vocabulary`, `/learn/review`, `/learn/progress`, `/learn/settings`. Creator: `/studio`, `/studio/courses`, `/studio/courses/:id/editor`, `/studio/preview/:id`, `/studio/analytics`. Admin: `/admin`, `/admin/content/review`, `/admin/users`, `/admin/roles`, `/admin/reports`, `/admin/audit`, `/admin/settings`. Starter uses state-based workspace switch in single page, not full routes.
+
+## Key screen specifications
+| Screen | Layout | States / action |
+|---|---|---|
+| Onboarding | Stepper 6 steps, progress and back/skip where optional | CEFR, goal, accent, daily time, consent, summary |
+| Learner dashboard | Sidebar + today plan, continue, due review, progress | New/returning, empty, loading, error, offline |
+| Catalog | Search, filters level/topic, cards | Preview, enroll, no results, unpublished removed |
+| Focus session | Header progress/exit/settings; center prompt; answer; feedback footer | Active, wrong/correct, hint, paused, completed, connection loss |
+| SRS | Card prompt, reveal, rating buttons, due count | No due, rating pending, error, done |
+| Studio | Left course tree, center block editor, right properties; sticky save/preview/submit | Draft, invalid fields, dirty state, read-only InReview, stale 409 |
+| Admin review | Filter status, list, content preview, review note, approve/return/publish | Permission-gated controls; required reason; conflict refresh |
+| Roles | Table, permission checklist, grantable scope, assignment history | Confirm privilege edits; last admin warning; audit |
+
+### Wireframes (text)
+Learner: `[sidebar] [today goal / streak] [continue lesson] [due review] [catalog cards]`.
+Focus: `[exit | lesson | progress | settings] [prompt / audio] [answer] [feedback / next]`.
+Studio: `[tree] [editable ordered blocks] [properties] [preview / submit]`.
+Admin: `[nav] [filters / queue] [selected snapshot] [reason / decision]`.
+
+## Assets inventory
+Original logo/wordmark/favicon SVG; original mascot and module/topic illustration optional SVG/WebP; icon set consistent license; backgrounds CSS/paper texture; pronunciation audio MP3/Opus per accent and source; video captions WebVTT; gamification icons; sound effects optional/mute. Record license/author/checksum/source per media. No AIO assets copied; starter no external artwork, uses text and CSS. Media uploader target checks MIME/bytes/quarantine; no executable HTML, safe rich text sanitizer.

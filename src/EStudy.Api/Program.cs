@@ -1,0 +1,119 @@
+using System.Security.Claims;
+using System.Threading.RateLimiting;
+using EStudy.Application.Common;
+using EStudy.Application.Content;
+using EStudy.Application.Identity;
+using EStudy.Infrastructure;
+using EStudy.Infrastructure.Identity;
+using Microsoft.AspNetCore.Antiforgery;
+using Microsoft.AspNetCore.Diagnostics;
+using Microsoft.AspNetCore.RateLimiting;
+
+var builder = WebApplication.CreateBuilder(args.Where(a => a != "--seed-local").ToArray());
+builder.Services.AddInfrastructure(builder.Configuration);
+builder.Services.AddAuthorization();
+builder.Services.AddProblemDetails();
+builder.Services.AddOpenApi();
+builder.Services.AddHealthChecks();
+builder.Services.AddAntiforgery(o => { o.HeaderName = "X-CSRF-TOKEN"; o.Cookie.SecurePolicy = builder.Environment.IsDevelopment() ? CookieSecurePolicy.SameAsRequest : CookieSecurePolicy.Always; });
+builder.Services.ConfigureApplicationCookie(o =>
+{
+    o.Cookie.HttpOnly = true; o.Cookie.SameSite = SameSiteMode.Lax;
+    o.Cookie.SecurePolicy = builder.Environment.IsDevelopment() ? CookieSecurePolicy.SameAsRequest : CookieSecurePolicy.Always;
+    o.Events.OnRedirectToLogin = c => { c.Response.StatusCode = 401; return Task.CompletedTask; };
+    o.Events.OnRedirectToAccessDenied = c => { c.Response.StatusCode = 403; return Task.CompletedTask; };
+});
+builder.Services.AddRateLimiter(o =>
+{
+    o.RejectionStatusCode = 429;
+    o.AddPolicy("credentials", context => RateLimitPartition.GetFixedWindowLimiter(context.Connection.RemoteIpAddress?.ToString() ?? "unknown",
+        _ => new FixedWindowRateLimiterOptions { PermitLimit = 12, Window = TimeSpan.FromMinutes(1), QueueLimit = 0 }));
+});
+var app = builder.Build();
+if (args.Contains("--seed-local"))
+{
+    if (!app.Environment.IsDevelopment()) throw new InvalidOperationException("Local bootstrap requires Development.");
+    await LocalBootstrap.RunAsync(app.Services,
+        builder.Configuration["LocalSeed:CreatorEmail"] ?? throw new InvalidOperationException("Set LocalSeed:CreatorEmail."),
+        builder.Configuration["LocalSeed:AdminEmail"] ?? throw new InvalidOperationException("Set LocalSeed:AdminEmail."));
+    return;
+}
+// This starter is local-only until identity recovery, verification, audit and deployment controls ship.
+if (!app.Environment.IsDevelopment()) throw new InvalidOperationException("Production deployment is not enabled in this starter.");
+app.UseExceptionHandler(error => error.Run(async ctx =>
+{
+    var exception = ctx.Features.Get<IExceptionHandlerFeature>()?.Error;
+    if (exception is UseCaseException ex)
+        await Results.Problem(statusCode: ex.Status, title: ex.Message, extensions: new Dictionary<string, object?> { ["code"] = ex.Code }).ExecuteAsync(ctx);
+    else if (exception is BadHttpRequestException badRequest)
+        await Results.Problem(statusCode: badRequest.StatusCode).ExecuteAsync(ctx);
+    else await Results.Problem(statusCode: 500, title: "Unexpected server error.").ExecuteAsync(ctx);
+}));
+app.UseAuthentication();
+app.UseAuthorization();
+app.UseRateLimiter();
+app.MapOpenApi();
+app.MapHealthChecks("/health/live");
+var api = app.MapGroup("/api/v1");
+// Validate CSRF for every unsafe API operation, including anonymous login/register.
+api.AddEndpointFilter(async (context, next) =>
+{
+    var http = context.HttpContext;
+    if (!HttpMethods.IsGet(http.Request.Method) && !HttpMethods.IsHead(http.Request.Method) && !HttpMethods.IsOptions(http.Request.Method))
+    {
+        try { await http.RequestServices.GetRequiredService<IAntiforgery>().ValidateRequestAsync(http); }
+        catch (AntiforgeryValidationException) { return Results.Problem(statusCode: 400, title: "Invalid CSRF token."); }
+    }
+    return await next(context);
+});
+api.MapGet("/auth/csrf", (HttpContext ctx, IAntiforgery antiforgery) =>
+{
+    ctx.Response.Headers.CacheControl = "no-store";
+    return Results.Ok(new { token = antiforgery.GetAndStoreTokens(ctx).RequestToken });
+});
+api.MapPost("/auth/register", async (Credentials input, IIdentityAccess identity, CancellationToken ct) =>
+{
+    if (!ValidCredentials(input)) return Results.BadRequest(new { message = "Provide a valid email and password (12–128 characters)." });
+    return await identity.RegisterAsync(input.Email.Trim(), input.Password, ct) ? Results.NoContent() : Results.BadRequest(new { message = "Registration failed. Check credentials and password requirements." });
+}).RequireRateLimiting("credentials");
+api.MapPost("/auth/login", async (Credentials input, IIdentityAccess identity, CancellationToken ct) =>
+{
+    if (!ValidCredentials(input)) return Results.Unauthorized();
+    return await identity.LoginAsync(input.Email.Trim(), input.Password, ct) ? Results.NoContent() : Results.Unauthorized();
+}).RequireRateLimiting("credentials");
+api.MapPost("/auth/logout", async (IIdentityAccess identity, CancellationToken ct) => { await identity.LogoutAsync(ct); return Results.NoContent(); }).RequireAuthorization();
+api.MapGet("/auth/me", async (ClaimsPrincipal principal, IIdentityAccess identity, CancellationToken ct) =>
+{
+    var actor = await GetActor(principal, identity, ct); return Results.Ok(new { actor.Id, actor.Permissions });
+}).RequireAuthorization();
+api.MapGet("/catalog", (int? page, CourseUseCases useCases, CancellationToken ct) => useCases.CatalogAsync(page ?? 1, ct));
+var studio = api.MapGroup("/studio/courses").RequireAuthorization();
+studio.MapGet("", async (ClaimsPrincipal user, IIdentityAccess identity, CourseUseCases useCases, CancellationToken ct) => await useCases.OwnAsync(await GetActor(user, identity, ct), ct));
+studio.MapPost("", async (CreateCourse input, ClaimsPrincipal user, IIdentityAccess identity, CourseUseCases useCases, CancellationToken ct) =>
+    Results.Ok(await useCases.CreateAsync(await GetActor(user, identity, ct), input.Title, input.Level, ct)));
+studio.MapPost("/{id:guid}/lessons", async (Guid id, AddLesson input, ClaimsPrincipal user, IIdentityAccess identity, CourseUseCases useCases, CancellationToken ct) =>
+    await useCases.AddLessonAsync(await GetActor(user, identity, ct), id, input.Revision, input.Title, input.Instruction, ct));
+studio.MapPost("/{id:guid}/submit", async (Guid id, RevisionInput input, ClaimsPrincipal user, IIdentityAccess identity, CourseUseCases useCases, CancellationToken ct) =>
+    await useCases.SubmitAsync(await GetActor(user, identity, ct), id, input.Revision, ct));
+var admin = api.MapGroup("/admin/courses").RequireAuthorization();
+admin.MapGet("", async (ClaimsPrincipal user, IIdentityAccess identity, CourseUseCases useCases, CancellationToken ct) => await useCases.PendingAsync(await GetActor(user, identity, ct), ct));
+admin.MapPost("/{id:guid}/approve", async (Guid id, RevisionInput input, ClaimsPrincipal user, IIdentityAccess identity, CourseUseCases useCases, CancellationToken ct) =>
+    await useCases.ApproveAsync(await GetActor(user, identity, ct), id, input.Revision, ct));
+admin.MapPost("/{id:guid}/return", async (Guid id, ReturnInput input, ClaimsPrincipal user, IIdentityAccess identity, CourseUseCases useCases, CancellationToken ct) =>
+    await useCases.ReturnAsync(await GetActor(user, identity, ct), id, input.Revision, input.Note, ct));
+admin.MapPost("/{id:guid}/publish", async (Guid id, RevisionInput input, ClaimsPrincipal user, IIdentityAccess identity, CourseUseCases useCases, CancellationToken ct) =>
+    await useCases.PublishAsync(await GetActor(user, identity, ct), id, input.Revision, ct));
+app.Run();
+
+static bool ValidCredentials(Credentials c) => c.Email is { Length: > 0 and <= 254 } && new System.ComponentModel.DataAnnotations.EmailAddressAttribute().IsValid(c.Email.Trim()) && c.Password is { Length: >= 12 and <= 128 };
+static async Task<Actor> GetActor(ClaimsPrincipal principal, IIdentityAccess identity, CancellationToken ct)
+{
+    if (Guid.TryParse(principal.FindFirstValue(ClaimTypes.NameIdentifier), out var id) && await identity.GetActorAsync(id, ct) is { } actor) return actor;
+    throw new UseCaseException(401, "identity.invalid_session", "Sign in again.");
+}
+record Credentials(string Email, string Password);
+record CreateCourse(string Title, string Level);
+record AddLesson(Guid Revision, string Title, string Instruction);
+record RevisionInput(Guid Revision);
+record ReturnInput(Guid Revision, string Note);
+public partial class Program { }
