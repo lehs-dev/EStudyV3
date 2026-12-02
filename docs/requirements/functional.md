@@ -6,7 +6,7 @@ M = Must, S = Should, C = Could. Partial = starter subset; Planned = no implemen
 |---|---|---|---|---|---|
 | FR-01 | Register/login/logout, session protection | M | 01,02 | 001–004 | UC-01 implemented on feature branch: registration + email verification; UC-02 recovery/session hardening pending |
 | FR-02 | Learning Profile/onboarding | M | 03,14 | 005–007 | Planned |
-| FR-03 | Catalog public/filter/preview | M | 04 | 012 | Partial: public list only |
+| FR-03 | Catalog public/filter/preview | M | 04 | 012 | Partial: public list, title search, Level filter, pagination, preview; Topic deferred to M2 |
 | FR-04 | Enrollment version | M | 05 | 019–020 | Planned |
 | FR-05 | Learning session start/resume | M | 06,09 | 019–020,025 | Planned |
 | FR-06 | Exercise engine: typing, MCQ, fill | M | 07 | 011,021,059 | Planned |
