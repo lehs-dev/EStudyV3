@@ -15,7 +15,7 @@ const subtitles: Record<AuthMode, string> = {
   'confirm-email': 'Chỉ xác thực nếu chính bạn đã đăng ký tài khoản này.',
   'reset-password': 'Chọn mật khẩu mới cho tài khoản của bạn.',
 };
-const message = (error: unknown) => {
+export const authErrorMessage = (error: unknown) => {
   if (error instanceof ApiError) {
     if (error.status === 401) return 'Không thể đăng nhập. Kiểm tra thông tin hoặc xác thực email rồi thử lại.';
     if (error.status === 429) return 'Bạn đã gửi quá nhiều yêu cầu. Vui lòng thử lại sau.';
@@ -25,8 +25,11 @@ const message = (error: unknown) => {
   return 'Không kết nối được hệ thống. Vui lòng thử lại.';
 };
 
-function AuthForm({ mode, onAuthenticated, onNavigate }: {
-  mode: AuthMode; onAuthenticated?: () => void; onNavigate?: (mode: ModalMode) => void;
+export type LoginInput = { email: string; password: string; rememberMe: boolean };
+type LoginState = { pending: boolean; error: string; submit: (input: LoginInput) => Promise<void> };
+
+function AuthForm({ mode, loginState, onNavigate }: {
+  mode: AuthMode; loginState?: LoginState; onNavigate?: (mode: ModalMode) => void;
 }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
@@ -52,9 +55,17 @@ function AuthForm({ mode, onAuthenticated, onNavigate }: {
 
   const submit = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
-    if (busy || complete) return;
+    if (busy || complete || loginState?.pending) return;
     const formElement = event.currentTarget;
     const form = new FormData(formElement);
+    if (login) {
+      // Workspace owns the entire request, including reconciliation of the cookie.
+      // Closing or switching this form must not release its single-flight lock.
+      await loginState?.submit({ email: String(form.get('email') ?? ''),
+        password: String(form.get('password') ?? ''), rememberMe });
+      setPassword('');
+      return;
+    }
     setError(''); setNotice(''); setBusy(true);
     try {
       if (newPassword && form.get('password') !== form.get('confirmPassword')) {
@@ -65,10 +76,6 @@ function AuthForm({ mode, onAuthenticated, onNavigate }: {
           confirmPassword: form.get('confirmPassword'), displayName: form.get('displayName') });
         setNotice('Nếu email có thể đăng ký, bạn sẽ nhận được liên kết xác thực. Hãy kiểm tra hộp thư và thư rác.');
         setPassword(''); formElement.reset();
-      } else if (login) {
-        await api('/auth/login', { email: form.get('email'), password: form.get('password'), rememberMe });
-        setPassword('');
-        if (onAuthenticated) onAuthenticated(); else window.location.replace('/');
       } else if (mode === 'confirm-email') {
         await api('/auth/confirm-email', link);
         setNotice('Email đã được xác thực. Bạn có thể đăng nhập.');
@@ -83,7 +90,7 @@ function AuthForm({ mode, onAuthenticated, onNavigate }: {
         await api('/auth/resend-confirmation', { email: form.get('email') });
         setNotice('Nếu tài khoản phù hợp, một liên kết xác thực sẽ được gửi. Vui lòng kiểm tra hộp thư.');
       }
-    } catch (e) { setError(message(e)); }
+    } catch (e) { setError(authErrorMessage(e)); }
     finally { setBusy(false); }
   };
   const passwordRules = [
@@ -98,6 +105,8 @@ function AuthForm({ mode, onAuthenticated, onNavigate }: {
     <h1 id="auth-title" tabIndex={-1}>{titles[mode]}</h1>
     <p className="auth-subtitle">{subtitles[mode]}</p>
     {error && <p role="alert" className="error">{error}</p>}
+    {login && loginState?.error && <p role="alert" className="error">{loginState.error}</p>}
+    {loginState?.pending && <p role="status" className="notice">Đang đăng nhập. Bạn có thể đóng cửa sổ; yêu cầu vẫn đang được xử lý.</p>}
     {notice && <p role="status" className="notice">{notice}</p>}
     {!complete && <form onSubmit={submit}>
       {!linkMode && <label>Email<input name="email" type="email" required maxLength={254} autoComplete="email" placeholder="you@example.com" /></label>}
@@ -111,7 +120,7 @@ function AuthForm({ mode, onAuthenticated, onNavigate }: {
       </>}
       {login && <label className="auth-remember"><input type="checkbox" name="rememberMe" checked={rememberMe} onChange={e => setRememberMe(e.target.checked)} /> Ghi nhớ đăng nhập</label>}
       {linkMode && (!link.token || !link.userId) && <p role="alert">Liên kết không hợp lệ. Hãy yêu cầu gửi lại email.</p>}
-      <button className="auth-submit" disabled={busy || (linkMode && (!link.token || !link.userId))}>{busy ? 'Đang xử lý…' : mode === 'forgot-password' ? 'Gửi liên kết khôi phục' : titles[mode]}</button>
+      <button className="auth-submit" disabled={busy || loginState?.pending || (linkMode && (!link.token || !link.userId))}>{busy || loginState?.pending ? 'Đang xử lý…' : mode === 'forgot-password' ? 'Gửi liên kết khôi phục' : titles[mode]}</button>
     </form>}
     <div className="auth-links">
       {login && navigate('forgot-password', 'Quên mật khẩu?')}
@@ -123,8 +132,8 @@ function AuthForm({ mode, onAuthenticated, onNavigate }: {
   </>;
 }
 
-export function AuthModal({ mode, onNavigate, onClose, onAuthenticated }: {
-  mode: ModalMode; onNavigate: (mode: ModalMode) => void; onClose: () => void; onAuthenticated: () => void;
+export function AuthModal({ mode, onNavigate, onClose, loginState }: {
+  mode: ModalMode; onNavigate: (mode: ModalMode) => void; onClose: () => void; loginState: LoginState;
 }) {
   const dialog = useRef<HTMLDialogElement>(null);
   const initialFocus = useRef<HTMLElement | null>(null);
@@ -148,7 +157,7 @@ export function AuthModal({ mode, onNavigate, onClose, onAuthenticated }: {
       <button type="button" className={mode === 'login' ? 'active' : ''} aria-pressed={mode === 'login'} onClick={() => onNavigate('login')}>Đăng nhập</button>
       <button type="button" className={mode === 'register' ? 'active' : ''} aria-pressed={mode === 'register'} onClick={() => onNavigate('register')}>Đăng ký</button>
     </div>
-    <AuthForm key={mode} mode={mode} onNavigate={onNavigate} onAuthenticated={onAuthenticated} />
+    <AuthForm key={mode} mode={mode} onNavigate={onNavigate} loginState={loginState} />
   </dialog>;
 }
 
