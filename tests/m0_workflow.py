@@ -14,6 +14,7 @@ from http.cookies import SimpleCookie
 from http import HTTPStatus
 import json
 import os
+import re
 from pathlib import Path
 import secrets
 import socket
@@ -21,6 +22,7 @@ import subprocess
 import tempfile
 import time
 from urllib.error import HTTPError, URLError
+from urllib.parse import urlencode, urlsplit, parse_qs
 from urllib.request import (
     HTTPCookieProcessor,
     HTTPRedirectHandler,
@@ -160,6 +162,25 @@ def revoke_approve(container, database, admin_id):
     )
 
 
+def confirm_registration(session, credentials):
+    # Mailpit is loopback-only and uses a unique recipient for this test.
+    url = "http://localhost:8025/view/latest.txt?" + urlencode({"query": "to:" + credentials["email"]})
+    opener = build_opener(ProxyHandler({}), NoRedirect())
+    deadline = time.monotonic() + 15
+    while time.monotonic() < deadline:
+        try:
+            with opener.open(url, timeout=2) as response:
+                body = response.read().decode()
+            match = re.search(r"https?://[^\s]+/confirm-email#[^\s]+", body)
+            if match:
+                fields = parse_qs(urlsplit(match.group(0)).fragment)
+                return {"userId": fields["userId"][0], "token": fields["token"][0]}
+        except (HTTPError, URLError, TimeoutError):
+            pass
+        time.sleep(0.2)
+    raise AssertionError("Mailpit did not receive the expected confirmation message")
+
+
 def verify_workflow(url, env, sql_container, database):
     guest, creator, other, admin = (Session(url) for _ in range(4))
     creator_login, other_login, admin_login = (
@@ -182,10 +203,15 @@ def verify_workflow(url, env, sql_container, database):
     assert problem["title"] == "Invalid CSRF token."
 
     for session, credentials in ((creator, creator_login), (other, other_login), (admin, admin_login)):
-        session.post("/auth/register", credentials, HTTPStatus.NO_CONTENT)
+        session.post("/auth/register", credentials | {"confirmPassword": credentials["password"]}, HTTPStatus.NO_CONTENT)
+        session.post("/auth/login", credentials, HTTPStatus.UNAUTHORIZED)
         if session is creator:
             duplicate = credentials | {"email": credentials["email"].upper()}
-            session.post("/auth/register", duplicate, HTTPStatus.BAD_REQUEST)
+            session.post("/auth/register", duplicate | {"confirmPassword": credentials["password"]}, HTTPStatus.NO_CONTENT)
+        confirmation = confirm_registration(session, credentials)
+        if session is creator:
+            session.post("/auth/confirm-email", confirmation | {"token": "tampered"}, HTTPStatus.BAD_REQUEST, "identity.invalid_confirmation")
+        session.post("/auth/confirm-email", confirmation, HTTPStatus.NO_CONTENT)
         anonymous_token = session.csrf()
         if session is creator:
             session.request("/auth/login", HTTPStatus.BAD_REQUEST, credentials, "invalid-token")
