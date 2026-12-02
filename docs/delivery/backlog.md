@@ -10,7 +10,9 @@ Each milestone implement vertical slices, update traceability, include tests and
 | M3 Learning engine | enroll, session, typing/MCQ/fill, score/feedback, progress, resume | idempotent submission/completion; version fixed; E2E learner |
 | M4 Retention | vocabulary entry/sense, personal bank, due scheduling/log, daily plan | SRS due + ownership + retry tests |
 | M5 Engagement/analytics | XP ledger, streak, goal, Creator aggregate analytics | atomic/unique XP, timezone tests, privacy |
-| M6 Optional | grammar/dictionary/media, AI, IPA, video, leaderboard, reports/reviews | individual AC; quota/consent and licenses |
+| M6 Optional | grammar/dictionary/media, IPA, video, leaderboard, reports/reviews; AI architecture only (deferred integration) | individual AC; ranking privacy and licenses; AI-specific gates deferred |
 | M7 QA/release | deployment ADR, security, real SQL integration, E2E, load/accessibility, recovery | NFR gates, demo, report |
 
 Use the [M0 report](verification.md) and the [local setup](../../README.md) to rerun the foundation checks. For later changes, list rule IDs, actor, permissions, invariants, transaction, API/UI, tests, migration and risks in each change plan.
+
+Owner review 03/12/2026: Teacher separate actor; approve scoped assignment/permission contract before implementation of threshold editor. Leaderboard mandatory eligible participation with anonymity, daily/weekly/monthly/all-time. No AI migration/provider/runtime in M0–M7; future integration needs separate approval.
