@@ -25,6 +25,7 @@ export function App() {
     case '/reset-password': return <AuthPage mode="reset-password" />;
     default: return <Workspace />;
   }
+}
 function CourseSections({ course, busy, mutate }: { course: Course; busy: boolean; mutate: (path: string, body: object) => void }) {
   const editable = ['Draft', 'ChangesRequested'].includes(course.status);
   const moveItem = (list: { id: string }[], index: number, delta: number, url: string) => {
@@ -56,7 +57,6 @@ function CourseSections({ course, busy, mutate }: { course: Course; busy: boolea
     </section>)}
     {editable && <form onSubmit={e => { e.preventDefault(); const f = new FormData(e.currentTarget); mutate(`/studio/courses/${course.id}/sections`, { revision: course.revision, title: f.get('title'), objective: f.get('objective') || null }); }}><label>Tên section mới<input name="title" required maxLength={160} /></label><label>Mục tiêu<textarea name="objective" maxLength={1000} /></label><button disabled={busy}>Thêm section</button></form>}
   </>;
-}
 }
 function Workspace() {
   const [authMode, setAuthMode] = useState<ModalMode | null>(() => {

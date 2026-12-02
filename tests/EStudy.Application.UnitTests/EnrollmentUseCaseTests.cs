@@ -164,11 +164,12 @@ public sealed class EnrollmentUseCaseTests
                 _pending.Clear();
                 throw CommitFailure;
             }
-        public Task CommitReorderAsync(Guid courseId, CancellationToken ct) { Commits++; return Task.CompletedTask; }
             Enrollments.AddRange(_pending);
             _pending.Clear();
             return Task.CompletedTask;
         }
+
+        public Task CommitReorderAsync(Guid courseId, CancellationToken ct) { Commits++; return Task.CompletedTask; }
 
         // First lookup happens before the commit; a later lookup sees the
         // enrollment a concurrent request created (the unique-key race).

@@ -34,16 +34,6 @@ public sealed class StudyDbContext(DbContextOptions<StudyDbContext> options)
                 t.HasCheckConstraint("CK_LearningProfiles_Accent", "[Accent] IS NULL OR [Accent] IN ('US','UK')");
                 t.HasCheckConstraint("CK_LearningProfiles_DisplayMode", "[LeaderboardDisplayMode] IN ('ShowName','Anonymous')");
             });
-        builder.Entity<Section>(b =>
-        {
-            b.ToTable("Sections", "content", t => t.HasCheckConstraint("CK_Sections_Position", "[Position] >= 1")); b.HasKey(s => s.Id); b.Property(s => s.Id).ValueGeneratedNever();
-            b.Property(s => s.Title).HasMaxLength(160).IsRequired();
-            b.Property(s => s.Objective).HasMaxLength(1000);
-            b.Property(s => s.IsDefault).IsRequired();
-            b.HasIndex("CourseVersionId", nameof(Section.Position)).IsUnique();
-            b.HasMany(s => s.Lessons).WithOne().HasForeignKey(l => l.SectionId).IsRequired().OnDelete(DeleteBehavior.Cascade);
-            b.Navigation(s => s.Lessons).HasField("_lessons").UsePropertyAccessMode(PropertyAccessMode.Field);
-        });
             b.HasKey(p => p.UserId);
             b.Property(p => p.UserId).ValueGeneratedNever();
             b.Property(p => p.Level).HasConversion<string>().HasMaxLength(8);
@@ -134,6 +124,16 @@ public sealed class StudyDbContext(DbContextOptions<StudyDbContext> options)
                 j => j.HasOne<CourseVersion>().WithMany().HasForeignKey("CourseVersionId"),
                 j => { j.ToTable("VersionTopics", "content"); j.HasKey("CourseVersionId", "TopicId"); });
             b.Navigation(c => c.Topics).HasField("_topics").UsePropertyAccessMode(PropertyAccessMode.Field);
+        });
+        builder.Entity<Section>(b =>
+        {
+            b.ToTable("Sections", "content", t => t.HasCheckConstraint("CK_Sections_Position", "[Position] >= 1")); b.HasKey(s => s.Id); b.Property(s => s.Id).ValueGeneratedNever();
+            b.Property(s => s.Title).HasMaxLength(160).IsRequired();
+            b.Property(s => s.Objective).HasMaxLength(1000);
+            b.Property(s => s.IsDefault).IsRequired();
+            b.HasIndex("CourseVersionId", nameof(Section.Position)).IsUnique();
+            b.HasMany(s => s.Lessons).WithOne().HasForeignKey(l => l.SectionId).IsRequired().OnDelete(DeleteBehavior.Cascade);
+            b.Navigation(s => s.Lessons).HasField("_lessons").UsePropertyAccessMode(PropertyAccessMode.Field);
         });
         builder.Entity<Lesson>(b =>
         {
