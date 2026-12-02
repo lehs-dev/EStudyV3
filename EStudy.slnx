@@ -6,4 +6,5 @@
   <Project Path="tests/EStudy.Domain.UnitTests/EStudy.Domain.UnitTests.csproj" />
   <Project Path="tests/EStudy.Application.UnitTests/EStudy.Application.UnitTests.csproj" />
   <Project Path="tests/EStudy.ArchitectureTests/EStudy.ArchitectureTests.csproj" />
+  <Project Path="tests/EStudy.Infrastructure.UnitTests/EStudy.Infrastructure.UnitTests.csproj" />
 </Solution>
