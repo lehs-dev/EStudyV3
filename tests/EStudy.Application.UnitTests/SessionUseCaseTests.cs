@@ -268,7 +268,9 @@ public sealed class SessionUseCaseTests
         store.CommitFailure = new UseCaseException(409, "learning.session_exists", "A session is already open for this lesson.");
         var dto = await Service(store).StartAsync(Learner(), EnrollmentId, Lesson1, "Study", Guid.NewGuid().ToString(), false, default);
         Assert.Equal(winner.Id, dto.Id);
-        Assert.Equal(1, store.Commits);
+        // Two commits: the failed create, then the recording of the loser's
+        // key against the winner (round-2 fix).
+        Assert.Equal(2, store.Commits);
         Assert.Single(store.Sessions);
     }
 

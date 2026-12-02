@@ -19,10 +19,20 @@ internal sealed class CourseStore(StudyDbContext db) : ICourseRepository, ICours
     public async Task CommitAsync(CancellationToken ct)
     {
         try { await db.SaveChangesAsync(ct); }
-        catch (DbUpdateConcurrencyException) { throw new UseCaseException(409, "content.concurrent_update", "Refresh the course and retry."); }
-        catch (DbUpdateException ex) when (IsEnrollmentConflict(ex)) { throw new UseCaseException(409, "learning.enrollment_exists", "Already enrolled."); }
-        catch (DbUpdateException ex) when (IsOpenSessionConflict(ex)) { throw new UseCaseException(409, "learning.session_exists", "A session is already open for this lesson."); }
-        catch (DbUpdateException ex) when (IsRequestKeyConflict(ex)) { throw new UseCaseException(409, "learning.request_key_conflict", "The same request key was used concurrently."); }
+        catch (DbUpdateException ex)
+        {
+            // A failed save leaves its entities tracked as Added/Modified;
+            // a retry in the same request (e.g. recording the loser's key
+            // after a session race) would re-insert them and fail again.
+            // Discard the failed changes so the next save only writes new
+            // ones; the request scope ends here on every other path.
+            db.ChangeTracker.Clear();
+            if (ex is DbUpdateConcurrencyException) throw new UseCaseException(409, "content.concurrent_update", "Refresh the course and retry.");
+            if (IsEnrollmentConflict(ex)) throw new UseCaseException(409, "learning.enrollment_exists", "Already enrolled.");
+            if (IsOpenSessionConflict(ex)) throw new UseCaseException(409, "learning.session_exists", "A session is already open for this lesson.");
+            if (IsRequestKeyConflict(ex)) throw new UseCaseException(409, "learning.request_key_conflict", "The same request key was used concurrently.");
+            throw;
+        }
     }
     public async Task CommitReorderAsync(Guid courseId, CancellationToken ct)
     {
