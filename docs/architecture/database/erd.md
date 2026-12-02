@@ -286,3 +286,17 @@ erDiagram
 ```
 
 ModerationReport exactly one target (user/course); AuditLog target polymorphic intentionally no FK. Outbox and processed-event independent persistence (no physical FK, because retention differs); event ID logical dedup relationship. AI quota reservation required for metered send; zero-cost operations may omit reservation only if approved. Consent/owner/purpose consistency validated transactionally in app. Additional actor FK edges (creator/reviewer/admin) omitted for readability, defined in dictionary.
+
+## 7. Conditional policy extensions (not part of base migration)
+
+```mermaid
+erDiagram
+  COURSES ||--o{ LOGICAL_SECTIONS : identifies
+  LOGICAL_SECTIONS ||--o{ SECTIONS : snapshots
+  COURSE_VERSIONS ||--o{ VERSION_ACCESS_BLOCKS : distribution_guard
+  SESSIONS ||--o{ REQUIRED_BLOCK_ACKNOWLEDGMENTS : freezes
+  CONTENT_BLOCKS ||--o{ REQUIRED_BLOCK_ACKNOWLEDGMENTS : acknowledged
+  ANSWER_SUBMISSIONS o|--o| SESSION_ACTIVITIES : selected_attempt
+```
+
+Only if P-03/P-04/P-07 accepted; physical keys and conditional extension fields in dictionary section K.
