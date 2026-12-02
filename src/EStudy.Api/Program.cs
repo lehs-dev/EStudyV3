@@ -19,6 +19,16 @@ builder.Services.AddAntiforgery(o => { o.HeaderName = "X-CSRF-TOKEN"; o.Cookie.S
 builder.Services.ConfigureApplicationCookie(o =>
 {
     o.Cookie.HttpOnly = true; o.Cookie.SameSite = SameSiteMode.Lax;
+    o.ExpireTimeSpan = TimeSpan.FromHours(8);
+    o.SlidingExpiration = false;
+    o.Events.OnSigningIn = c =>
+    {
+        var issued = c.Properties.IssuedUtc ?? TimeProvider.System.GetUtcNow();
+        c.Properties.ExpiresUtc = issued + (c.Properties.IsPersistent ? TimeSpan.FromDays(30) : TimeSpan.FromHours(8));
+        c.Properties.AllowRefresh = false;
+        return Task.CompletedTask;
+    };
+    o.Events.OnValidatePrincipal = IdentitySessionValidation.ValidateAsync;
     o.Cookie.SecurePolicy = builder.Environment.IsDevelopment() ? CookieSecurePolicy.SameAsRequest : CookieSecurePolicy.Always;
     o.Events.OnRedirectToLogin = c => { c.Response.StatusCode = 401; return Task.CompletedTask; };
     o.Events.OnRedirectToAccessDenied = c => { c.Response.StatusCode = 403; return Task.CompletedTask; };
@@ -31,6 +41,10 @@ builder.Services.AddRateLimiter(o =>
     o.AddPolicy("registration", context => RateLimitPartition.GetFixedWindowLimiter(context.Connection.RemoteIpAddress?.ToString() ?? "unknown",
         _ => new FixedWindowRateLimiterOptions { PermitLimit = 12, Window = TimeSpan.FromMinutes(1), QueueLimit = 0 }));
     o.AddPolicy("confirmation", context => RateLimitPartition.GetFixedWindowLimiter(context.Connection.RemoteIpAddress?.ToString() ?? "unknown",
+        _ => new FixedWindowRateLimiterOptions { PermitLimit = 12, Window = TimeSpan.FromMinutes(1), QueueLimit = 0 }));
+    o.AddPolicy("forgot-password", context => RateLimitPartition.GetFixedWindowLimiter(context.Connection.RemoteIpAddress?.ToString() ?? "unknown",
+        _ => new FixedWindowRateLimiterOptions { PermitLimit = 3, Window = TimeSpan.FromMinutes(15), QueueLimit = 0 }));
+    o.AddPolicy("reset-password", context => RateLimitPartition.GetFixedWindowLimiter(context.Connection.RemoteIpAddress?.ToString() ?? "unknown",
         _ => new FixedWindowRateLimiterOptions { PermitLimit = 12, Window = TimeSpan.FromMinutes(1), QueueLimit = 0 }));
     o.AddPolicy("credentials", context => RateLimitPartition.GetFixedWindowLimiter(context.Connection.RemoteIpAddress?.ToString() ?? "unknown",
         _ => new FixedWindowRateLimiterOptions { PermitLimit = 12, Window = TimeSpan.FromMinutes(1), QueueLimit = 0 }));
@@ -96,8 +110,18 @@ api.MapPost("/auth/resend-confirmation", async (ResendConfirmationInput input, R
 api.MapPost("/auth/login", async (Credentials input, IIdentityAccess identity, CancellationToken ct) =>
 {
     if (!ValidCredentials(input)) return Results.Unauthorized();
-    return await identity.LoginAsync(input.Email.Trim(), input.Password, ct) ? Results.NoContent() : Results.Unauthorized();
+    return await identity.LoginAsync(input.Email.Trim(), input.Password, input.RememberMe, ct) ? Results.NoContent() : Results.Unauthorized();
 }).RequireRateLimiting("credentials");
+api.MapPost("/auth/forgot-password", async (ForgotPasswordInput input, PasswordRecoveryUseCases recovery, CancellationToken ct) =>
+{
+    await recovery.RequestAsync(input.Email, ct);
+    return Results.NoContent();
+}).RequireRateLimiting("forgot-password");
+api.MapPost("/auth/reset-password", async (PasswordResetInput input, PasswordRecoveryUseCases recovery, CancellationToken ct) =>
+{
+    await recovery.ResetAsync(input, ct);
+    return Results.NoContent();
+}).RequireRateLimiting("reset-password");
 api.MapPost("/auth/logout", async (IIdentityAccess identity, CancellationToken ct) => { await identity.LogoutAsync(ct); return Results.NoContent(); }).RequireAuthorization();
 api.MapGet("/auth/me", async (ClaimsPrincipal principal, IIdentityAccess identity, CancellationToken ct) =>
 {
@@ -129,7 +153,8 @@ static async Task<Actor> GetActor(ClaimsPrincipal principal, IIdentityAccess ide
     if (Guid.TryParse(principal.FindFirstValue(ClaimTypes.NameIdentifier), out var id) && await identity.GetActorAsync(id, ct) is { } actor) return actor;
     throw new UseCaseException(401, "identity.invalid_session", "Sign in again.");
 }
-record Credentials(string Email, string Password);
+record Credentials(string Email, string Password, bool RememberMe = false);
+record ForgotPasswordInput(string? Email);
 record ConfirmEmailInput(Guid UserId, string? Token);
 record ResendConfirmationInput(string? Email);
 record CreateCourse(string Title, string Level);
