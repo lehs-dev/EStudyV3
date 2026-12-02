@@ -17,7 +17,6 @@ public sealed record Actor(Guid Id, IReadOnlySet<string> Permissions)
 }
 public interface IIdentityAccess
 {
-    Task<bool> RegisterAsync(string email, string password, CancellationToken ct);
     Task<bool> LoginAsync(string email, string password, CancellationToken ct);
     Task LogoutAsync(CancellationToken ct);
     Task<Actor?> GetActorAsync(Guid userId, CancellationToken ct);
