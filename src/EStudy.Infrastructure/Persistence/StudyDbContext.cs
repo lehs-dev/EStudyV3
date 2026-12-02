@@ -15,6 +15,7 @@ public sealed class StudyDbContext(DbContextOptions<StudyDbContext> options)
     public DbSet<Topic> Topics => Set<Topic>();
     public DbSet<Enrollment> Enrollments => Set<Enrollment>();
     public DbSet<Session> Sessions => Set<Session>();
+    public DbSet<SessionStartRequest> SessionStartRequests => Set<SessionStartRequest>();
     protected override void OnModelCreating(ModelBuilder builder)
     {
         base.OnModelCreating(builder);
@@ -102,6 +103,9 @@ public sealed class StudyDbContext(DbContextOptions<StudyDbContext> options)
             b.Property(l => l.Title).HasMaxLength(160).IsRequired();
             b.Property(l => l.Instruction).HasMaxLength(4000).IsRequired();
             b.HasIndex("CourseVersionId", nameof(Lesson.Position)).IsUnique();
+            // Alternate key so Sessions can reference the (version, lesson)
+            // pair the design pins, not just the lesson id.
+            b.HasAlternateKey("CourseVersionId", nameof(Lesson.Id));
         });
         // PR #3 dictionary: learning.Enrollments, UQ UserId+CourseVersionId.
         // FKs to the version and the Identity user match the target design.
@@ -146,11 +150,23 @@ public sealed class StudyDbContext(DbContextOptions<StudyDbContext> options)
             b.Property(s => s.StartPayloadHash).IsRequired().HasMaxLength(64);
             b.Property(s => s.Revision).IsConcurrencyToken();
             b.HasOne<Enrollment>().WithMany().HasForeignKey(s => new { s.EnrollmentId, s.CourseVersionId }).HasPrincipalKey(e => new { e.Id, e.CourseVersionId }).OnDelete(DeleteBehavior.Restrict);
-            b.HasOne<Lesson>().WithMany().HasForeignKey(s => s.LessonId).OnDelete(DeleteBehavior.Restrict);
+            b.HasOne<Lesson>().WithMany().HasForeignKey(s => new { s.CourseVersionId, s.LessonId }).HasPrincipalKey("CourseVersionId", nameof(Lesson.Id)).OnDelete(DeleteBehavior.Restrict);
             b.HasIndex(s => new { s.EnrollmentId, s.StartRequestKey }).IsUnique();
             b.HasIndex(s => new { s.EnrollmentId, s.LessonId }).IsUnique().HasFilter("[EndedAt] IS NULL");
             b.HasIndex(s => new { s.Status, s.LastActivityAt, s.Id });
             b.HasIndex(s => new { s.EnrollmentId, s.LessonId, s.Status, s.UpdatedAt, s.Id });
+        });
+        // PR #12 item 1: one recorded answer per (enrollment, request key).
+        builder.Entity<SessionStartRequest>(b =>
+        {
+            b.ToTable("SessionStartRequests", "learning");
+            b.HasKey(r => r.Id);
+            b.Property(r => r.Id).ValueGeneratedNever();
+            b.Property(r => r.RequestKey).IsRequired().HasMaxLength(64);
+            b.Property(r => r.PayloadHash).IsRequired().HasMaxLength(64);
+            b.HasOne<Enrollment>().WithMany().HasForeignKey(r => r.EnrollmentId).OnDelete(DeleteBehavior.Restrict);
+            b.HasOne<Session>().WithMany().HasForeignKey(r => r.SessionId).OnDelete(DeleteBehavior.Restrict);
+            b.HasIndex(r => new { r.EnrollmentId, r.RequestKey }).IsUnique();
         });
     }
 }

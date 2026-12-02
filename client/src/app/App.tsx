@@ -37,6 +37,11 @@ function Workspace() {
   const [search, setSearch] = useState('');
   const [preview, setPreview] = useState<CoursePreview | null>(null);
   const [session, setSession] = useState<Session | null>(null);
+  const [modeConflict, setModeConflict] = useState<{ enrollmentId: string; lessonId: string; requestedMode: SessionMode; existingMode: SessionMode } | null>(null);
+  // Key ổn định theo từng thao tác bắt đầu: thử lại sau lỗi phản hồi
+  // dùng lại đúng key cũ để không bỏ phiên vừa commit; thao tác thành
+  // công xong thì xóa để lần bắt đầu có chủ ý sau dùng key mới.
+  const sessionKeys = useRef(new Map<string, string>());
   const modeLabels: Record<string, string> = { Study: 'Học', Practice: 'Luyện tập', Test: 'Kiểm tra' };
   const modeLabel = (mode: string) => modeLabels[mode] ?? mode;
   const [enrollments, setEnrollments] = useState<Enrollment[]>([]);
@@ -57,6 +62,9 @@ function Workspace() {
   // reset, để tài khoản mới không gửi nhầm chủ đề của tài khoản cũ.
   const actorId = actor?.id;
   useEffect(() => { setSelectedTopics([]); }, [actorId]);
+  // Phiên học cũng thuộc về tài khoản đang đăng nhập: mất phiên (401)
+  // hoặc đổi tài khoản thì xóa, không giữ nội dung bài của tài khoản cũ.
+  useEffect(() => { setSession(null); setModeConflict(null); }, [actorId]);
   // Cùng nguyên tắc cho danh sách đã đăng ký: một GET về muộn sau khi
   // POST ghi danh thành công không được ghi đè danh sách mới hơn.
   const latestEnrollments = useRef(0);
@@ -122,13 +130,26 @@ function Workspace() {
     setEnrollments(prev => prev.some(e => e.id === enrollment.id) ? prev : [enrollment, ...prev]);
     setNotice('Đã đăng ký học.');
   });
-  // UC-06: bắt đầu bài theo mode. Mỗi lần bấm sinh requestKey mới để
-  // retry cùng key trả đúng session cũ, còn bấm lại sau khi học xong
-  // (forceNew) thì session mở cũ bị bỏ và tạo session mới.
+  // UC-06: bắt đầu bài theo mode. Key giữ nguyên khi thử lại cùng thao
+  // tác sau lỗi phản hồi; mode khác phiên đang mở thì server trả 409 và
+  // giao diện hỏi Learner tiếp tục phiên cũ hay xác nhận học lại.
   const startSession = (enrollmentId: string, lessonId: string, mode: SessionMode, forceNew: boolean) => void run(async () => {
-    const started = await api<Session>('/sessions', { enrollmentId, lessonId, mode, requestKey: crypto.randomUUID(), forceNew });
-    setSession(started);
-    setNotice(`Đã bắt đầu bài học · ${modeLabel(started.mode)}.`);
+    const operation = `${enrollmentId}|${lessonId}|${mode}|${forceNew}`;
+    let requestKey = sessionKeys.current.get(operation);
+    if (!requestKey) { requestKey = crypto.randomUUID(); sessionKeys.current.set(operation, requestKey); }
+    try {
+      const started = await api<Session>('/sessions', { enrollmentId, lessonId, mode, requestKey, forceNew });
+      sessionKeys.current.delete(operation);
+      setModeConflict(null);
+      setSession(started);
+      setNotice(`Đã bắt đầu bài học · ${modeLabel(started.mode)}.`);
+    } catch (e) {
+      if (e instanceof ApiError && e.status === 409 && e.code === 'learning.session_mode_conflict' && e.existingMode) {
+        setModeConflict({ enrollmentId, lessonId, requestedMode: mode, existingMode: e.existingMode as SessionMode });
+        return;
+      }
+      throw e;
+    }
   });
   const applySearch = (event: FormEvent<HTMLFormElement>) => { event.preventDefault(); setCatalogPage(1); setSearch(searchInput.trim()); };
   const create = (event: FormEvent<HTMLFormElement>) => { event.preventDefault(); const form = new FormData(event.currentTarget); mutate('/studio/courses', { title: form.get('title'), level: form.get('level'), summary: form.get('summary') || null, objective: form.get('objective') || null, topics: selectedTopics }); };
@@ -144,7 +165,8 @@ function Workspace() {
       {error && <p role="alert" className="error">{error}</p>}{notice && <p role="status" className="notice">{notice}</p>}
       {!actor ? <section className="panel"><h2>Tài khoản</h2><p>Đăng ký để bắt đầu học và lưu tiến độ.</p><div className="actions"><a className="auth-action" href="/register">Đăng ký</a><a href="/login">Đăng nhập</a></div></section> : <div className="session"><span>Đã đăng nhập · {actor.permissions.length ? 'Có quyền bổ sung' : 'Learner'}</span><button className="secondary" disabled={busy} onClick={() => void run(async () => { await api('/auth/logout', {}); setActor(null); setSession(null); select('learn'); })}>Đăng xuất</button></div>}
       {loading && <p role="status">Đang tải dữ liệu…</p>}
-      {space === 'learn' && session && <section><h2>Bài học đang học</h2><article className="panel"><span className="tag">{modeLabel(session.mode)}</span><h3>{session.lessonTitle}</h3><p className="muted">Ngưỡng đạt: {session.effectivePassThreshold}% · Trạng thái: {session.status}</p><p style={{ whiteSpace: 'pre-wrap' }}>{session.lessonInstruction}</p><div className="actions"><button className="secondary" disabled={busy} onClick={() => startSession(session.enrollmentId, session.lessonId, session.mode as SessionMode, true)}>Học lại từ đầu</button><button className="secondary" disabled={busy} onClick={() => setSession(null)}>Đóng</button></div></article></section>}
+      {space === 'learn' && actor && session && <section><h2>Bài học đang học</h2><article className="panel"><span className="tag">{modeLabel(session.mode)}</span><h3>{session.lessonTitle}</h3><p className="muted">Ngưỡng đạt: {session.effectivePassThreshold}% · Trạng thái: {session.status}</p><p style={{ whiteSpace: 'pre-wrap' }}>{session.lessonInstruction}</p><div className="actions"><button className="secondary" disabled={busy} onClick={() => startSession(session.enrollmentId, session.lessonId, session.mode as SessionMode, true)}>Học lại từ đầu</button><button className="secondary" disabled={busy} onClick={() => setSession(null)}>Đóng</button></div></article></section>}
+      {space === 'learn' && actor && modeConflict && <section><article className="panel" role="alert"><h3>Đã có phiên đang mở</h3><p>Bài này đã có phiên {modeLabel(modeConflict.existingMode)} đang mở. Tiếp tục phiên cũ hay học lại từ đầu với {modeLabel(modeConflict.requestedMode)}?</p><div className="actions"><button disabled={busy} onClick={() => startSession(modeConflict.enrollmentId, modeConflict.lessonId, modeConflict.existingMode, false)}>Tiếp tục phiên {modeLabel(modeConflict.existingMode)}</button><button className="secondary" disabled={busy} onClick={() => startSession(modeConflict.enrollmentId, modeConflict.lessonId, modeConflict.requestedMode, true)}>Học lại từ đầu</button><button className="secondary" disabled={busy} onClick={() => setModeConflict(null)}>Đóng</button></div></article></section>}
       {space === 'learn' && <section><h2>Catalog</h2>
         <form className="panel" onSubmit={applySearch}><label>Tìm khóa học<input type="search" value={searchInput} onChange={e => setSearchInput(e.target.value)} maxLength={160} placeholder="Tìm theo tên khóa học" aria-label="Tìm khóa học theo tên" /></label><label>Trình độ<select value={levelFilter} onChange={e => { setLevelFilter(e.target.value); setCatalogPage(1); }} aria-label="Lọc theo trình độ"><option value="">Tất cả trình độ</option>{['A1', 'A2', 'B1', 'B2', 'C1', 'C2'].map(l => <option key={l} value={l}>{l}</option>)}</select></label><div className="actions"><button disabled={busy || loading}>Tìm</button>{(levelFilter || search) && <button type="button" className="secondary" disabled={busy || loading} onClick={() => { setLevelFilter(''); setSearchInput(''); setSearch(''); setCatalogPage(1); }}>Xóa bộ lọc</button>}</div></form>
         {preview ? <article className="panel"><button className="secondary" disabled={busy} onClick={() => setPreview(null)}>← Quay lại catalog</button><span className="tag">{preview.level}</span><h3>{preview.title}</h3><p className="muted">{preview.lessons.length} bài học · Đã xuất bản</p><ol>{preview.lessons.map(l => { const enrolledId = enrollments.find(e => e.courseVersionId === preview.id)?.id; return <li key={l.id}>{l.title}{enrolledId && <div className="actions">{(['Study', 'Practice', 'Test'] as SessionMode[]).map(m => <button key={m} className="secondary" disabled={busy} onClick={() => startSession(enrolledId, l.id, m, false)}>{modeLabel(m)}</button>)}</div>}</li>; })}</ol>{actor ? (enrollments.some(e => e.courseVersionId === preview.id) ? <p className="muted">Đã đăng ký khóa học này. Chọn mode ở từng bài để bắt đầu học.</p> : <div className="actions"><button disabled={busy} onClick={() => enroll(preview.id)}>Đăng ký học</button></div>) : <p className="muted">Đăng nhập để đăng ký học.</p>}</article> : <>

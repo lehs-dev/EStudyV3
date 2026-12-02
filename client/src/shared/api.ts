@@ -7,7 +7,7 @@ export type CoursePreview = { id: string; courseId: string; title: string; level
 export type Enrollment = { id: string; courseVersionId: string; courseId: string; title: string; level: string; status: string; enrolledAt: string };
 export type SessionMode = 'Study' | 'Practice' | 'Test';
 export type Session = { id: string; enrollmentId: string; courseVersionId: string; lessonId: string; lessonTitle: string; lessonInstruction: string; mode: string; status: string; cursor: number; effectivePassThreshold: number; thresholdSource: string; startedAt: string; lastActivityAt: string };
-export class ApiError extends Error { constructor(public status: number, message: string) { super(message); } }
+export class ApiError extends Error { constructor(public status: number, message: string, public code: string | null = null, public existingMode: string | null = null) { super(message); } }
 export async function api<T>(path: string, body?: object, signal?: AbortSignal): Promise<T> {
   const headers: Record<string, string> = { Accept: 'application/json' };
   if (body !== undefined) {
@@ -18,8 +18,8 @@ export async function api<T>(path: string, body?: object, signal?: AbortSignal):
   }
   const response = await fetch('/api/v1' + path, { method: body === undefined ? 'GET' : 'POST', headers, credentials: 'same-origin', body: body === undefined ? undefined : JSON.stringify(body), signal });
   if (!response.ok) {
-    const error = await response.json().catch(() => ({})) as { title?: string; message?: string };
-    throw new ApiError(response.status, error.title ?? error.message ?? `Yêu cầu thất bại (${response.status}).`);
+    const error = await response.json().catch(() => ({})) as { title?: string; message?: string; code?: string; existingMode?: string };
+    throw new ApiError(response.status, error.title ?? error.message ?? `Yêu cầu thất bại (${response.status}).`, error.code ?? null, error.existingMode ?? null);
   }
   return (response.status === 204 ? undefined : await response.json()) as T;
 }

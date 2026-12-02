@@ -93,16 +93,18 @@ public sealed class SessionUseCaseTests
     }
 
     [Fact]
-    public async Task StartResumeReturnsSameSessionWithoutSecondCommit()
+    public async Task StartResumeReturnsSameSessionAndRecordsKey()
     {
         var store = ReadyStore();
         var service = Service(store);
         var first = await service.StartAsync(Learner(), EnrollmentId, Lesson1, "Study", Guid.NewGuid().ToString(), false, default);
-        var second = await service.StartAsync(Learner(), EnrollmentId, Lesson1, "Test", Guid.NewGuid().ToString(), false, default);
+        var second = await service.StartAsync(Learner(), EnrollmentId, Lesson1, "Study", Guid.NewGuid().ToString(), false, default);
         Assert.Equal(first.Id, second.Id);
         Assert.Equal("Study", second.Mode);
         Assert.Single(store.Sessions);
-        Assert.Equal(1, store.Commits);
+        // Resume commits once: it records the new request key.
+        Assert.Equal(2, store.Commits);
+        Assert.Equal(2, store.Requests.Count);
     }
 
     [Fact]
@@ -144,6 +146,75 @@ public sealed class SessionUseCaseTests
         Assert.Equal(409, ex.Status);
         Assert.Equal("learning.conflicting_request", ex.Code);
         Assert.Single(store.Sessions);
+    }
+
+    [Fact]
+    public async Task StartResumeRecordsKeyThenDifferentLessonReturns409()
+    {
+        var store = ReadyStore();
+        var service = Service(store);
+        var first = await service.StartAsync(Learner(), EnrollmentId, Lesson1, "Study", Guid.NewGuid().ToString(), false, default);
+        var resumeKey = Guid.NewGuid().ToString();
+        var resumed = await service.StartAsync(Learner(), EnrollmentId, Lesson1, "Study", resumeKey, false, default);
+        Assert.Equal(first.Id, resumed.Id);
+        Assert.Contains(store.Requests, r => r.RequestKey == resumeKey && r.SessionId == first.Id);
+        var ex = await Assert.ThrowsAsync<UseCaseException>(() =>
+            service.StartAsync(Learner(), EnrollmentId, Lesson2, "Practice", resumeKey, false, default));
+        Assert.Equal(409, ex.Status);
+        Assert.Equal("learning.conflicting_request", ex.Code);
+        Assert.Single(store.Sessions);
+    }
+
+    [Fact]
+    public async Task StartDifferentModeReturns409UntilForceNew()
+    {
+        var store = ReadyStore();
+        var service = Service(store);
+        var first = await service.StartAsync(Learner(), EnrollmentId, Lesson1, "Study", Guid.NewGuid().ToString(), false, default);
+        var ex = await Assert.ThrowsAsync<UseCaseException>(() =>
+            service.StartAsync(Learner(), EnrollmentId, Lesson1, "Practice", Guid.NewGuid().ToString(), false, default));
+        Assert.Equal(409, ex.Status);
+        Assert.Equal("learning.session_mode_conflict", ex.Code);
+        Assert.Single(store.Sessions);
+        Assert.Equal(1, store.Commits);
+        var restarted = await service.StartAsync(Learner(), EnrollmentId, Lesson1, "Practice", Guid.NewGuid().ToString(), true, default);
+        Assert.NotEqual(first.Id, restarted.Id);
+        Assert.Equal("Practice", restarted.Mode);
+        Assert.Equal("Abandoned", store.Sessions.Single(s => s.Id == first.Id).Status.ToString());
+    }
+
+    [Fact]
+    public async Task StartCommitRequestKeyConflictReturnsRecordedSession()
+    {
+        var store = ReadyStore();
+        var winner = Session.Create(Guid.NewGuid(), EnrollmentId, VersionId, Lesson1, SessionMode.Study,
+            "Greetings", "Say hello", Guid.NewGuid().ToString(), "hash", 80m, Guid.NewGuid(), Now);
+        store.Sessions.Add(winner);
+        store.RaceWinner = winner;
+        // A concurrent request with the same key committed first; its
+        // recorded answer has the same payload hash as this request.
+        store.RaceRequest = SessionStartRequest.Create(Guid.NewGuid(), EnrollmentId, "race-key", winner.Id, PayloadHash(Lesson1, "Study", false), Now);
+        store.CommitFailure = new UseCaseException(409, "learning.request_key_conflict", "The same request key was used concurrently.");
+        var dto = await Service(store).StartAsync(Learner(), EnrollmentId, Lesson1, "Study", "race-key", false, default);
+        Assert.Equal(winner.Id, dto.Id);
+        Assert.Equal(1, store.Commits);
+        Assert.Single(store.Sessions);
+    }
+
+    [Fact]
+    public async Task StartCommitRequestKeyConflictDifferentPayloadReturns409()
+    {
+        var store = ReadyStore();
+        var winner = Session.Create(Guid.NewGuid(), EnrollmentId, VersionId, Lesson1, SessionMode.Study,
+            "Greetings", "Say hello", Guid.NewGuid().ToString(), "hash", 80m, Guid.NewGuid(), Now);
+        store.Sessions.Add(winner);
+        store.RaceWinner = winner;
+        store.RaceRequest = SessionStartRequest.Create(Guid.NewGuid(), EnrollmentId, "race-key", winner.Id, "different-payload", Now);
+        store.CommitFailure = new UseCaseException(409, "learning.request_key_conflict", "The same request key was used concurrently.");
+        var ex = await Assert.ThrowsAsync<UseCaseException>(() =>
+            Service(store).StartAsync(Learner(), EnrollmentId, Lesson1, "Study", "race-key", false, default));
+        Assert.Equal(409, ex.Status);
+        Assert.Equal("learning.conflicting_request", ex.Code);
     }
 
     [Fact]
@@ -203,6 +274,12 @@ public sealed class SessionUseCaseTests
         return course;
     }
 
+    private static string PayloadHash(Guid lessonId, string mode, bool forceNew)
+    {
+        using var sha = System.Security.Cryptography.SHA256.Create();
+        return Convert.ToHexString(sha.ComputeHash(System.Text.Encoding.UTF8.GetBytes($"{lessonId:D}|{mode}|{forceNew}"))).ToLowerInvariant();
+    }
+
     private static SessionUseCases Service(Store store) => new(store, store, store, store, store, TimeProvider.System);
 
     private sealed class Store : ISessionRepository, ISessionQueries, IEnrollmentRepository, ICourseRepository, IUnitOfWork
@@ -210,9 +287,13 @@ public sealed class SessionUseCaseTests
         public CourseVersion? Course { get; set; }
         public List<Enrollment> Enrollments { get; } = new();
         public List<Session> Sessions { get; } = new();
+        public List<SessionStartRequest> Requests { get; } = new();
         public Session? RaceWinner { get; set; }
+        public SessionStartRequest? RaceRequest { get; set; }
         private int _findOpenCalls;
+        private int _findRequestCalls;
         private readonly List<Session> _pending = new();
+        private readonly List<SessionStartRequest> _pendingRequests = new();
         public UseCaseException? CommitFailure { get; set; }
         public int Commits { get; private set; }
 
@@ -228,9 +309,14 @@ public sealed class SessionUseCaseTests
             Task.FromResult(_findOpenCalls++ == 0 && RaceWinner is not null
                 ? null
                 : Sessions.SingleOrDefault(s => s.EnrollmentId == enrollmentId && s.LessonId == lessonId && s.EndedAt == null));
-        public Task<Session?> FindByRequestKeyAsync(Guid enrollmentId, string requestKey, CancellationToken ct) =>
-            Task.FromResult(Sessions.SingleOrDefault(s => s.EnrollmentId == enrollmentId && s.StartRequestKey == requestKey));
+        public Task<Session?> FindByIdAsync(Guid sessionId, CancellationToken ct) =>
+            Task.FromResult(Sessions.SingleOrDefault(s => s.Id == sessionId));
+        public Task<SessionStartRequest?> FindRequestAsync(Guid enrollmentId, string requestKey, CancellationToken ct) =>
+            Task.FromResult(_findRequestCalls++ == 0
+                ? null
+                : (RaceRequest ?? Requests.SingleOrDefault(r => r.EnrollmentId == enrollmentId && r.RequestKey == requestKey)));
         public void Add(Session session) => _pending.Add(session);
+        public void AddRequest(SessionStartRequest request) => _pendingRequests.Add(request);
         public Task<SessionDto?> GetAsync(Guid sessionId, Guid userId, CancellationToken ct) =>
             Task.FromResult(Sessions
                 .Where(s => s.Id == sessionId)
@@ -248,6 +334,8 @@ public sealed class SessionUseCaseTests
             if (CommitFailure is not null) throw CommitFailure;
             Sessions.AddRange(_pending);
             _pending.Clear();
+            Requests.AddRange(_pendingRequests);
+            _pendingRequests.Clear();
             return Task.CompletedTask;
         }
     }

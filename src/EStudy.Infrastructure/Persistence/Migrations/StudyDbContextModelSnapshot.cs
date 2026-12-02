@@ -311,7 +311,7 @@ namespace EStudy.Infrastructure.Persistence.Migrations
 
                     b.HasAlternateKey("Id", "EnrollmentId", "LessonId");
 
-                    b.HasIndex("LessonId");
+                    b.HasIndex("CourseVersionId", "LessonId");
 
                     b.HasIndex("EnrollmentId", "CourseVersionId");
 
@@ -336,6 +336,40 @@ namespace EStudy.Infrastructure.Persistence.Migrations
 
                             t.HasCheckConstraint("CK_Sessions_ThresholdSource", "[ThresholdSource] IN ('Global', 'Course', 'Lesson')");
                         });
+                });
+
+            modelBuilder.Entity("EStudy.Domain.Learning.SessionStartRequest", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("datetimeoffset");
+
+                    b.Property<Guid>("EnrollmentId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<string>("PayloadHash")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("nvarchar(64)");
+
+                    b.Property<string>("RequestKey")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("nvarchar(64)");
+
+                    b.Property<Guid>("SessionId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("SessionId");
+
+                    b.HasIndex("EnrollmentId", "RequestKey")
+                        .IsUnique();
+
+                    b.ToTable("SessionStartRequests", "learning");
                 });
 
             modelBuilder.Entity("EStudy.Infrastructure.Identity.AccountState", b =>
@@ -640,7 +674,8 @@ namespace EStudy.Infrastructure.Persistence.Migrations
                 {
                     b.HasOne("EStudy.Domain.Content.Lesson", null)
                         .WithMany()
-                        .HasForeignKey("LessonId")
+                        .HasForeignKey("CourseVersionId", "LessonId")
+                        .HasPrincipalKey("CourseVersionId", "Id")
                         .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired();
 
@@ -648,6 +683,21 @@ namespace EStudy.Infrastructure.Persistence.Migrations
                         .WithMany()
                         .HasForeignKey("EnrollmentId", "CourseVersionId")
                         .HasPrincipalKey("Id", "CourseVersionId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("EStudy.Domain.Learning.SessionStartRequest", b =>
+                {
+                    b.HasOne("EStudy.Domain.Learning.Enrollment", null)
+                        .WithMany()
+                        .HasForeignKey("EnrollmentId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("EStudy.Domain.Learning.Session", null)
+                        .WithMany()
+                        .HasForeignKey("SessionId")
                         .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired();
                 });

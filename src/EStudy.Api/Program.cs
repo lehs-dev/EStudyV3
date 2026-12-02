@@ -52,7 +52,11 @@ app.UseExceptionHandler(error => error.Run(async ctx =>
 {
     var exception = ctx.Features.Get<IExceptionHandlerFeature>()?.Error;
     if (exception is UseCaseException ex)
-        await Results.Problem(statusCode: ex.Status, title: ex.Message, extensions: new Dictionary<string, object?> { ["code"] = ex.Code }).ExecuteAsync(ctx);
+    {
+        var extensions = new Dictionary<string, object?> { ["code"] = ex.Code };
+        if (ex.Details is not null) foreach (var (key, value) in ex.Details) extensions[key] = value;
+        await Results.Problem(statusCode: ex.Status, title: ex.Message, extensions: extensions).ExecuteAsync(ctx);
+    }
     else if (exception is BadHttpRequestException badRequest)
         await Results.Problem(statusCode: badRequest.StatusCode).ExecuteAsync(ctx);
     else await Results.Problem(statusCode: 500, title: "Unexpected server error.").ExecuteAsync(ctx);

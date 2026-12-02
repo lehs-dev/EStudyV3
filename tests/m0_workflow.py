@@ -349,7 +349,10 @@ def verify_workflow(url, env, sql_container, database):
     racer.request("/auth/login", HTTPStatus.NO_CONTENT, racer_login, racer.csrf())
     def enroll_race(_):
         session = Session(url)
-        session.request("/auth/login", HTTPStatus.NO_CONTENT, racer_login, session.csrf())
+        # One login only: six independent cookie jars share racer's auth
+        # cookie instead of logging in six times and hitting the 429 limit.
+        for cookie in racer.cookies:
+            session.cookies.set_cookie(cookie)
         return session.post("/enrollments", {"courseVersionId": course_id})
     with ThreadPoolExecutor(max_workers=6) as pool:
         results = list(pool.map(enroll_race, range(6)))
@@ -365,6 +368,10 @@ def verify_workflow(url, env, sql_container, database):
     assert other.post("/sessions", {"enrollmentId": enrollment["id"], "lessonId": lesson1, "mode": "Study", "requestKey": key, "forceNew": False})["id"] == session["id"]
     other.post("/sessions", {"enrollmentId": enrollment["id"], "lessonId": lesson1, "mode": "Test", "requestKey": key, "forceNew": False}, HTTPStatus.CONFLICT, "learning.conflicting_request")
     assert other.post("/sessions", {"enrollmentId": enrollment["id"], "lessonId": lesson1, "mode": "Practice", "requestKey": str(uuid4()), "forceNew": False})["id"] == session["id"]
+    resume_key = str(uuid4())
+    assert other.post("/sessions", {"enrollmentId": enrollment["id"], "lessonId": lesson1, "mode": "Study", "requestKey": resume_key, "forceNew": False})["id"] == session["id"]
+    other.post("/sessions", {"enrollmentId": enrollment["id"], "lessonId": lesson2, "mode": "Study", "requestKey": resume_key, "forceNew": False}, HTTPStatus.CONFLICT, "learning.conflicting_request")
+    other.post("/sessions", {"enrollmentId": enrollment["id"], "lessonId": lesson1, "mode": "Practice", "requestKey": str(uuid4()), "forceNew": False}, HTTPStatus.CONFLICT, "learning.session_mode_conflict")
     restarted = other.post("/sessions", {"enrollmentId": enrollment["id"], "lessonId": lesson1, "mode": "Test", "requestKey": str(uuid4()), "forceNew": True})
     assert restarted["id"] != session["id"] and restarted["mode"] == "Test"
     assert other.request(f"/sessions/{session['id']}")["status"] == "Abandoned"

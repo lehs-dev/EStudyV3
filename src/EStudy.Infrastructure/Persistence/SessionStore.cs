@@ -10,11 +10,15 @@ internal sealed class SessionStore(StudyDbContext db) : ISessionRepository, ISes
         db.Sessions.SingleOrDefaultAsync(
             s => s.EnrollmentId == enrollmentId && s.LessonId == lessonId && s.EndedAt == null, ct);
 
-    public Task<Session?> FindByRequestKeyAsync(Guid enrollmentId, string requestKey, CancellationToken ct) =>
-        db.Sessions.AsNoTracking()
-            .SingleOrDefaultAsync(s => s.EnrollmentId == enrollmentId && s.StartRequestKey == requestKey, ct);
+    public Task<Session?> FindByIdAsync(Guid sessionId, CancellationToken ct) =>
+        db.Sessions.AsNoTracking().SingleOrDefaultAsync(s => s.Id == sessionId, ct);
+
+    public Task<SessionStartRequest?> FindRequestAsync(Guid enrollmentId, string requestKey, CancellationToken ct) =>
+        db.SessionStartRequests.AsNoTracking()
+            .SingleOrDefaultAsync(r => r.EnrollmentId == enrollmentId && r.RequestKey == requestKey, ct);
 
     public void Add(Session session) => db.Sessions.Add(session);
+    public void AddRequest(SessionStartRequest request) => db.SessionStartRequests.Add(request);
 
     public async Task<SessionDto?> GetAsync(Guid sessionId, Guid userId, CancellationToken ct) =>
         await db.Sessions.AsNoTracking().Where(s => s.Id == sessionId)
