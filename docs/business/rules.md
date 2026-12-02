@@ -23,11 +23,11 @@ ID giữ theo phân tích trước; các rule dưới đây là đề xuất s�
 | BR-010 | Course/lesson có trình độ, mục tiêu và loại nội dung; starter chỉ title/level. |
 | BR-011 | Exercise phải hợp lệ theo schema và có evaluator/đáp án nếu bắt buộc. |
 | BR-012 | Catalog chỉ Published, đã được approve. |
-| BR-013 | Creator chỉ sửa nội dung thuộc quyền sở hữu/cộng tác được cấp. |
+| BR-013 | Teacher chỉ sửa nội dung thuộc quyền sở hữu/phạm vi được cấp; chỉ Admin phân công Teacher vào course khác. |
 | BR-014 | Sửa nội dung Published phải tạo version mới; snapshot cũ bất biến. |
 | BR-015 | Version mới phải qua review trước khi thay thế publication. |
 | BR-016 | Không hard-delete content có lịch sử học; archive hoặc unpublish. |
-| BR-017 | Creator xác nhận quyền sử dụng nội dung/media. |
+| BR-017 | Teacher biên soạn xác nhận quyền sử dụng nội dung/media. |
 | BR-018 | Admin không tự duyệt nội dung mình tạo/cộng tác. |
 
 ## Learning
@@ -68,21 +68,21 @@ ID giữ theo phân tích trước; các rule dưới đây là đề xuất s�
 | BR-040 | Streak tăng tối đa một lần mỗi ngày học. |
 | BR-041 | Study day theo timezone IANA profile; không hồi tố khi đổi timezone. |
 | BR-042 | Bỏ lỡ một ngày reset; check-in đơn thuần không phải study day. |
-| BR-043 | Mọi learner đủ điều kiện tham gia leaderboard theo ngày/tuần/tháng/toàn thời gian; được ẩn danh khi không muốn lộ tên thật. Ẩn danh không đổi XP/rank. Không công khai email/ID nội bộ. |
+| BR-043 | Mọi learner đủ điều kiện tham gia leaderboard theo ngày/tuần/tháng/toàn thời gian; reset theo Asia/Ho_Chi_Minh, mặc định hiển thị tên; được ẩn danh khi không muốn lộ tên thật. Ẩn danh không đổi XP/rank. Không công khai email/ID nội bộ. |
 | BR-044 | Gian lận có thể bị loại khỏi leaderboard với audit. |
 
 ## Governance
 
 | ID | Quy tắc |
 |---|---|
-| BR-045 | Creator permission phải được cấp trước submit; đăng ký không tự cấp. |
+| BR-045 | Teacher permission phải được cấp trước submit; Learner xin làm đối tác Teacher qua form trong Settings, đăng ký không tự cấp quyền. |
 | BR-046 | Admin trả lại nội dung phải có lý do. |
 | BR-047 | Không sửa version InReview. |
 | BR-048 | Chỉ learner đã enroll được review course. |
 | BR-049 | Một review/learner/course, cập nhật được. |
 | BR-050 | Report có trạng thái, assignee và outcome. |
 | BR-051 | Unpublish/moderation ghi audit. |
-| BR-052 | Creator chỉ xem analytics tổng hợp nội dung mình; không lộ dữ liệu riêng tư. |
+| BR-052 | Teacher chỉ xem analytics tổng hợp nội dung thuộc phạm vi được cấp; không lộ dữ liệu riêng tư. |
 
 ## AI — future architecture only, chưa triển khai M0–M7
 
@@ -116,8 +116,12 @@ Các BR-053–059 cho AI là hợp đồng dự kiến khi tích hợp được 
 
 ## Chính sách đã duyệt một phần và đề xuất cần nghiệm thu
 
-Ngày 03/12/2026: chủ dự án duyệt threshold mặc định 80% kèm override course/lesson của Teacher, các mức XP và idle cap 120 giây. Review lần 2 xác nhận Teacher là actor riêng biệt với Creator, one open session per lesson, auto-pause, latest attempt, mandatory leaderboard với anonymity và AI architecture-only. Teacher assignment và permission chi tiết chưa được duyệt; không tự cấp quyền. Các policy khác vẫn cần duyệt; xem [database policy review](../architecture/database/policies-rollout.md).
-- SRS stages 0–6: 1, 3, 7, 14, 30, 60, 90 ngày. Again → stage 0, due +10 phút; Hard → -1 (min 0), Good → +1, Easy → +2 (max 6). Dùng thời gian server UTC, lưu rating và policy version. Một review request idempotent. Không khẳng định là FSRS.
+Ngày 03/12/2026: chủ dự án duyệt threshold mặc định 80% kèm override course/lesson của Teacher, các mức XP và idle cap 120 giây. Review lần 2 xác nhận Teacher là actor riêng biệt với Creator, one open session per lesson, auto-pause, latest attempt, mandatory leaderboard với anonymity và AI architecture-only. Review lần 3: Teacher role riêng có quyền tạo/sở hữu khóa học; Admin phân công Teacher; Learner xin làm đối tác Teacher trong Settings. Hai nhóm target: Learner/Teacher và Admin dynamic RBAC. Creator là authoring responsibility, M0 Creator legacy (diễn giải từ yêu cầu mới). Form fields, review criteria và exact permission codes còn cần duyệt; không tự cấp quyền. Leaderboard UTC+7, ShowName mặc định; SRS 7 stages đã duyệt. Các policy khác vẫn cần duyệt; xem [database policy review](../architecture/database/policies-rollout.md).
+- SRS (đã duyệt review 3) stages 0–6: 1, 3, 7, 14, 30, 60, 90 ngày. Again → stage 0, due +10 phút; Hard → -1 (min 0), Good → +1, Easy → +2 (max 6). Dùng thời gian server UTC, lưu rating và policy version. Một review request idempotent. Không khẳng định là FSRS.
 - XP (mức điểm đã duyệt 03/12/2026): first lesson complete 20, first perfect +10, due successful review 2, first daily goal 15, first section 50. No XP cho mở app/điểm danh. Unique source key trong ledger. Điều kiện chi tiết và logical section identity cần chốt trước khi code.
 - Typing normalization mặc định trim, collapse whitespace, Unicode NFC, tùy bài case/punctuation; không bỏ dấu/đổi nghĩa tùy tiện. Hint/reveal ghi cờ; scoring formula cần chốt từng loại. Trắc nghiệm dùng option ID, không gửi đáp án trước submission.
 - Content publication: submit khóa editing; return mở lại, lưu reason; approve chưa public; publish riêng. Version cũ đang học giữ snapshot; gỡ khẩn cấp vi phạm có thể chặn session mới và cần policy riêng cho session đang học.
+
+### Teacher partnership — target bổ sung
+
+Learner nộp form trong Settings. Teacher là role người dùng cuối riêng, Admin là nhóm quản lý nền tảng với quyền linh động. Teacher được tự tạo/sở hữu course, Admin có quyền phân công Teacher vào course khác. Đề xuất Admin review hồ sơ và approve cấp role trên cùng account với audit; exact workflow, fields, rejection/reapply, revoke còn chờ xác nhận. Không cấp quyền chỉ vì submit form; không tạo quyền Admin hoặc tự approve content.
