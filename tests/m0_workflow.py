@@ -361,6 +361,26 @@ def verify_workflow(url, env, sql_container, database):
     assert len({result["id"] for result in results}) == 1
     assert len(racer.request("/enrollments")) == 1
     print("PASS: six concurrent enrolls return the same enrollment", flush=True)
+    lesson1, lesson2 = preview["lessons"][0]["id"], preview["lessons"][1]["id"]
+    guest.post("/sessions", {"enrollmentId": enrollment["id"], "lessonId": lesson1, "mode": "Study", "requestKey": str(uuid4()), "forceNew": False}, HTTPStatus.UNAUTHORIZED)
+    session = other.post("/sessions", {"enrollmentId": enrollment["id"], "lessonId": lesson1, "mode": "Study", "requestKey": (key := str(uuid4())), "forceNew": False})
+    assert session["status"] == "Active" and session["mode"] == "Study" and session["cursor"] == 0
+    assert session["effectivePassThreshold"] == 80 and session["thresholdSource"] == "Global"
+    assert session["lessonTitle"] == "Greetings" and session["lessonInstruction"] == "Say hello."
+    assert other.post("/sessions", {"enrollmentId": enrollment["id"], "lessonId": lesson1, "mode": "Study", "requestKey": key, "forceNew": False})["id"] == session["id"]
+    other.post("/sessions", {"enrollmentId": enrollment["id"], "lessonId": lesson1, "mode": "Test", "requestKey": key, "forceNew": False}, HTTPStatus.CONFLICT, "learning.conflicting_request")
+    assert other.post("/sessions", {"enrollmentId": enrollment["id"], "lessonId": lesson1, "mode": "Practice", "requestKey": str(uuid4()), "forceNew": False})["id"] == session["id"]
+    resume_key = str(uuid4())
+    assert other.post("/sessions", {"enrollmentId": enrollment["id"], "lessonId": lesson1, "mode": "Study", "requestKey": resume_key, "forceNew": False})["id"] == session["id"]
+    other.post("/sessions", {"enrollmentId": enrollment["id"], "lessonId": lesson2, "mode": "Study", "requestKey": resume_key, "forceNew": False}, HTTPStatus.CONFLICT, "learning.conflicting_request")
+    other.post("/sessions", {"enrollmentId": enrollment["id"], "lessonId": lesson1, "mode": "Practice", "requestKey": str(uuid4()), "forceNew": False}, HTTPStatus.CONFLICT, "learning.session_mode_conflict")
+    restarted = other.post("/sessions", {"enrollmentId": enrollment["id"], "lessonId": lesson1, "mode": "Test", "requestKey": str(uuid4()), "forceNew": True})
+    assert restarted["id"] != session["id"] and restarted["mode"] == "Test"
+    assert other.request(f"/sessions/{session['id']}")["status"] == "Abandoned"
+    assert other.request(f"/sessions/{restarted['id']}")["mode"] == "Test"
+    other.post("/sessions", {"enrollmentId": enrollment["id"], "lessonId": lesson1, "mode": "Quiz", "requestKey": str(uuid4()), "forceNew": False}, HTTPStatus.BAD_REQUEST, "learning.invalid_mode")
+    other.post("/sessions", {"enrollmentId": str(uuid4()), "lessonId": lesson1, "mode": "Study", "requestKey": str(uuid4()), "forceNew": False}, HTTPStatus.NOT_FOUND, "content.not_found")
+    print("PASS: start/resume/restart session with 3 modes, requestKey idempotency, guest denied", flush=True)
     other.request("/auth/logout", HTTPStatus.BAD_REQUEST, {})
     assert other.request("/auth/me")["id"] == other_id
     other.post("/auth/logout", {}, HTTPStatus.NO_CONTENT)
