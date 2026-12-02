@@ -52,7 +52,7 @@ def main():
     """)
     session, request_id, request_key = [str(uuid4()) for _ in range(3)]
     sql(opts.sql_container, opts.database, f"""
-        INSERT learning.Sessions (Id,EnrollmentId,CourseVersionId,LessonId,Mode,Status,Cursor,EffectivePassThreshold,
+        INSERT learning.Sessions (Id,EnrollmentId,CourseVersionId,LessonId,Mode,Status,[Cursor],EffectivePassThreshold,
             ThresholdSource,LessonTitle,LessonInstruction,StartRequestKey,StartPayloadHash,StartedAt,LastActivityAt,UpdatedAt,Revision)
         VALUES ('{session}','{enrollment}','{version}','{lesson}','Study','Active',0,80,'Global','Legacy lesson','Legacy instruction',
             '{request_key}',REPLICATE('a',64),SYSDATETIMEOFFSET(),SYSDATETIMEOFFSET(),SYSDATETIMEOFFSET(),'{revision}');
