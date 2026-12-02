@@ -9,10 +9,9 @@ Learner sử dụng nhiều nguồn rời rạc, không biết học tiếp gì,
 ## Actors / persona (giả thuyết)
 - Guest: người chưa có tài khoản, xem catalog và preview có giới hạn.
 - Learner: sinh viên/người đi làm, A1–B2 ban đầu, học theo thời lượng 10–30 phút mỗi ngày.
-- Teacher: actor riêng, cấu hình ngưỡng Passed cho course/lesson thuộc phạm vi được cấp; các quyền dạy học khác và mô hình phân công cần duyệt.
-- Creator: người biên soạn học liệu, muốn soạn một lần, tái sử dụng block, xem analytics tổng hợp.
+- Teacher: role riêng, người dùng cuối, được tự tạo/sở hữu khóa học, biên soạn học liệu, cấu hình threshold và được Admin phân công khóa học khác. Learner xin làm đối tác Teacher qua Settings. Creator là trách nhiệm authoring (M0 legacy role), không phải nhóm end-user riêng trong target.
 - Admin: nhân sự nội dung/vận hành có permission riêng; không có actor Reviewer độc lập.
-Một account có nhiều role; quyền Teacher/Creator/Admin không tự cấp. Không thiết kế theo lớp học trường học/tenant trong MVP.
+Một account có nhiều role; quyền Teacher/Admin không tự cấp. Không thiết kế theo lớp học trường học/tenant trong MVP.
 
 ## Objectives
 OBJ-01 tập trung công cụ học; OBJ-02 lộ trình; OBJ-03 ghi nhớ; OBJ-04 phản hồi/tiến độ; OBJ-05 thói quen; OBJ-06 no-code authoring; OBJ-07 mở rộng catalog; OBJ-08 quản trị chất lượng.
@@ -28,3 +27,5 @@ Activation = số learner hoàn thành bài đầu trong 24h / đăng ký hợp 
 
 ## Demo tiêu chí đạt
 Hai account Creator/Admin khác nhau; khóa học được tạo, duyệt, xuất bản; learner tìm và học bài, chấm đúng quy tắc, tiến độ/XP/kho từ không trùng; ôn tập xếp lịch; creator xem thống kê tổng hợp. Tất cả deny path và lịch sử nội dung phải chứng minh được. Bản starter chỉ demo đến catalog.
+
+Review 3: hai nhóm account target: Learner/Teacher sử dụng nền tảng, Admin quản lý với dynamic permissions. Teacher partnership application và Admin course assignment; form/review criteria pending. Leaderboard ngày/tuần/tháng/all-time theo Asia/Ho_Chi_Minh, ShowName mặc định, ẩn danh tùy chọn. SRS 7 stages approved.
