@@ -29,7 +29,9 @@ public sealed class EnrollmentUseCases(
     // UC-05 (FR-04, BR-019): any signed-in Learner may enroll in a
     // Published version. Enrolling twice returns the same enrollment
     // (200, no second row, no second commit). Missing or unpublished
-    // versions return 404 so their existence is not leaked.
+    // versions return 404 so their existence is not leaked. A concurrent
+    // enroll that loses the unique-key race returns the enrollment the
+    // winner created instead of failing.
     public async Task<EnrollmentDto> EnrollAsync(Actor actor, Guid courseVersionId, CancellationToken ct)
     {
         var version = courseVersionId == Guid.Empty
@@ -41,7 +43,13 @@ public sealed class EnrollmentUseCases(
         if (existing is not null) return ToDto(existing, version);
         var enrollment = Enrollment.Create(Guid.NewGuid(), actor.Id, courseVersionId, Guid.NewGuid(), clock.GetUtcNow());
         repository.Add(enrollment);
-        await unitOfWork.CommitAsync(ct);
+        try { await unitOfWork.CommitAsync(ct); }
+        catch (UseCaseException ex) when (ex.Code == "learning.enrollment_exists")
+        {
+            var winner = await repository.FindAsync(actor.Id, courseVersionId, ct);
+            if (winner is not null) return ToDto(winner, version);
+            throw;
+        }
         return ToDto(enrollment, version);
     }
 

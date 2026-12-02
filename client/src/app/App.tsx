@@ -27,6 +27,8 @@ function Workspace() {
   const [search, setSearch] = useState('');
   const [preview, setPreview] = useState<CoursePreview | null>(null);
   const [enrollments, setEnrollments] = useState<Enrollment[]>([]);
+  const [enrollmentsLoading, setEnrollmentsLoading] = useState(false);
+  const [enrollmentsError, setEnrollmentsError] = useState('');
   const [courses, setCourses] = useState<Course[]>([]);
   const [error, setError] = useState(''); const [notice, setNotice] = useState('');
   const [busy, setBusy] = useState(false); const [loading, setLoading] = useState(false);
@@ -35,6 +37,9 @@ function Workspace() {
   const latestCatalog = useRef(0);
   const catalogAbort = useRef<AbortController | null>(null);
   const latestRefresh = useRef(0);
+  // Cùng nguyên tắc cho danh sách đã đăng ký: một GET về muộn sau khi
+  // POST ghi danh thành công không được ghi đè danh sách mới hơn.
+  const latestEnrollments = useRef(0);
   const has = (p: string) => actor?.permissions.includes(p) ?? false;
   const refreshActor = useCallback(async () => {
     try { setActor(await api<Actor>('/auth/me')); }
@@ -68,8 +73,19 @@ function Workspace() {
     catch (e) { if (id === latestRefresh.current) setError(message(e)); } finally { if (id === latestRefresh.current) setLoading(false); }
   }, [space, refreshCatalog]);
   const refreshEnrollments = useCallback(async () => {
-    if (!actor) { setEnrollments([]); return; }
-    setEnrollments(await api<Enrollment[]>('/enrollments'));
+    if (!actor) { setEnrollments([]); setEnrollmentsError(''); setEnrollmentsLoading(false); return; }
+    const id = ++latestEnrollments.current;
+    setEnrollmentsLoading(true); setEnrollmentsError('');
+    try {
+      const rows = await api<Enrollment[]>('/enrollments');
+      if (id !== latestEnrollments.current) return;
+      setEnrollments(rows);
+    } catch (e) {
+      if (id !== latestEnrollments.current) return;
+      setEnrollmentsError(message(e));
+    } finally {
+      if (id === latestEnrollments.current) setEnrollmentsLoading(false);
+    }
   }, [actor]);
   useEffect(() => { setCourses([]); setCatalog([]); setError(''); void refresh(); void refreshEnrollments(); }, [refresh, refreshEnrollments, actor?.id]);
   const run = async (fn: () => Promise<void>) => {
@@ -80,6 +96,9 @@ function Workspace() {
   const openPreview = (id: string) => void run(async () => { setPreview(await api<CoursePreview>(`/catalog/${id}`)); });
   const enroll = (courseVersionId: string) => void run(async () => {
     const enrollment = await api<Enrollment>('/enrollments', { courseVersionId });
+    // Đánh dấu danh sách đã mới hơn mọi GET đang bay, để GET cũ về sau
+    // không ghi đè kết quả ghi danh thành công.
+    latestEnrollments.current++;
     setEnrollments(prev => prev.some(e => e.id === enrollment.id) ? prev : [enrollment, ...prev]);
     setNotice('Đã đăng ký học.');
   });
@@ -105,7 +124,7 @@ function Workspace() {
           {catalogPages > 0 && <div className="actions"><button className="secondary" disabled={busy || loading || catalogPage <= 1} onClick={() => setCatalogPage(p => Math.max(1, p - 1))}>← Trang trước</button><span>Trang {catalogPage} / {catalogPages} · Tổng {catalogTotal} khóa</span><button className="secondary" disabled={busy || loading || catalogPage >= catalogPages} onClick={() => setCatalogPage(p => Math.min(catalogPages, p + 1))}>Trang sau →</button></div>}
         </>}
         <p className="muted">Luồng học và lưu tiến độ sẽ được triển khai ở milestone tiếp theo.</p></section>}
-      {space === 'learn' && actor && <section><h2>Khóa học của tôi</h2>{enrollments.length === 0 ? <p className="empty">Chưa đăng ký khóa học nào.</p> : <div className="grid">{enrollments.map(e => <article className="panel course" key={e.id}><span className="tag">{e.level}</span><h3>{e.title}</h3><small>Đã đăng ký · {new Date(e.enrolledAt).toLocaleDateString('vi-VN')}</small></article>)}</div>}</section>}
+      {space === 'learn' && actor && <section><h2>Khóa học của tôi</h2>{enrollmentsLoading ? <p className="muted">Đang tải danh sách...</p> : enrollmentsError ? <p className="error" role="alert">Không tải được danh sách khóa học đã đăng ký: {enrollmentsError}</p> : enrollments.length === 0 ? <p className="empty">Chưa đăng ký khóa học nào.</p> : <div className="grid">{enrollments.map(e => <article className="panel course" key={e.id}><span className="tag">{e.level}</span><h3>{e.title}</h3><small>Đã đăng ký · {new Date(e.enrolledAt).toLocaleDateString('vi-VN')}</small></article>)}</div>}</section>}
       {space === 'studio' && actor && <section><h2>Khóa học của tôi</h2><form className="panel" onSubmit={create}><label>Tiêu đề<input name="title" required maxLength={160} /></label><label>Trình độ<select name="level">{['A1','A2','B1','B2','C1','C2'].map(l => <option key={l}>{l}</option>)}</select></label><button disabled={busy}>Tạo bản nháp</button></form></section>}
       {space !== 'learn' && courses.map(c => <article className="panel" key={c.id}><span className="tag">{c.level} · {statuses[c.status] ?? c.status}</span><h3>{c.title}</h3>{c.reviewNote && <p>Lý do trả lại: {c.reviewNote}</p>}<ol>{c.lessons.map(l => <li key={l.id}><strong>{l.title}</strong><p>{l.instruction}</p></li>)}</ol>
         {space === 'studio' && ['Draft','ChangesRequested'].includes(c.status) && <><form onSubmit={e => { e.preventDefault(); const f = new FormData(e.currentTarget); mutate(`/studio/courses/${c.id}/lessons`, { revision: c.revision, title: f.get('title'), instruction: f.get('instruction') }); }}><label>Tên bài<input name="title" required maxLength={160} /></label><label>Nội dung<textarea name="instruction" required maxLength={4000} /></label><button disabled={busy}>Thêm bài</button></form><button className="secondary" disabled={busy || !c.lessons.length} onClick={() => mutate(`/studio/courses/${c.id}/submit`, { revision: c.revision })}>Gửi duyệt</button></>}

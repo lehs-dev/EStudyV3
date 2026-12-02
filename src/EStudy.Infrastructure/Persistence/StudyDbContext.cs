@@ -77,9 +77,13 @@ public sealed class StudyDbContext(DbContextOptions<StudyDbContext> options)
         });
         // PR #3 dictionary: learning.Enrollments, UQ UserId+CourseVersionId.
         // FKs to the version and the Identity user match the target design.
+        // Alternate key (Id, CourseVersionId) lets Sessions reference the
+        // pinned version; CHECK pins Status to the three known values.
         builder.Entity<Enrollment>(b =>
         {
-            b.ToTable("Enrollments", "learning"); b.HasKey(e => e.Id);
+            b.ToTable("Enrollments", "learning", t => t.HasCheckConstraint("CK_Enrollments_Status", "[Status] IN ('Active', 'Withdrawn', 'Completed')"));
+            b.HasKey(e => e.Id);
+            b.HasAlternateKey(e => new { e.Id, e.CourseVersionId });
             b.Property(e => e.Id).ValueGeneratedNever();
             b.Property(e => e.Status).HasConversion<string>().HasMaxLength(32);
             b.Property(e => e.Revision).IsConcurrencyToken();

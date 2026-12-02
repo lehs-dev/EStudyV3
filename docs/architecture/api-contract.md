@@ -13,7 +13,7 @@ Base `/api/v1`. JSON camelCase, GUID ids, UTC ISO timestamps, status strings. Er
 | GET /auth/me | — | authenticated; id,permissions[] |
 | GET /catalog?level=&q=&page=1 | level A1–C2 (invalid → 400), q title search 1–160 chars, page 1–1000 | public; Published only, 30/page, `{items,total,page,pageSize,totalPages}` |
 | GET /catalog/{id} | — | public; Published only, 404 otherwise; `{id,courseId,title,level,publishedAt,lessons:[{id,title,position}]}` (lesson titles only, no instruction/answers) |
-| POST /enrollments | courseVersionId | authenticated; Published version only, 404 otherwise; retry returns the same enrollment; `EnrollmentDto` |
+| POST /enrollments | courseVersionId | authenticated; Published version only, 404 otherwise; retry (sequential or concurrent) returns the same enrollment; `EnrollmentDto` |
 | GET /enrollments | — | authenticated; own enrollments, newest first, max 50; `EnrollmentDto[]` |
 | GET /studio/courses | — | content.create, own; max 50 |
 | POST /studio/courses | title,level (A1–C2) | content.create; CourseDto |

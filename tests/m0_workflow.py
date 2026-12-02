@@ -8,6 +8,7 @@ permission revocation when using the repository's SQL Server container.
 """
 
 import argparse
+from concurrent.futures import ThreadPoolExecutor
 from contextlib import contextmanager
 from http.cookiejar import CookieJar
 from http.cookies import SimpleCookie
@@ -341,6 +342,20 @@ def verify_workflow(url, env, sql_container, database):
     other.post("/enrollments", {"courseVersionId": str(uuid4())}, HTTPStatus.NOT_FOUND, "content.not_found")
     creator.post("/enrollments", {"courseVersionId": course_id})
     print("PASS: enroll pins the published version, retry returns the same enrollment, guest denied", flush=True)
+    racer_login = {"email": f"m0-{uuid4().hex}@example.test", "password": "Aa1!" + secrets.token_urlsafe(18)}
+    racer = Session(url)
+    racer.post("/auth/register", racer_login | {"confirmPassword": racer_login["password"]}, HTTPStatus.NO_CONTENT)
+    racer.post("/auth/confirm-email", confirm_registration(racer, racer_login), HTTPStatus.NO_CONTENT)
+    racer.request("/auth/login", HTTPStatus.NO_CONTENT, racer_login, racer.csrf())
+    def enroll_race(_):
+        session = Session(url)
+        session.request("/auth/login", HTTPStatus.NO_CONTENT, racer_login, session.csrf())
+        return session.post("/enrollments", {"courseVersionId": course_id})
+    with ThreadPoolExecutor(max_workers=6) as pool:
+        results = list(pool.map(enroll_race, range(6)))
+    assert len({result["id"] for result in results}) == 1
+    assert len(racer.request("/enrollments")) == 1
+    print("PASS: six concurrent enrolls return the same enrollment", flush=True)
     other.request("/auth/logout", HTTPStatus.BAD_REQUEST, {})
     assert other.request("/auth/me")["id"] == other_id
     other.post("/auth/logout", {}, HTTPStatus.NO_CONTENT)

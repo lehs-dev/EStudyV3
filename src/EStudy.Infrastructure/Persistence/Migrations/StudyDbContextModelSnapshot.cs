@@ -134,6 +134,8 @@ namespace EStudy.Infrastructure.Persistence.Migrations
 
                     b.HasKey("Id");
 
+                    b.HasAlternateKey("Id", "CourseVersionId");
+
                     b.HasIndex("CourseVersionId");
 
                     b.HasIndex("UserId", "CourseVersionId")
@@ -141,7 +143,10 @@ namespace EStudy.Infrastructure.Persistence.Migrations
 
                     b.HasIndex("UserId", "Status", "EnrolledAt");
 
-                    b.ToTable("Enrollments", "learning");
+                    b.ToTable("Enrollments", "learning", t =>
+                        {
+                            t.HasCheckConstraint("CK_Enrollments_Status", "[Status] IN ('Active', 'Withdrawn', 'Completed')");
+                        });
                 });
 
             modelBuilder.Entity("EStudy.Infrastructure.Identity.AccountState", b =>

@@ -85,6 +85,32 @@ public sealed class EnrollmentUseCaseTests
         Assert.Same(expected, result);
     }
 
+    [Fact]
+    public async Task EnrollCommitConflictReturnsWinnerEnrollment()
+    {
+        var store = new Store();
+        store.Course = PublishedCourse();
+        var actor = Learner();
+        var winner = Enrollment.Create(Guid.NewGuid(), actor.Id, store.Course.Id, Guid.NewGuid(), DateTimeOffset.UnixEpoch);
+        store.Enrollments.Add(winner);
+        store.CommitFailure = new UseCaseException(409, "learning.enrollment_exists", "Already enrolled.");
+        var dto = await Service(store).EnrollAsync(actor, store.Course.Id, default);
+        Assert.Equal(winner.Id, dto.Id);
+        Assert.Equal(1, store.Commits);
+        Assert.Single(store.Enrollments);
+    }
+
+    [Fact]
+    public async Task EnrollOtherCommitConflictPropagates()
+    {
+        var store = new Store();
+        store.Course = PublishedCourse();
+        store.CommitFailure = new UseCaseException(409, "content.concurrent_update", "Refresh the course and retry.");
+        var ex = await Assert.ThrowsAsync<UseCaseException>(() =>
+            Service(store).EnrollAsync(Learner(), store.Course.Id, default));
+        Assert.Equal("content.concurrent_update", ex.Code);
+    }
+
     private static Actor Learner() => new(Guid.NewGuid(), new HashSet<string>());
 
     private static CourseVersion PublishedCourse()
@@ -104,7 +130,10 @@ public sealed class EnrollmentUseCaseTests
         public CourseVersion? Course { get; set; }
         public List<Enrollment> Enrollments { get; } = [];
         public IReadOnlyList<EnrollmentDto> Listed { get; set; } = [];
+        public UseCaseException? CommitFailure { get; set; }
         public int Commits { get; private set; }
+        private readonly List<Enrollment> _pending = [];
+        private int _findCalls;
 
         public void Add(CourseVersion version) => Course = version;
         public Task<CourseVersion?> FindAsync(Guid id, CancellationToken ct) =>
@@ -112,12 +141,24 @@ public sealed class EnrollmentUseCaseTests
         public Task CommitAsync(CancellationToken ct)
         {
             Commits++;
+            if (CommitFailure is not null)
+            {
+                // A failed commit persists nothing, like a rolled-back transaction.
+                _pending.Clear();
+                throw CommitFailure;
+            }
+            Enrollments.AddRange(_pending);
+            _pending.Clear();
             return Task.CompletedTask;
         }
 
+        // First lookup happens before the commit; a later lookup sees the
+        // enrollment a concurrent request created (the unique-key race).
         Task<Enrollment?> IEnrollmentRepository.FindAsync(Guid userId, Guid courseVersionId, CancellationToken ct) =>
-            Task.FromResult(Enrollments.SingleOrDefault(e => e.UserId == userId && e.CourseVersionId == courseVersionId));
-        public void Add(Enrollment enrollment) => Enrollments.Add(enrollment);
+            Task.FromResult(_findCalls++ == 0
+                ? null
+                : Enrollments.SingleOrDefault(e => e.UserId == userId && e.CourseVersionId == courseVersionId));
+        public void Add(Enrollment enrollment) => _pending.Add(enrollment);
         public Task<IReadOnlyList<EnrollmentDto>> ListAsync(Guid userId, CancellationToken ct) => Task.FromResult(Listed);
     }
 }
