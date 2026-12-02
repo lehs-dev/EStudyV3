@@ -1,6 +1,6 @@
 # ERD — SQL Server target M0–M7
 
-Proposed, not implemented. Diagrams show logical cardinality; exact physical column types, composite keys, optional FKs and index constraints in [dictionary](dictionary.md). Roles are Identity roles, Admin review is a responsibility, not a Reviewer actor. Edges depict references, not permission to mutate another context. Optional modules appear only when milestone implemented.
+Proposed, not implemented. Diagrams show logical cardinality; exact physical column types, composite keys, optional FKs and index constraints in [dictionary](dictionary.md). Teacher is a separate actor using existing Identity grants; Teacher course assignment is proposed, not an approved permission model. Roles are Identity roles, Admin review is a responsibility, not a Reviewer actor. Edges depict references, not permission to mutate another context. Optional modules appear only when milestone implemented.
 
 ## 1. Overall context relationships
 
@@ -236,9 +236,9 @@ erDiagram
   }
 ```
 
-XP is ledger, streak/leaderboard are projections. Only one award per user/source; reversal optional and at most once. A source key for first completion is logical lesson ID, not version ID. DailyActivities has unique UserId+StudyDate. ReviewLogs preserve old and new schedule.
+XP is ledger, streak/leaderboard are projections. All eligible learners participate in daily/weekly/monthly/all-time ranking; anonymity changes displayed identity only. Only one award per user/source; reversal optional and at most once. A source key for first completion is logical lesson ID, not version ID. DailyActivities has unique UserId+StudyDate. ReviewLogs preserve old and new schedule.
 
-## 6. Governance, AI and operations
+## 6. Governance, AI and operations (AI future reference only; no AI runtime or migrations in M0–M7)
 
 ```mermaid
 erDiagram
@@ -299,4 +299,14 @@ erDiagram
   ANSWER_SUBMISSIONS o|--o| SESSION_ACTIVITIES : selected_attempt
 ```
 
-Only if P-03/P-04/P-07 accepted; physical keys and conditional extension fields in dictionary section K.
+AcceptedSubmissionId/latest attempt is approved and belongs to M3; acknowledgment and emergency access still conditional; stable logical section supports approved XP but mapping policy remains pending. Physical keys in dictionary sections D and K.
+
+## 8. Teacher course scope (proposal; exact assignment policy pending)
+
+```mermaid
+erDiagram
+  USER ||--o{ COURSE_TEACHERS : assigned_teacher
+  COURSES ||--o{ COURSE_TEACHERS : scoped_scoring
+```
+
+Teacher is a distinct actor, not a second account or synonym for Creator. Proposed join table only if assignment model accepted; see dictionary M. Course/lesson threshold overrides and session effective threshold pin remain approved.
