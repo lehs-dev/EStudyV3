@@ -16,7 +16,7 @@ Một database, một modular monolith, một StudyDbContext ở Infrastructure 
 
 | Schema | Chủ sở hữu dữ liệu | Milestone |
 |---|---|---|
-| dbo (Identity), identity | Account, role grants, delegation, profile, Teacher partnership applications, consent | M0–M1 |
+| dbo (Identity), identity | Account, role grants, delegation, profile, Teacher partnership applications, separate account provisioning, activation, notifications, consent | M0–M1 |
 | content | Course identity, contributor, version, logical lesson, section, block, exercise, publication, review | M0–M2 |
 | media | Immutable media metadata và references | M2/M6 |
 | learning | Enrollment, session, activities, submissions, progress, study interval | M3 |
@@ -109,4 +109,6 @@ Use no tracking projections, bounded pagination, stable tie-breaker; no N+1, par
 
 Design-only: source inspection and cross-document review; no runtime/schema changes, no migration or live SQL execution. M0 verification is historical. Before accepting physical implementation, run repository CI, real-provider integration, FK mismatch, unique races, immutable snapshot, permission revocation, retention/security, migration backfill and restore tests. See rollout for expected failures. Các policy chưa được chủ dự án xác nhận vẫn là proposed; no feature status changed.
 
-Target: hai nhóm — platform end users (Learner, Teacher), platform management (Admin dynamic permissions). Teacher role riêng, Learner đăng ký đối tác qua Settings, Teacher được tự tạo/sở hữu khóa học, Admin phân công course. Creator là trách nhiệm authoring của Teacher, legacy role M0 cần migration được duyệt. Proposed Admin application decision, form fields and same-account grant workflow in dictionary M and policies section 6. Leaderboard Asia/Ho_Chi_Minh, default ShowName, anonymous option, no opt-out; guest visibility pending. SRS 7 stages approved. AI architecture-only, no AI runtime/migrations.
+Target: hai nhóm — platform end users (Learner, Teacher), platform management (Admin dynamic permissions). Teacher role riêng, Learner đăng ký đối tác qua Settings, Teacher được tự tạo/sở hữu khóa học, Admin phân công course. Creator là trách nhiệm authoring của Teacher, legacy role M0 cần migration được duyệt. Approved Admin decision, form fields, rejected reapply, distinct Teacher login and in-app notification (email future). Proposed secure activation and account link in dictionary M and policies section 6; original Learner disposition and login/recovery pending. Leaderboard Asia/Ho_Chi_Minh, default ShowName, anonymous option, no opt-out; guest visibility pending. SRS 7 stages approved. AI architecture-only, no AI runtime/migrations.
+
+Teacher approval transaction: application decision + separate Identity account/Teacher role + pending activation + partner link + notification + audit; rollback together. Activation authenticates original Learner, requires recent reauth and unexpired one-time grant, sets Teacher password through Identity and consumes grant atomically. No credentials in notification. No implicit authorization from account link; Teacher owns content, original Learner retains learning facts. M0 email login requires reviewed separate Teacher username/recovery contract; keep normalized email unique. Current release no mail provider.
