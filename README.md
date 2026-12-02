@@ -90,3 +90,17 @@ Có catalog, đăng ký/login/logout, role claims, bản nháp Creator, lesson d
 `src/EStudy.Domain` → business behavior; `Application` → use cases/ports; `Infrastructure` → SQL Server/Identity; `Api` → HTTP/composition; `client` → React; `tests` → unit, architecture và HTTP smoke; `docs` → product/business/architecture/test plan; `.agents` → skills.
 
 Kết quả chạy thực tế và phạm vi đã xác minh được ghi trong [báo cáo M0](docs/delivery/verification.md).
+
+### UC-01: cấu hình Cloud và nâng cấp M0
+
+- Migration `20261202220052_LearnerRegistration` thay bản draft chưa merge `20261202212758_LearnerRegistration`. Giữ nguyên migration M0 `InitialCreate`. Chỉ nâng cấp từ M0 hoặc DB mới; nếu DB kiểm thử đã apply bản draft cũ, dùng DB kiểm thử mới. Không xóa/đổi migration history hay reset DB có dữ liệu thật; cần kế hoạch remediation riêng nếu đã sử dụng bản draft trên DB cần bảo toàn.
+- Migration tìm role theo `NormalizedName=LEARNER`; giữ nguyên ID, membership, role claims nếu tồn tại, chỉ tạo role không claim khi chưa có. Nếu role cũ có claim, đăng ký mới fail closed (không cấp quyền, không tạo account); Admin phải review/remediate riêng, không tự xóa quyền. Down không xóa role.
+- API validate cấu hình Email khi khởi động: origin tin cậy không path/query/fragment/userinfo, host/port/sender hợp lệ, TLS policy, cặp username/password. Không kiểm tra kết nối SMTP lúc startup; outage vẫn recover bằng resend.
+- Data Protection sử dụng key ring trên filesystem với application name ổn định. Development mặc định `LocalApplicationData/EStudy/DataProtectionKeys`. Cloud phải cấu hình mount bền vững, thư mục riêng của process user (Linux 0700), ví dụ:
+  ```sh
+  export DataProtection__KeysPath=/var/lib/estudy/dp-keys
+  # Operator: provision private persistent volume, owned by the API service user.
+  # Do not put key material in Git, public artifact or shared untrusted directory.
+  ```
+  Dùng cùng directory/application name trong một deployment khi restart/redeploy; tách key store giữa các environment. Filesystem key ring không tự mã hóa XML keys khi chỉ dùng PersistKeysToFileSystem; yêu cầu private/encrypted storage, ACL, backup và cơ chế bảo vệ key at rest được duyệt trước public deployment. Không xóa key cũ khi rotate. Token phát hành với key ring ephemeral cũ không thể khôi phục; yêu cầu gửi lại email. API không tự chứng minh storage mount tồn tại qua redeploy; operator xác nhận.
+- Test nâng cấp M0: `tests/uc01_upgrade.py --sql-container ... --database EStudyM0UpgradeSafe`; chạy với database chưa tồn tại và connection string tương ứng. Chạy fixture thứ hai với `--unsafe-learner` và tên DB khác. Chỉ môi trường test cô lập.

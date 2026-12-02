@@ -64,8 +64,8 @@ jobs:
       - run: dotnet restore EStudy.slnx
       - name: Format only authored CSharp files changed in PR
         run: |
-          mapfile -t files < <(git diff --name-only 7131c7514174fc6ab3401f6e37e158344e59143d HEAD | grep '\.cs$' | grep -v '/Migrations/')
-          dotnet format EStudy.slnx --no-restore --include "${files[@]}"
+          mapfile -t files < <(git diff --name-only 575eb40189dd30a0216cf78de1af9900ff413086 HEAD | grep '\.cs$' | grep -v '/Migrations/')
+          dotnet format EStudy.slnx --verify-no-changes --no-restore --include "${files[@]}"
           python3 - <<'PY'
           import pathlib, subprocess, base64
           for name in subprocess.check_output(["git", "diff", "--name-only"], text=True).splitlines():
