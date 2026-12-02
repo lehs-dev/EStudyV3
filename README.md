@@ -114,3 +114,7 @@ python3 tests/uc02_authentication.py --sql-container "$(docker compose ps -q sql
 ```
 
 Chạy trên Linux với database EStudyM0 cô lập đã migrate và connection string tương ứng; Mailpit loopback. Test dùng các địa chỉ source loopback khác nhau để kiểm chứng account throttle độc lập IP, cập nhật suspension chỉ trên account fixture. Không chạy trên DB production/shared. Xem [UC-02 notes](docs/delivery/uc02-authentication.md).
+
+### UC-03 Learning Profile
+
+Sau login hoàn thành sáu bước onboarding trước ghi danh; Settings sửa preferences, Placement Test chưa khả dụng. Áp dụng EF migration theo hướng dẫn hiện tại. Test trên DB cô lập đã migrate: `python3 tests/uc03_profile.py --sql-container "$(docker compose ps -q sqlserver)" --database EStudyM0UC03`. Browser mock: Vite preview loopback port 4173 + Playwright Chromium, `python3 tests/uc03_browser.py`. Xem [UC-03 notes](docs/delivery/uc03-learning-profile.md). Cloud home read-only: cấu hình `DataProtection__KeysPath` private writable theo UC-01.
