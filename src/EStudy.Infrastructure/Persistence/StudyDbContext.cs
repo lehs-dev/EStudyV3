@@ -14,6 +14,7 @@ public sealed class StudyDbContext(DbContextOptions<StudyDbContext> options)
     public DbSet<CourseVersion> CourseVersions => Set<CourseVersion>();
     public DbSet<Topic> Topics => Set<Topic>();
     public DbSet<Enrollment> Enrollments => Set<Enrollment>();
+    public DbSet<Session> Sessions => Set<Session>();
     protected override void OnModelCreating(ModelBuilder builder)
     {
         base.OnModelCreating(builder);
@@ -118,6 +119,38 @@ public sealed class StudyDbContext(DbContextOptions<StudyDbContext> options)
             b.HasOne<IdentityUser<Guid>>().WithMany().HasForeignKey(e => e.UserId).OnDelete(DeleteBehavior.Restrict);
             b.HasIndex(e => new { e.UserId, e.CourseVersionId }).IsUnique();
             b.HasIndex(e => new { e.UserId, e.Status, e.EnrolledAt });
+        });
+        // PR #3 dictionary: learning.Sessions. ScorePolicyId is deferred:
+        // ops.PolicyVersions does not exist yet, so no policy FK is mapped
+        // in this migration; the pinned threshold + source carry the policy
+        // decision until then.
+        builder.Entity<Session>(b =>
+        {
+            b.ToTable("Sessions", "learning", t =>
+            {
+                t.HasCheckConstraint("CK_Sessions_Cursor", "[Cursor] >= 0");
+                t.HasCheckConstraint("CK_Sessions_Status", "[Status] IN ('Active', 'Paused', 'Completed', 'Abandoned')");
+                t.HasCheckConstraint("CK_Sessions_Threshold", "[EffectivePassThreshold] >= 0 AND [EffectivePassThreshold] <= 100");
+                t.HasCheckConstraint("CK_Sessions_ThresholdSource", "[ThresholdSource] IN ('Global', 'Course', 'Lesson')");
+            });
+            b.HasKey(s => s.Id);
+            b.HasAlternateKey(s => new { s.Id, s.CourseVersionId, s.LessonId });
+            b.HasAlternateKey(s => new { s.Id, s.EnrollmentId, s.LessonId });
+            b.Property(s => s.Id).ValueGeneratedNever();
+            b.Property(s => s.Mode).HasConversion<string>().HasMaxLength(16);
+            b.Property(s => s.Status).HasConversion<string>().HasMaxLength(32);
+            b.Property(s => s.ThresholdSource).HasConversion<string>().HasMaxLength(16);
+            b.Property(s => s.LessonTitle).IsRequired().HasMaxLength(160);
+            b.Property(s => s.LessonInstruction).IsRequired().HasMaxLength(4000);
+            b.Property(s => s.StartRequestKey).IsRequired().HasMaxLength(64);
+            b.Property(s => s.StartPayloadHash).IsRequired().HasMaxLength(64);
+            b.Property(s => s.Revision).IsConcurrencyToken();
+            b.HasOne<Enrollment>().WithMany().HasForeignKey(s => new { s.EnrollmentId, s.CourseVersionId }).HasPrincipalKey(e => new { e.Id, e.CourseVersionId }).OnDelete(DeleteBehavior.Restrict);
+            b.HasOne<Lesson>().WithMany().HasForeignKey(s => s.LessonId).OnDelete(DeleteBehavior.Restrict);
+            b.HasIndex(s => new { s.EnrollmentId, s.StartRequestKey }).IsUnique();
+            b.HasIndex(s => new { s.EnrollmentId, s.LessonId }).IsUnique().HasFilter("[EndedAt] IS NULL");
+            b.HasIndex(s => new { s.Status, s.LastActivityAt, s.Id });
+            b.HasIndex(s => new { s.EnrollmentId, s.LessonId, s.Status, s.UpdatedAt, s.Id });
         });
     }
 }

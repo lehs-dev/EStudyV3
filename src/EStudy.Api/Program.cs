@@ -111,6 +111,11 @@ enrollments.MapPost("", async (EnrollInput input, ClaimsPrincipal user, IIdentit
     Results.Ok(await useCases.EnrollAsync(await GetActor(user, identity, ct), input.CourseVersionId, ct)));
 enrollments.MapGet("", async (ClaimsPrincipal user, IIdentityAccess identity, EnrollmentUseCases useCases, CancellationToken ct) =>
     await useCases.ListAsync(await GetActor(user, identity, ct), ct));
+var sessions = api.MapGroup("/sessions").RequireAuthorization();
+sessions.MapPost("", async (StartSessionInput input, ClaimsPrincipal user, IIdentityAccess identity, SessionUseCases useCases, CancellationToken ct) =>
+    Results.Ok(await useCases.StartAsync(await GetActor(user, identity, ct), input.EnrollmentId, input.LessonId, input.Mode, input.RequestKey, input.ForceNew, ct)));
+sessions.MapGet("/{id:guid}", async (Guid id, ClaimsPrincipal user, IIdentityAccess identity, SessionUseCases useCases, CancellationToken ct) =>
+    await useCases.GetAsync(await GetActor(user, identity, ct), id, ct));
 var studio = api.MapGroup("/studio/courses").RequireAuthorization();
 studio.MapGet("", async (ClaimsPrincipal user, IIdentityAccess identity, CourseUseCases useCases, CancellationToken ct) => await useCases.OwnAsync(await GetActor(user, identity, ct), ct));
 studio.MapPost("", async (CreateCourse input, ClaimsPrincipal user, IIdentityAccess identity, CourseUseCases useCases, CancellationToken ct) =>
@@ -137,6 +142,7 @@ static async Task<Actor> GetActor(ClaimsPrincipal principal, IIdentityAccess ide
 }
 record Credentials(string Email, string Password);
 record EnrollInput(Guid CourseVersionId);
+record StartSessionInput(Guid EnrollmentId, Guid LessonId, string Mode, string RequestKey, bool ForceNew);
 record ConfirmEmailInput(Guid UserId, string? Token);
 record ResendConfirmationInput(string? Email);
 record CreateCourse(string Title, string Level, string? Summary = null, string? Objective = null, IReadOnlyList<string>? Topics = null);

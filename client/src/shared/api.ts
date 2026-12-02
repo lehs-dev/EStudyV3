@@ -5,6 +5,8 @@ export type CatalogItem = { id: string; title: string; level: string; publishedA
 export type CatalogPage = { items: CatalogItem[]; total: number; page: number; pageSize: number; totalPages: number };
 export type CoursePreview = { id: string; courseId: string; title: string; level: string; publishedAt: string | null; lessons: { id: string; title: string; position: number }[] };
 export type Enrollment = { id: string; courseVersionId: string; courseId: string; title: string; level: string; status: string; enrolledAt: string };
+export type SessionMode = 'Study' | 'Practice' | 'Test';
+export type Session = { id: string; enrollmentId: string; courseVersionId: string; lessonId: string; lessonTitle: string; lessonInstruction: string; mode: string; status: string; cursor: number; effectivePassThreshold: number; thresholdSource: string; startedAt: string; lastActivityAt: string };
 export class ApiError extends Error { constructor(public status: number, message: string) { super(message); } }
 export async function api<T>(path: string, body?: object, signal?: AbortSignal): Promise<T> {
   const headers: Record<string, string> = { Accept: 'application/json' };
