@@ -40,3 +40,9 @@ Run Release build/tests/EF consistency, npm ci/typecheck/build, isolated SQL/Mai
 - Chưa đo elapsed boundary đúng 30m/8h/30d; browser mock API không thay full browser-to-live-DB E2E. SMTP notification best effort, no outbox; per-account/IP throttle single-process, mất counter khi restart; timing side-channel, pre-account-takeover UC-01, persistent key store operational assurance/at-rest protection, admin MFA/recovery, Teacher provisioning, audit và session registry còn public gates. Public guard giữ nguyên.
 
 - [SQL regression sau sửa fixture](https://github.com/lehs-dev/EStudyV3/actions/runs/46987482019): Lần chạy cuối sau sửa fixture đã đạt toàn bộ SQL/Mailpit UC-02, UC-01 và M0/UC-04/UC-05, gồm sáu enroll concurrent. [CI sau sửa fixture](https://github.com/lehs-dev/EStudyV3/actions/runs/46987483152) đạt.
+
+## Review fixes — PR #10 (review `e1f1f13`)
+
+- P2 login race: single-flight thuộc Workspace, synchronous ref giữ từ trước CSRF/login POST đến sau reconciliation /auth/me. Escape/X/chuyển tab không hủy request hoặc giải phóng khóa; modal mở lại hiển thị pending và không submit thêm. Thành công đóng modal và cập nhật actor; thất bại hiển thị lỗi, cho retry. Không dựa vào AbortController hoặc chỉ bỏ qua response vì browser có thể đã xử lý Set-Cookie.
+- P2 stale logout: 204 hoặc 401 từ logout cùng chuyển về Guest, xóa actor/quyền/course/enrollment/topics và vô hiệu hóa private GET đang chờ; 403/429/5xx/network vẫn báo lỗi, không giả thành công. Không đổi backend/TTL/migration.
+- UC02-T10: hold login A, close/reopen/switch tab, force submit B while pending; chỉ A được gửi, success đồng bộ A; failed A unlock, B retry thành công. UC02-T11: logout lỗi 503 giữ session, logout 401 xóa session/quyền/data; private GET về muộn không làm sống lại dữ liệu A khi B đăng nhập. Browser mock API; không thay backend integration.

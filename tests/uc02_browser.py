@@ -115,6 +115,147 @@ def verify(browser, base, width):
     print(f"PASS: Auth Modal/register/login/recovery/deep links at {width}px (mock API)")
 
 
+
+def verify_session_races(browser, base, width):
+    """Hold a login response across modal unmounts; distinguish account A from B."""
+    page = browser.new_page(viewport={"width": width, "height": 720})
+    actor = None
+    logins = []
+    held = []
+    late_enrollments = []
+    hold_enrollments = False
+    logout_status = 204
+
+    def mock(route):
+        nonlocal actor
+        path = urlsplit(route.request.url).path.removeprefix("/api/v1")
+        if path == "/auth/csrf":
+            route.fulfill(json={"token": "fixture-csrf"})
+        elif path == "/auth/me":
+            if actor:
+                route.fulfill(json={"id": actor, "permissions": ["content.create"] if actor == "A" else []})
+            else:
+                route.fulfill(status=401, json={"title": "Unauthorized"})
+        elif path == "/catalog":
+            route.fulfill(json={"items": [], "total": 0, "page": 1, "pageSize": 30, "totalPages": 0})
+        elif path == "/enrollments":
+            rows = [{"id": "enrollment-" + actor, "courseVersionId": "version-" + actor,
+                     "courseId": "course-" + actor, "title": "Private enrollment " + actor,
+                     "level": "A1", "status": "Active", "enrolledAt": "2026-12-03T00:00:00Z"}] if actor else []
+            if hold_enrollments and actor == "A":
+                late_enrollments.append((route, rows))
+            else:
+                route.fulfill(json=rows)
+        elif path == "/auth/login":
+            assert route.request.headers.get("x-csrf-token") == "fixture-csrf"
+            email = route.request.post_data_json["email"]
+            logins.append(email)
+            if email == "a@example.test":
+                held.append(route)
+            else:
+                assert email == "b@example.test"
+                actor = "B"
+                route.fulfill(status=204)
+        elif path == "/auth/logout":
+            assert route.request.headers.get("x-csrf-token") == "fixture-csrf"
+            if logout_status in (204, 401):
+                actor = None
+            if logout_status == 204:
+                route.fulfill(status=204)
+            else:
+                route.fulfill(status=logout_status, json={"title": "fixture logout failure"})
+        else:
+            route.fulfill(status=404, json={"title": "Unknown fixture route"})
+
+    page.route("**/api/v1/**", mock)
+    page.goto(base)
+    opener = page.get_by_role("button", name="Đăng nhập", exact=True)
+    logout = page.get_by_role("button", name="Đăng xuất", exact=True)
+    dialog = page.get_by_role("dialog")
+    form = dialog.locator("form")
+
+    def fill(email):
+        form.get_by_label("Email", exact=True).fill(email)
+        form.get_by_label("Mật khẩu", exact=True).fill("Aa1!test")
+
+    def start_a():
+        opener.click()
+        fill("a@example.test")
+        with page.expect_request("**/api/v1/auth/login"):
+            form.get_by_role("button", name="Đăng nhập", exact=True).click()
+        expect(dialog.get_by_role("status")).to_contain_text("Đang đăng nhập")
+        page.keyboard.press("Escape")
+        expect(dialog).not_to_be_visible()
+        expect(page.get_by_role("status").filter(has_text="Đang đăng nhập")).to_be_visible()
+        opener.click()
+        fill("b@example.test")
+        submit = form.get_by_role("button", name="Đang xử lý…")
+        expect(submit).to_be_disabled()
+        # Even submitting the form without clicking the disabled button cannot send B.
+        form.evaluate("(element) => element.requestSubmit()")
+        dialog.get_by_role("button", name="Đăng ký", exact=True).click()
+        expect(dialog.locator("form button.auth-submit")).to_be_disabled()
+        dialog.get_by_role("button", name="Đăng nhập", exact=True).click()
+        fill("b@example.test")
+        expect(form.locator("button.auth-submit")).to_be_disabled()
+        form.evaluate("(element) => element.requestSubmit()")
+
+    start_a()
+    assert logins == ["a@example.test"] and len(held) == 1
+    actor = "A"
+    held.pop().fulfill(status=204)
+    expect(dialog).not_to_be_visible()
+    expect(logout).to_be_visible()
+    expect(page.get_by_role("button", name="Creator Studio")).to_be_visible()
+    expect(page.get_by_text("Private enrollment A", exact=True)).to_be_visible()
+    assert logins == ["a@example.test"]
+
+    # Other logout errors keep the authenticated session; 401 means it is gone.
+    logout_status = 503
+    logout.click()
+    expect(page.get_by_role("alert")).to_contain_text("fixture logout failure")
+    expect(logout).to_be_visible()
+    expect(page.get_by_text("Private enrollment A", exact=True)).to_be_visible()
+
+    # An in-flight private GET must not resurrect A's data after logout 401.
+    hold_enrollments = True
+    with page.expect_request("**/api/v1/enrollments"):
+        page.get_by_role("button", name="Làm mới").click()
+    expect(logout).to_be_enabled()
+    logout_status = 401
+    logout.click()
+    expect(opener).to_be_visible()
+    expect(logout).not_to_be_visible()
+    expect(page.get_by_text("Đã đăng nhập", exact=False)).not_to_be_visible()
+    expect(page.get_by_role("button", name="Creator Studio")).not_to_be_visible()
+    expect(page.get_by_text("Private enrollment A", exact=True)).not_to_be_visible()
+    assert late_enrollments
+    for route, rows in late_enrollments:
+        route.fulfill(json=rows)
+    late_enrollments.clear()
+    hold_enrollments = False
+
+    # A failed pending login releases the lock even after form remount; B can retry.
+    start_a()
+    assert logins == ["a@example.test", "a@example.test"] and len(held) == 1
+    held.pop().fulfill(status=401, json={"title": "Unauthorized"})
+    expect(dialog.get_by_role("alert")).to_contain_text("Không thể đăng nhập")
+    expect(form.get_by_role("button", name="Đăng nhập", exact=True)).to_be_enabled()
+    fill("b@example.test")
+    form.get_by_role("button", name="Đăng nhập", exact=True).click()
+    expect(dialog).not_to_be_visible()
+    expect(logout).to_be_visible()
+    expect(page.get_by_text("Private enrollment B", exact=True)).to_be_visible()
+    expect(page.get_by_text("Private enrollment A", exact=True)).not_to_be_visible()
+    expect(page.get_by_role("button", name="Creator Studio")).not_to_be_visible()
+    assert logins == ["a@example.test", "a@example.test", "b@example.test"]
+    logout_status = 204
+    logout.click()
+    expect(opener).to_be_visible()
+    page.close()
+    print(f"PASS: workspace single-flight login, failed retry, logout 401 and stale private data at {width}px")
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--base-url", default="http://127.0.0.1:4173")
@@ -123,6 +264,7 @@ def main():
         browser = p.chromium.launch()
         for width in (320, 768, 1280):
             verify(browser, args.base_url.rstrip("/"), width)
+            verify_session_races(browser, args.base_url.rstrip("/"), width)
         browser.close()
 
 
