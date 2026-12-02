@@ -43,7 +43,7 @@ def assert_learner(container, database, email, display_name):
             THROW 51000, 'Expected one normalized email.', 1;
         IF NOT EXISTS (
             SELECT 1 FROM dbo.AspNetUsers u
-            JOIN identity.AccountStates s ON s.UserId = u.Id
+            JOIN [identity].[AccountStates] s ON s.UserId = u.Id
             JOIN dbo.AspNetUserRoles ur ON ur.UserId = u.Id
             JOIN dbo.AspNetRoles r ON r.Id = ur.RoleId
             WHERE u.NormalizedEmail = '{normalized}' AND s.AccountKind = 'Learner'
