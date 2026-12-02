@@ -49,10 +49,16 @@ namespace EStudy.Infrastructure.Persistence.Migrations
                         principalColumn: "Id");
                 });
 
-            migrationBuilder.InsertData(
-                table: "AspNetRoles",
-                columns: new[] { "Id", "ConcurrencyStamp", "Name", "NormalizedName" },
-                values: new object[] { new Guid("98dcb3d3-50ee-418c-9df0-14089d7f539d"), "learner-role-v1", "Learner", "LEARNER" });
+            // Data migration: reuse existing normalized Learner role and preserve all
+            // existing IDs, grants and memberships. No EF model-managed role seed.
+            migrationBuilder.Sql("""
+                IF NOT EXISTS (SELECT 1 FROM dbo.AspNetRoles WITH (UPDLOCK, HOLDLOCK)
+                    WHERE NormalizedName = N'LEARNER')
+                BEGIN
+                    INSERT INTO dbo.AspNetRoles (Id, Name, NormalizedName, ConcurrencyStamp)
+                    VALUES (NEWID(), N'Learner', N'LEARNER', CONVERT(nvarchar(36), NEWID()));
+                END;
+                """);
 
             migrationBuilder.CreateIndex(
                 name: "IX_AccountStates_SuspendedBy",
@@ -64,14 +70,10 @@ namespace EStudy.Infrastructure.Persistence.Migrations
         /// <inheritdoc />
         protected override void Down(MigrationBuilder migrationBuilder)
         {
+            // Never delete a role (including one inserted by Up): it may have pre-existing or new memberships.
             migrationBuilder.DropTable(
                 name: "AccountStates",
                 schema: "identity");
-
-            migrationBuilder.DeleteData(
-                table: "AspNetRoles",
-                keyColumn: "Id",
-                keyValue: new Guid("98dcb3d3-50ee-418c-9df0-14089d7f539d"));
         }
     }
 }

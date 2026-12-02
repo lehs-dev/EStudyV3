@@ -188,15 +188,6 @@ namespace EStudy.Infrastructure.Persistence.Migrations
                         .HasFilter("[NormalizedName] IS NOT NULL");
 
                     b.ToTable("AspNetRoles", (string)null);
-
-                    b.HasData(
-                        new
-                        {
-                            Id = new Guid("98dcb3d3-50ee-418c-9df0-14089d7f539d"),
-                            ConcurrencyStamp = "learner-role-v1",
-                            Name = "Learner",
-                            NormalizedName = "LEARNER"
-                        });
                 });
 
             modelBuilder.Entity("Microsoft.AspNetCore.Identity.IdentityRoleClaim<System.Guid>", b =>
