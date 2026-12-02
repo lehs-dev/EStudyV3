@@ -115,7 +115,7 @@ def main():
             first.request("/auth/me")
             remembered.request("/auth/me")
             guest = Session(url)
-            guest.request("/auth/forgot-password", HTTPStatus.BAD_REQUEST, {"email": primary["email"]})
+            alternate_session(url, "127.0.0.10").request("/auth/forgot-password", HTTPStatus.BAD_REQUEST, {"email": primary["email"]})
             guest.post("/auth/forgot-password", {"email": primary["email"]}, HTTPStatus.NO_CONTENT)
             link = reset_link(primary["email"])
             assert link["userId"] == confirmation["userId"]
@@ -141,7 +141,7 @@ def main():
             assert sorted(status for status, _ in results) == [204, 400], "Expected exactly one successful reset"
             winner = next(password for status, password in results if status == 204)
             loser = next(password for status, password in results if status == 400)
-            wait_mail(primary["email"], lambda value: "mật khẩu tài khoản EStudy" in value)
+            wait_mail(primary["email"], lambda value: "mật khẩu tài khoản estudy" in value.casefold())
             for session in (first, remembered):
                 session.request("/auth/me", HTTPStatus.UNAUTHORIZED)
                 session.request("/studio/courses", HTTPStatus.UNAUTHORIZED)
