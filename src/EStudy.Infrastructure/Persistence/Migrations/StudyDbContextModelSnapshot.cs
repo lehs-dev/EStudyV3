@@ -111,8 +111,6 @@ namespace EStudy.Infrastructure.Persistence.Migrations
 
                     b.HasKey("Id");
 
-                    b.HasIndex("CourseVersionId");
-
                     b.HasIndex("SectionId", "Position")
                         .IsUnique();
 
@@ -257,8 +255,6 @@ namespace EStudy.Infrastructure.Persistence.Migrations
 
                     b.HasKey("Id");
 
-                    b.HasAlternateKey("Id", "CourseVersionId");
-
                     b.HasIndex("CourseVersionId");
 
                     b.HasIndex("UserId", "CourseVersionId")
@@ -270,6 +266,150 @@ namespace EStudy.Infrastructure.Persistence.Migrations
                         {
                             t.HasCheckConstraint("CK_Enrollments_Status", "[Status] IN ('Active', 'Withdrawn', 'Completed')");
                         });
+                });
+
+            modelBuilder.Entity("EStudy.Domain.Learning.Session", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<DateTimeOffset?>("CompletedAt")
+                        .HasColumnType("datetimeoffset");
+
+                    b.Property<Guid>("CourseVersionId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<int>("Cursor")
+                        .HasColumnType("int");
+
+                    b.Property<decimal>("EffectivePassThreshold")
+                        .HasColumnType("decimal(18,2)");
+
+                    b.Property<DateTimeOffset?>("EndedAt")
+                        .HasColumnType("datetimeoffset");
+
+                    b.Property<Guid>("EnrollmentId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<DateTimeOffset>("LastActivityAt")
+                        .HasColumnType("datetimeoffset");
+
+                    b.Property<Guid>("LessonId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<string>("LessonInstruction")
+                        .IsRequired()
+                        .HasMaxLength(4000)
+                        .HasColumnType("nvarchar(4000)");
+
+                    b.Property<string>("LessonTitle")
+                        .IsRequired()
+                        .HasMaxLength(160)
+                        .HasColumnType("nvarchar(160)");
+
+                    b.Property<string>("Mode")
+                        .IsRequired()
+                        .HasMaxLength(16)
+                        .HasColumnType("nvarchar(16)");
+
+                    b.Property<DateTimeOffset?>("PausedAt")
+                        .HasColumnType("datetimeoffset");
+
+                    b.Property<Guid>("Revision")
+                        .IsConcurrencyToken()
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<string>("StartPayloadHash")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("nvarchar(64)");
+
+                    b.Property<string>("StartRequestKey")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("nvarchar(64)");
+
+                    b.Property<DateTimeOffset>("StartedAt")
+                        .HasColumnType("datetimeoffset");
+
+                    b.Property<string>("Status")
+                        .IsRequired()
+                        .HasMaxLength(32)
+                        .HasColumnType("nvarchar(32)");
+
+                    b.Property<string>("ThresholdSource")
+                        .IsRequired()
+                        .HasMaxLength(16)
+                        .HasColumnType("nvarchar(16)");
+
+                    b.Property<DateTimeOffset>("UpdatedAt")
+                        .HasColumnType("datetimeoffset");
+
+                    b.HasKey("Id");
+
+                    b.HasAlternateKey("Id", "CourseVersionId", "LessonId");
+
+                    b.HasAlternateKey("Id", "EnrollmentId", "LessonId");
+
+                    b.HasIndex("CourseVersionId", "LessonId");
+
+                    b.HasIndex("EnrollmentId", "CourseVersionId");
+
+                    b.HasIndex("EnrollmentId", "LessonId")
+                        .IsUnique()
+                        .HasFilter("[EndedAt] IS NULL");
+
+                    b.HasIndex("EnrollmentId", "StartRequestKey")
+                        .IsUnique();
+
+                    b.HasIndex("Status", "LastActivityAt", "Id");
+
+                    b.HasIndex("EnrollmentId", "LessonId", "Status", "UpdatedAt", "Id");
+
+                    b.ToTable("Sessions", "learning", t =>
+                        {
+                            t.HasCheckConstraint("CK_Sessions_Cursor", "[Cursor] >= 0");
+
+                            t.HasCheckConstraint("CK_Sessions_Status", "[Status] IN ('Active', 'Paused', 'Completed', 'Abandoned')");
+
+                            t.HasCheckConstraint("CK_Sessions_Threshold", "[EffectivePassThreshold] >= 0 AND [EffectivePassThreshold] <= 100");
+
+                            t.HasCheckConstraint("CK_Sessions_ThresholdSource", "[ThresholdSource] IN ('Global', 'Course', 'Lesson')");
+                        });
+                });
+
+            modelBuilder.Entity("EStudy.Domain.Learning.SessionStartRequest", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("datetimeoffset");
+
+                    b.Property<Guid>("EnrollmentId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<string>("PayloadHash")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("nvarchar(64)");
+
+                    b.Property<string>("RequestKey")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("nvarchar(64)");
+
+                    b.Property<Guid>("SessionId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("SessionId");
+
+                    b.HasIndex("EnrollmentId", "RequestKey")
+                        .IsUnique();
+
+                    b.ToTable("SessionStartRequests", "learning");
                 });
 
             modelBuilder.Entity("EStudy.Infrastructure.Identity.AccountState", b =>
@@ -581,6 +721,38 @@ namespace EStudy.Infrastructure.Persistence.Migrations
                     b.HasOne("Microsoft.AspNetCore.Identity.IdentityUser<System.Guid>", null)
                         .WithMany()
                         .HasForeignKey("UserId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("EStudy.Domain.Learning.Session", b =>
+                {
+                    b.HasOne("EStudy.Domain.Content.Lesson", null)
+                        .WithMany()
+                        .HasForeignKey("CourseVersionId", "LessonId")
+                        .HasPrincipalKey("CourseVersionId", "Id")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("EStudy.Domain.Learning.Enrollment", null)
+                        .WithMany()
+                        .HasForeignKey("EnrollmentId", "CourseVersionId")
+                        .HasPrincipalKey("Id", "CourseVersionId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("EStudy.Domain.Learning.SessionStartRequest", b =>
+                {
+                    b.HasOne("EStudy.Domain.Learning.Enrollment", null)
+                        .WithMany()
+                        .HasForeignKey("EnrollmentId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("EStudy.Domain.Learning.Session", null)
+                        .WithMany()
+                        .HasForeignKey("SessionId")
                         .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired();
                 });

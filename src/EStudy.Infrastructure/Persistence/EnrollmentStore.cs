@@ -10,6 +10,9 @@ internal sealed class EnrollmentStore(StudyDbContext db) : IEnrollmentRepository
         db.Enrollments.AsNoTracking()
             .SingleOrDefaultAsync(e => e.UserId == userId && e.CourseVersionId == courseVersionId, ct);
 
+    public Task<Enrollment?> FindByIdAsync(Guid enrollmentId, CancellationToken ct) =>
+        db.Enrollments.AsNoTracking().SingleOrDefaultAsync(e => e.Id == enrollmentId, ct);
+
     public void Add(Enrollment enrollment) => db.Enrollments.Add(enrollment);
 
     public async Task<IReadOnlyList<EnrollmentDto>> ListAsync(Guid userId, CancellationToken ct) =>
