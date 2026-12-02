@@ -8,7 +8,9 @@
 | AspNetUserRoles | UserId + RoleId | Identity composite key |
 | AspNetRoleClaims | Id, RoleId, ClaimType, ClaimValue | permission code whitelist during read |
 | Other Identity tables | claims/logins/tokens | Identity keys with 128-character string limits on the login and token composite keys |
-| content.CourseVersions | Id GUID PK, CourseId GUID, Number int, AuthorId GUID, Title nvarchar(160), Level nvarchar(8), Status nvarchar(32), ReviewNote nvarchar(2000) nullable, ReviewerId nullable GUID, PublishedAt datetimeoffset nullable, Revision GUID | unique CourseId+Number; status/published index, author index; Revision concurrency; logical author/reviewer IDs not DB FK yet |
+| content.CourseVersions | Id GUID PK, CourseId GUID, Number int, AuthorId GUID, Title nvarchar(160), Level nvarchar(8), Summary nvarchar(2000) nullable, Objective nvarchar(1000) nullable, Status nvarchar(32), ReviewNote nvarchar(2000) nullable, ReviewerId nullable GUID, PublishedAt datetimeoffset nullable, Revision GUID | unique CourseId+Number; status/published index, author index; Revision concurrency; logical author/reviewer IDs not DB FK yet |
+| content.Topics | Id GUID PK, Slug nvarchar(160), Name nvarchar(160) | unique Slug; seeded with the 8 predefined topics (grammar, vocabulary, speaking, listening, reading, writing, pronunciation, travel) |
+| content.VersionTopics | CourseVersionId GUID + TopicId GUID | composite PK; FKs to CourseVersions and Topics; at most 3 topics per version (enforced in Domain/Application, not by DB) |
 | content.Lessons | Id GUID PK, CourseVersionId shadow GUID FK, Title nvarchar(160), Instruction nvarchar(4000), Position int | unique version+position; cascade only for aggregate child; no delete API |
 
 The starter uses email as the username. SQL Server enforces email uniqueness independently of username. EF mappings live in Infrastructure.

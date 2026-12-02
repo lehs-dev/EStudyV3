@@ -9,6 +9,7 @@ public enum ProficiencyLevel { A1, A2, B1, B2, C1, C2 }
 public sealed class CourseVersion
 {
     private readonly List<Lesson> _lessons = [];
+    private readonly List<Topic> _topics = [];
     private CourseVersion() { }
     public Guid Id { get; private set; }
     public Guid CourseId { get; private set; }
@@ -16,20 +17,50 @@ public sealed class CourseVersion
     public int Number { get; private set; }
     public string Title { get; private set; } = null!;
     public ProficiencyLevel Level { get; private set; }
+    public string? Summary { get; private set; }
+    public string? Objective { get; private set; }
     public PublicationStatus Status { get; private set; }
     public string? ReviewNote { get; private set; }
     public Guid? ReviewerId { get; private set; }
     public DateTimeOffset? PublishedAt { get; private set; }
     public Guid Revision { get; private set; }
     public IReadOnlyList<Lesson> Lessons => _lessons.AsReadOnly();
+    public IReadOnlyList<Topic> Topics => _topics.AsReadOnly();
 
-    public static CourseVersion Create(Guid courseId, Guid versionId, Guid authorId, string title, ProficiencyLevel level, Guid revision)
+    public static CourseVersion Create(Guid courseId, Guid versionId, Guid authorId, string title, ProficiencyLevel level, Guid revision,
+        string? summary = null, string? objective = null, IReadOnlyList<Topic>? topics = null)
     {
         if (courseId == Guid.Empty || versionId == Guid.Empty || authorId == Guid.Empty || revision == Guid.Empty)
             throw new DomainException("content.invalid_id", "Identifiers are required.");
         if (!Enum.IsDefined(level)) throw new DomainException("content.invalid_level", "Invalid level.");
-        return new CourseVersion { Id = versionId, CourseId = courseId, AuthorId = authorId, Number = 1,
-            Title = Required(title, 160), Level = level, Status = PublicationStatus.Draft, Revision = revision };
+        var validatedTopics = ValidateTopics(topics);
+        var version = new CourseVersion
+        {
+            Id = versionId,
+            CourseId = courseId,
+            AuthorId = authorId,
+            Number = 1,
+            Title = Required(title, 160),
+            Level = level,
+            Summary = Optional(summary, 2000),
+            Objective = Optional(objective, 1000),
+            Status = PublicationStatus.Draft,
+            Revision = revision
+        };
+        version._topics.AddRange(validatedTopics);
+        return version;
+    }
+
+    private static List<Topic> ValidateTopics(IReadOnlyList<Topic>? topics)
+    {
+        if (topics is null || topics.Count == 0) return [];
+        if (topics.Count > Topic.MaxPerCourse)
+            throw new DomainException("content.invalid_topic", $"Choose at most {Topic.MaxPerCourse} topics.");
+        if (topics.Any(t => t is null) || topics.Select(t => t.Id).Distinct().Count() != topics.Count)
+            throw new DomainException("content.invalid_topic", "Topics must be distinct.");
+        if (topics.Any(t => !Topic.IsCatalogueTopic(t)))
+            throw new DomainException("content.invalid_topic", "Topics must come from the predefined list.");
+        return topics.ToList();
     }
 
     public void AddLesson(Guid id, string title, string instruction, Guid revision)
@@ -88,6 +119,13 @@ public sealed class CourseVersion
     {
         if (string.IsNullOrWhiteSpace(value) || value.Trim().Length > max)
             throw new DomainException("content.invalid_text", $"Text must contain 1 to {max} characters.");
+        return value.Trim();
+    }
+    internal static string? Optional(string? value, int max)
+    {
+        if (string.IsNullOrWhiteSpace(value)) return null;
+        if (value.Trim().Length > max)
+            throw new DomainException("content.invalid_text", $"Text must contain at most {max} characters.");
         return value.Trim();
     }
 }

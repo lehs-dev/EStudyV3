@@ -11,7 +11,7 @@ Base `/api/v1`. JSON camelCase, GUID ids, UTC ISO timestamps, status strings. Er
 | GET /auth/me | — | authenticated; id,permissions[] |
 | GET /catalog?page=1 | page 1–1000 | public; max 30 Published rows |
 | GET /studio/courses | — | content.create, own; max 50 |
-| POST /studio/courses | title,level (A1–C2) | content.create; CourseDto |
+| POST /studio/courses | title,level (A1–C2), summary? (≤2000), objective? (≤1000), topics? (0–3 slugs from the predefined list: grammar, vocabulary, speaking, listening, reading, writing, pronunciation, travel; unknown slug → 400) | content.create; CourseDto |
 | POST /studio/courses/{id}/lessons | revision,title,instruction | owner + content.create; CourseDto |
 | POST /studio/courses/{id}/submit | revision | owner + content.create; CourseDto |
 | GET /admin/courses | — | admin.access + content.review; max 50 InReview/Approved |
@@ -19,7 +19,7 @@ Base `/api/v1`. JSON camelCase, GUID ids, UTC ISO timestamps, status strings. Er
 | POST /admin/courses/{id}/return | revision,note | admin.access + content.review; not author |
 | POST /admin/courses/{id}/publish | revision | admin.access + content.publish; Approved only |
 
-CourseDto: id, courseId, title, level, status, revision, reviewNote, lessons [{id,title,instruction,position}]. CatalogItem: id,title,level,publishedAt. No author id in payload used to authorize. UI refresh on conflict. Starter bounded lists lack pagination for studio/admin; implement cursor/page before large dataset. No update/delete endpoints yet.
+CourseDto: id, courseId, title, level, status, revision, reviewNote, lessons [{id,title,instruction,position}], summary, objective, topics [{slug,name}]. CatalogItem: id,title,level,publishedAt. No author id in payload used to authorize. UI refresh on conflict. Starter bounded lists lack pagination for studio/admin; implement cursor/page before large dataset. No update/delete endpoints yet.
 
 ## Planned (not exposed)
 `POST /enrollments`, `POST /sessions`, `POST /sessions/{id}/answers`, `POST /sessions/{id}/complete`, `GET /progress`, `GET /vocabulary/due`, `POST /vocabulary/{id}/review`, `GET /studio/analytics`, `POST /studio/courses/{id}/versions`, admin `/roles`, `/role-assignments`, `/reports`, `/audit`. Define DTOs with schema before implementing. Answer/review/complete require idempotency key, payload hash, ownership and snapshot. Do not expose answers prior to response. API contract tests verify error shape and auth.

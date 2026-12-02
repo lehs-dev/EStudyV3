@@ -1,5 +1,6 @@
 export type Actor = { id: string; permissions: string[] };
-export type Course = { id: string; courseId: string; title: string; level: string; status: string; revision: string; reviewNote: string | null; lessons: { id: string; title: string; instruction: string; position: number }[] };
+export type CourseTopic = { slug: string; name: string };
+export type Course = { id: string; courseId: string; title: string; level: string; status: string; revision: string; reviewNote: string | null; summary: string | null; objective: string | null; topics: CourseTopic[]; lessons: { id: string; title: string; instruction: string; position: number }[] };
 export type CatalogItem = { id: string; title: string; level: string; publishedAt: string | null };
 export class ApiError extends Error { constructor(public status: number, message: string) { super(message); } }
 export async function api<T>(path: string, body?: object): Promise<T> {
