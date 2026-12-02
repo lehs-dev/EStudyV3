@@ -1,6 +1,6 @@
 # Đặc tả thiết kế cơ sở dữ liệu EStudy V3 (M0–M7)
 
-**Trạng thái: Proposed — review trước khi triển khai.** Baseline M0: commit 9e5006f5dd82d9f1bedb15164642f43ff6f52f07. Thiết kế này không phải migration, không khẳng định các chức năng target đã tồn tại. SQL Server 2022, EF Core 10.0.14, .NET 10/C# 14 theo ADR-0001 tại baseline. Chủ dự án cho phép đề xuất tái thiết kế nhưng chưa yêu cầu thay đổi runtime.
+**Trạng thái: Proposed design — Scoring, XP amounts và idle cap đã được chủ dự án duyệt ngày 03/12/2026; các policy khác chờ review.** Baseline M0: commit 9e5006f5dd82d9f1bedb15164642f43ff6f52f07. Thiết kế này không phải migration, không khẳng định các chức năng target đã tồn tại. SQL Server 2022, EF Core 10.0.14, .NET 10/C# 14 theo ADR-0001 tại baseline. Chủ dự án cho phép đề xuất tái thiết kế nhưng chưa yêu cầu thay đổi runtime.
 
 ## 1. Mục tiêu và tiêu chí nghiệm thu
 
@@ -45,7 +45,7 @@ M0 có 7 bảng Identity, content.CourseVersions, content.Lessons và lịch s�
 
 Course là identity ổn định; CourseVersion giữ bản sao hoàn chỉnh. Section/lesson/block/exercise ID của snapshot mới phải khác; LogicalLessonId được giữ khi clone cùng bài, không tái sử dụng khi thay nghĩa/mục tiêu thành bài khác (policy P-08). FK composite ở dictionary chặn ghép version sai, kể cả khi application có lỗi. ContentVersion lifecycle: Draft/ChangesRequested edit; InReview khóa; Approved không edit; Published/Archived payload immutable. Status/metadata phân phối được chuyển theo workflow, không sửa nội dung/đáp án. PublishedAt là thời điểm publish đầu tiên, không ghi đè; Publication lưu cửa sổ phân phối. Media bytes được định danh bằng object key immutable/checksum, không overwrite nội dung đã tham chiếu. Vocabulary sense thay nghĩa phải tạo entry mới; sửa typo không hồi tố snapshot: lesson-vocabulary link pin label/meaning nếu hiển thị trong bài.
 
-Lesson session luôn pin Enrollment+CourseVersion+Lesson, tập activity/điểm/policy copy lúc start; không lấy policy hiện hành khi chấm lại. Submission append-only, original answer giới hạn kích thước; trạng thái pending AI có thể hoàn tất đúng một lần, không đổi score đã final. Session Completed độc lập Passed; no assessment => Passed NULL. LessonProgress là projection rebuild được, không thay lịch sử. XP append-only có source unique theo logical lesson, không theo version; reversal riêng. StudyDate lưu timezone tại lúc ghi, không tính lại khi user đổi timezone.
+Lesson session luôn pin Enrollment+CourseVersion+Lesson, tập activity/điểm/policy copy lúc start; không lấy policy hiện hành khi chấm lại. Submission append-only, original answer giới hạn kích thước; trạng thái pending AI có thể hoàn tất đúng một lần, không đổi score đã final. Ngưỡng Passed mặc định 80%, Teacher/Creator có quyền sở hữu cấu hình tại CourseVersion hoặc Lesson khi còn draft; ưu tiên Lesson > CourseVersion > global; pin effective threshold và source trong Session. Published snapshot không sửa trực tiếp. Session Completed độc lập Passed; no assessment => Passed NULL. LessonProgress là projection rebuild được, không thay lịch sử. XP append-only có source unique theo logical lesson, không theo version; reversal riêng. StudyDate lưu timezone tại lúc ghi, không tính lại khi user đổi timezone.
 
 ## 5. Authorization và PII
 
@@ -107,4 +107,4 @@ Use no tracking projections, bounded pagination, stable tie-breaker; no N+1, par
 
 ## 9. Verification status
 
-Design-only: source inspection and cross-document review; no runtime/schema changes, no migration or live SQL execution. M0 verification is historical. Before accepting physical implementation, run repository CI, real-provider integration, FK mismatch, unique races, immutable snapshot, permission revocation, retention/security, migration backfill and restore tests. See rollout for expected failures. Policy choices remain proposed until approved; no feature status changed.
+Design-only: source inspection and cross-document review; no runtime/schema changes, no migration or live SQL execution. M0 verification is historical. Before accepting physical implementation, run repository CI, real-provider integration, FK mismatch, unique races, immutable snapshot, permission revocation, retention/security, migration backfill and restore tests. See rollout for expected failures. Các policy chưa được chủ dự án xác nhận vẫn là proposed; no feature status changed.
