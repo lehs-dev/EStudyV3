@@ -21,14 +21,14 @@ Precondition, main flow, alternate/exception, postcondition (trạng thái cuố
 ## UC-03 — Thiết lập profile
 **Actor:** Learner. **Trigger:** actor chọn thiết lập profile. **Preconditions:** Đã đăng nhập.
 
-**Main flow / success outcome:** Onboarding bắt buộc trước ghi danh/học; tự chọn CEFR A1–C2, goal preset/custom, accent US/UK/null, default 15 phút (5–180), IANA timezone từ browser, ShowName/Anonymous và alias tùy chọn. Lưu hồ sơ, sửa trong Settings. Placement Test là extension chưa triển khai, không sinh kết quả giả. Guest preview và legacy management không bị khóa.
+**Main flow / success outcome:** Onboarding bắt buộc trước ghi danh/học; tự chọn CEFR A1–C2, goal preset/custom, accent US/UK/null, default 15 phút (5–180), IANA timezone từ browser (chuẩn hóa alias; nếu không ánh xạ được thì bắt buộc chọn), ShowName/Anonymous và alias tùy chọn. Lưu hồ sơ, sửa trong Settings. Placement Test là extension chưa triển khai, không sinh kết quả giả. Guest/Learner catalog và preview không bị khóa kể cả trước onboarding; bấm ghi danh chuyển đến wizard, hoàn tất rồi chủ động ghi danh lại. Legacy management không bị khóa.
 
 **Exceptions / alternate:** Input invalid → 400; incomplete profile → 403 khi ghi danh; revision/account conflict → 409, không partial commit. **Rules:** BR-005–007, BR-041/043.
 
 ## UC-04 — Khám phá khóa học
 **Actor:** Guest/Learner. **Trigger:** actor chọn khám phá khóa học. **Preconditions:** Catalog khả dụng.
 
-**Main flow / success outcome:** Lọc level/topic; chỉ Published; preview.
+**Main flow / success outcome:** Lọc level/topic; chỉ Published; preview. Không yêu cầu LearningProfile để khám phá hoặc xem trước.
 
 **Exceptions / alternate:** Empty/error state. Khi lỗi không commit trạng thái dở dang. **Rules:** BR-012.
 
