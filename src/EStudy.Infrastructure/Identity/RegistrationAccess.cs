@@ -1,5 +1,6 @@
 using System.Text;
 using EStudy.Application.Identity;
+using EStudy.Application.Common;
 using EStudy.Infrastructure.Persistence;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.WebUtilities;
@@ -29,6 +30,10 @@ internal sealed class RegistrationAccess(StudyDbContext db, UserManager<Identity
             if (!created.Succeeded)
             {
                 if (created.Errors.All(e => e.Code is "DuplicateEmail" or "DuplicateUserName")) return null;
+                if (created.Errors.Any(e => e.Code is "InvalidUserName" or "InvalidEmail"))
+                    throw new UseCaseException(400, "identity.invalid_email", "Provide a supported email address.");
+                if (created.Errors.Any(e => e.Code.StartsWith("Password", StringComparison.Ordinal)))
+                    throw new UseCaseException(400, "identity.invalid_password", "Password does not meet the requirements.");
                 throw new InvalidOperationException("Identity registration failed unexpectedly.");
             }
             if (!(await users.AddToRoleAsync(user, "Learner")).Succeeded)
