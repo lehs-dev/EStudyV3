@@ -44,3 +44,5 @@ Optional UI test: run the Vite preview on loopback port 4173, install Playwright
 ## UC-03 — Learning Profile
 
 Trace FR-02/UC-03/14/BR-005,006,041,043/US-01,02. Domain and app tests cover field invariants, immutable failed mutation, expected account/revision and gate. Real SQL `tests/uc03_profile.py`: auth/CSRF, no profile until complete, invalid IANA and field values, concurrent create/update, same account isolation, grants preserved. M0 regression completes profile before enroll and retains six concurrent requests. Browser mock `tests/uc03_browser.py`: wizard/defaults/placement extension/settings and stale response on account switch at 320/768/1280. Actual results see verification.md. No production DB.
+
+UC-03 PR #16 review regression: browser timezone Asia/Kolkata alias, unsupported timezone requires choice; before profile catalog+preview available, enroll goes to wizard without POST, explicit enrollment only after save; options 503 retry then 401 returns Guest. Unit options authorization; HTTP guest options 401 and incomplete-profile catalog parity. See delivery/uc03-learning-profile.md and verification.md.
