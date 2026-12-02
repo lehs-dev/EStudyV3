@@ -1,0 +1,42 @@
+name: UC03 migration generation
+on:
+  push:
+    branches: [chatgpt/uc03-migration-check]
+permissions:
+  contents: read
+jobs:
+  generate:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '10.0.x'
+      - run: dotnet restore EStudy.slnx
+      - run: dotnet build EStudy.slnx -c Release --no-restore
+      - run: dotnet tool restore
+      - run: dotnet ef migrations add LearningProfile --project src/EStudy.Infrastructure --startup-project src/EStudy.Api --context StudyDbContext --configuration Release --no-build --output-dir Persistence/Migrations
+      - name: Export generated migration files
+        run: |
+          python3 - <<'PY'
+          import pathlib, subprocess, base64
+          files = subprocess.check_output(["git", "ls-files", "--modified", "--others", "--exclude-standard", "--", "src/EStudy.Infrastructure/Persistence/Migrations"], text=True).splitlines()
+          for name in sorted(set(files)):
+              print("EF_GENERATED " + name + " " + base64.b64encode(pathlib.Path(name).read_bytes()).decode("ascii"))
+          assert len(set(files)) == 3, files
+          PY
+      - run: dotnet build EStudy.slnx -c Release --no-restore
+      - run: dotnet ef migrations has-pending-model-changes --project src/EStudy.Infrastructure --startup-project src/EStudy.Api --context StudyDbContext --configuration Release --no-build
+      - run: dotnet test EStudy.slnx -c Release --no-build
+      - name: Format authored CSharp
+        run: |
+          git diff --name-only d5d979909bba23ca1e50163012105a9d7050d7d0 HEAD | grep '\.cs$' | grep -v '/Migrations/' > /tmp/uc03-files
+          mapfile -t files </tmp/uc03-files
+          dotnet format EStudy.slnx --no-restore --include "${files[@]}"
+          python3 - <<'PY'
+          import pathlib, subprocess, base64
+          for name in subprocess.check_output(["git", "diff", "--name-only"], text=True).splitlines():
+              if name.endswith(".cs") and "/Migrations/" not in name:
+                  print("FORMATTED " + name + " " + base64.b64encode(pathlib.Path(name).read_bytes()).decode("ascii"))
+          PY
