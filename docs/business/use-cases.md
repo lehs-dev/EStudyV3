@@ -3,11 +3,11 @@
 Precondition, main flow, alternate/exception, postcondition (trạng thái cuối main flow) và trace ID. User = account authenticated. Admin thực hiện review theo quyền, không có actor Reviewer.
 
 ## UC-01 — Đăng ký
-**Actor:** Guest. **Trigger:** actor chọn đăng ký. **Preconditions:** Email/password hợp lệ; email chưa dùng.
+**Actor:** Guest. **Trigger:** actor chọn đăng ký. **Preconditions:** Email/password/confirm password hợp lệ; display name tùy chọn.
 
-**Main flow / success outcome:** Tạo account learner; yêu cầu xác thực email target.
+**Main flow / success outcome:** Tạo Identity account + Learner Role + AccountState atomically; tên hiển thị tùy chọn. SMTP gửi link xác thực 24h sau commit; xác thực thành công trước khi đăng nhập UC-02.
 
-**Exceptions / alternate:** Trùng/không hợp lệ trả lỗi an toàn. Khi lỗi không commit trạng thái dở dang. **Rules:** BR-001–004.
+**Exceptions / alternate:** Email trùng trả phản hồi chung không tiết lộ account; invalid input trả 400. Lỗi DB rollback; lỗi SMTP giữ account chưa xác thực, cho gửi lại link. CSRF và rate limit bắt buộc. **Rules:** BR-001–004.
 
 ## UC-02 — Đăng nhập
 **Actor:** User. **Trigger:** actor chọn đăng nhập. **Preconditions:** Account tồn tại, chưa khóa.
