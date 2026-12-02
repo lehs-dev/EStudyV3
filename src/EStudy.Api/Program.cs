@@ -116,7 +116,19 @@ studio.MapGet("", async (ClaimsPrincipal user, IIdentityAccess identity, CourseU
 studio.MapPost("", async (CreateCourse input, ClaimsPrincipal user, IIdentityAccess identity, CourseUseCases useCases, CancellationToken ct) =>
     Results.Ok(await useCases.CreateAsync(await GetActor(user, identity, ct), input.Title, input.Level, ct, input.Summary, input.Objective, input.Topics)));
 studio.MapPost("/{id:guid}/lessons", async (Guid id, AddLesson input, ClaimsPrincipal user, IIdentityAccess identity, CourseUseCases useCases, CancellationToken ct) =>
-    await useCases.AddLessonAsync(await GetActor(user, identity, ct), id, input.Revision, input.Title, input.Instruction, ct));
+    await useCases.AddLessonAsync(await GetActor(user, identity, ct), id, input.Revision, input.Title, input.Instruction, ct, input.SectionId));
+studio.MapPost("/{id:guid}/sections", async (Guid id, AddSection input, ClaimsPrincipal user, IIdentityAccess identity, CourseUseCases useCases, CancellationToken ct) =>
+    await useCases.AddSectionAsync(await GetActor(user, identity, ct), id, input.Revision, input.Title, input.Objective, ct));
+studio.MapPost("/{id:guid}/sections/{sectionId:guid}/rename", async (Guid id, Guid sectionId, RenameSection input, ClaimsPrincipal user, IIdentityAccess identity, CourseUseCases useCases, CancellationToken ct) =>
+    await useCases.RenameSectionAsync(await GetActor(user, identity, ct), id, sectionId, input.Revision, input.Title, input.Objective, ct));
+studio.MapPost("/{id:guid}/sections/reorder", async (Guid id, ReorderInput input, ClaimsPrincipal user, IIdentityAccess identity, CourseUseCases useCases, CancellationToken ct) =>
+    await useCases.ReorderSectionsAsync(await GetActor(user, identity, ct), id, input.Revision, input.Ids, ct));
+studio.MapPost("/{id:guid}/sections/{sectionId:guid}/lessons/reorder", async (Guid id, Guid sectionId, ReorderInput input, ClaimsPrincipal user, IIdentityAccess identity, CourseUseCases useCases, CancellationToken ct) =>
+    await useCases.ReorderLessonsAsync(await GetActor(user, identity, ct), id, sectionId, input.Revision, input.Ids, ct));
+studio.MapPost("/{id:guid}/lessons/{lessonId:guid}/edit", async (Guid id, Guid lessonId, EditLesson input, ClaimsPrincipal user, IIdentityAccess identity, CourseUseCases useCases, CancellationToken ct) =>
+    await useCases.EditLessonAsync(await GetActor(user, identity, ct), id, lessonId, input.Revision, input.Title, input.Instruction, ct));
+studio.MapPost("/{id:guid}/lessons/{lessonId:guid}/move", async (Guid id, Guid lessonId, MoveLesson input, ClaimsPrincipal user, IIdentityAccess identity, CourseUseCases useCases, CancellationToken ct) =>
+    await useCases.MoveLessonAsync(await GetActor(user, identity, ct), id, lessonId, input.Revision, input.SectionId, input.Position, ct));
 studio.MapPost("/{id:guid}/submit", async (Guid id, RevisionInput input, ClaimsPrincipal user, IIdentityAccess identity, CourseUseCases useCases, CancellationToken ct) =>
     await useCases.SubmitAsync(await GetActor(user, identity, ct), id, input.Revision, ct));
 var admin = api.MapGroup("/admin/courses").RequireAuthorization();
@@ -140,7 +152,12 @@ record EnrollInput(Guid CourseVersionId);
 record ConfirmEmailInput(Guid UserId, string? Token);
 record ResendConfirmationInput(string? Email);
 record CreateCourse(string Title, string Level, string? Summary = null, string? Objective = null, IReadOnlyList<string>? Topics = null);
-record AddLesson(Guid Revision, string Title, string Instruction);
+record AddLesson(Guid Revision, string Title, string Instruction, Guid? SectionId = null);
+record AddSection(Guid Revision, string Title, string? Objective = null);
+record RenameSection(Guid Revision, string Title, string? Objective = null);
+record EditLesson(Guid Revision, string Title, string Instruction);
+record ReorderInput(Guid Revision, IReadOnlyList<Guid> Ids);
+record MoveLesson(Guid Revision, Guid SectionId, int? Position = null);
 record RevisionInput(Guid Revision);
 record ReturnInput(Guid Revision, string Note);
 public partial class Program { }

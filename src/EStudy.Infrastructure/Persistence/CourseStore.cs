@@ -8,7 +8,7 @@ namespace EStudy.Infrastructure.Persistence;
 
 internal sealed class CourseStore(StudyDbContext db) : ICourseRepository, ICourseQueries, IUnitOfWork
 {
-    public Task<CourseVersion?> FindAsync(Guid id, CancellationToken ct) => db.CourseVersions.Include(c => c.Lessons).Include(c => c.Topics).SingleOrDefaultAsync(c => c.Id == id, ct);
+    public Task<CourseVersion?> FindAsync(Guid id, CancellationToken ct) => db.CourseVersions.Include(c => c.Lessons).Include(c => c.Sections).ThenInclude(s => s.Lessons).Include(c => c.Topics).SingleOrDefaultAsync(c => c.Id == id, ct);
     public void Add(CourseVersion version)
     {
         // Topics are predefined seed rows: attach them as unchanged so EF only
@@ -49,18 +49,18 @@ internal sealed class CourseStore(StudyDbContext db) : ICourseRepository, ICours
     public async Task<CoursePreview?> PreviewAsync(Guid id, CancellationToken ct)
     {
         var course = await db.CourseVersions.AsNoTracking().Where(c => c.Id == id && c.Status == PublicationStatus.Published)
-            .Include(c => c.Lessons).SingleOrDefaultAsync(ct);
+            .Include(c => c.Sections).ThenInclude(s => s.Lessons).SingleOrDefaultAsync(ct);
         if (course is null) return null;
         // Lesson titles only: Instruction (and any future exercise/answer
         // fields) must never leave the server through this preview DTO.
         return new CoursePreview(course.Id, course.CourseId, course.Title, course.Level.ToString(), course.PublishedAt,
-            course.Lessons.OrderBy(l => l.Position).Select(l => new PreviewLessonDto(l.Id, l.Title, l.Position)).ToArray());
+            course.Sections.OrderBy(s => s.Position).SelectMany(s => s.Lessons.OrderBy(l => l.Position)).Select(l => new PreviewLessonDto(l.Id, l.Title, l.Position)).ToArray());
     }
     public Task<IReadOnlyList<CourseDto>> OwnAsync(Guid authorId, CancellationToken ct) => ReadAsync(db.CourseVersions.Where(c => c.AuthorId == authorId), ct);
     public Task<IReadOnlyList<CourseDto>> PendingAsync(CancellationToken ct) => ReadAsync(db.CourseVersions.Where(c => c.Status == PublicationStatus.InReview || c.Status == PublicationStatus.Approved), ct);
     private static async Task<IReadOnlyList<CourseDto>> ReadAsync(IQueryable<CourseVersion> source, CancellationToken ct)
     {
-        var rows = await source.AsNoTracking().OrderBy(c => c.Title).ThenBy(c => c.Id).Take(50).Include(c => c.Lessons).Include(c => c.Topics).ToListAsync(ct);
+        var rows = await source.AsNoTracking().OrderBy(c => c.Title).ThenBy(c => c.Id).Take(50).Include(c => c.Lessons).Include(c => c.Sections).ThenInclude(s => s.Lessons).Include(c => c.Topics).ToListAsync(ct);
         return rows.Select(CourseUseCases.ToDto).ToArray();
     }
 }

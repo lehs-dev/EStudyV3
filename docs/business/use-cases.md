@@ -129,11 +129,11 @@ Precondition, main flow, alternate/exception, postcondition (trạng thái cuố
 **Exceptions / alternate:** Invalid title/level → 400; topic không có trong danh sách, trùng topic hoặc quá 3 topic → 400 (`content.invalid_topic`). Khi lỗi không commit trạng thái dở dang. **Rules:** BR-010,013.
 
 ## UC-19 — Tổ chức section/lesson
-**Actor:** Creator. **Trigger:** actor chọn tổ chức section/lesson. **Preconditions:** Owner + draft.
+**Actor:** Creator. **Trigger:** actor chọn tổ chức section/lesson. **Preconditions:** Owner + draft (Draft/ChangesRequested).
 
-**Main flow / success outcome:** Thêm/sửa/reorder theo position.
+**Main flow / success outcome:** Thêm section (title bắt buộc ≤160 ký tự, objective tùy chọn ≤1000 ký tự); đổi tên/mục tiêu section; thêm bài vào một section; sửa title/instruction của bài; reorder section trong version và reorder bài trong section bằng danh sách id đã xếp (server gán lại position 1..n); chuyển bài sang section khác (kèm vị trí mới, bỏ trống = cuối section đích). Bài thêm không chỉ section vào section mặc định "Bài học" (tự tạo khi cần; migration tạo sẵn cho version đã có bài). Position liên tục 1..n trong mỗi version (section) và trong mỗi section (bài).
 
-**Exceptions / alternate:** Conflict nếu version locked. Khi lỗi không commit trạng thái dở dang. **Rules:** BR-008–009,047.
+**Exceptions / alternate:** Version InReview/Approved/Published → 409 `content.not_editable`; section/bài không tồn tại → 404 `content.not_found`; danh sách reorder thiếu/thừa/trùng id → 400 `content.invalid_order`; vị trí chuyển ngoài khoảng → 400 `content.invalid_position`; revision cũ → 409 `content.stale_revision`. Khi lỗi không commit trạng thái dở dang. **Rules:** BR-008–009,047.
 
 ## UC-20 — Tạo exercise
 **Actor:** Creator. **Trigger:** actor chọn tạo exercise. **Preconditions:** Owner + draft.

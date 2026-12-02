@@ -12,6 +12,7 @@ public sealed class StudyDbContext(DbContextOptions<StudyDbContext> options)
 {
     public DbSet<AccountState> AccountStates => Set<AccountState>();
     public DbSet<CourseVersion> CourseVersions => Set<CourseVersion>();
+    public DbSet<Section> Sections => Set<Section>();
     public DbSet<Topic> Topics => Set<Topic>();
     public DbSet<Enrollment> Enrollments => Set<Enrollment>();
     protected override void OnModelCreating(ModelBuilder builder)
@@ -88,6 +89,8 @@ public sealed class StudyDbContext(DbContextOptions<StudyDbContext> options)
             b.HasIndex(c => c.AuthorId);
             b.HasMany(c => c.Lessons).WithOne().HasForeignKey("CourseVersionId").IsRequired().OnDelete(DeleteBehavior.Cascade);
             b.Navigation(c => c.Lessons).HasField("_lessons").UsePropertyAccessMode(PropertyAccessMode.Field);
+            b.HasMany(c => c.Sections).WithOne().HasForeignKey("CourseVersionId").IsRequired().OnDelete(DeleteBehavior.Cascade);
+            b.Navigation(c => c.Sections).HasField("_sections").UsePropertyAccessMode(PropertyAccessMode.Field);
             b.HasMany(c => c.Topics).WithMany().UsingEntity<Dictionary<string, object>>(
                 "VersionTopics",
                 j => j.HasOne<Topic>().WithMany().HasForeignKey("TopicId"),
@@ -95,12 +98,22 @@ public sealed class StudyDbContext(DbContextOptions<StudyDbContext> options)
                 j => { j.ToTable("VersionTopics", "content"); j.HasKey("CourseVersionId", "TopicId"); });
             b.Navigation(c => c.Topics).HasField("_topics").UsePropertyAccessMode(PropertyAccessMode.Field);
         });
+        builder.Entity<Section>(b =>
+        {
+            b.ToTable("Sections", "content", t => t.HasCheckConstraint("CK_Sections_Position", "[Position] >= 1")); b.HasKey(s => s.Id); b.Property(s => s.Id).ValueGeneratedNever();
+            b.Property(s => s.Title).HasMaxLength(160).IsRequired();
+            b.Property(s => s.Objective).HasMaxLength(1000);
+            b.Property(s => s.IsDefault).IsRequired();
+            b.HasIndex("CourseVersionId", nameof(Section.Position)).IsUnique();
+            b.HasMany(s => s.Lessons).WithOne().HasForeignKey(l => l.SectionId).IsRequired().OnDelete(DeleteBehavior.Cascade);
+            b.Navigation(s => s.Lessons).HasField("_lessons").UsePropertyAccessMode(PropertyAccessMode.Field);
+        });
         builder.Entity<Lesson>(b =>
         {
-            b.ToTable("Lessons", "content"); b.HasKey(l => l.Id); b.Property(l => l.Id).ValueGeneratedNever();
+            b.ToTable("Lessons", "content", t => t.HasCheckConstraint("CK_Lessons_Position", "[Position] >= 1")); b.HasKey(l => l.Id); b.Property(l => l.Id).ValueGeneratedNever();
             b.Property(l => l.Title).HasMaxLength(160).IsRequired();
             b.Property(l => l.Instruction).HasMaxLength(4000).IsRequired();
-            b.HasIndex("CourseVersionId", nameof(Lesson.Position)).IsUnique();
+            b.HasIndex(nameof(Lesson.SectionId), nameof(Lesson.Position)).IsUnique();
         });
         // PR #3 dictionary: learning.Enrollments, UQ UserId+CourseVersionId.
         // FKs to the version and the Identity user match the target design.
