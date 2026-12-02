@@ -10,6 +10,7 @@ namespace EStudy.Infrastructure.Persistence;
 public sealed class StudyDbContext(DbContextOptions<StudyDbContext> options)
     : IdentityDbContext<IdentityUser<Guid>, IdentityRole<Guid>, Guid>(options)
 {
+    public DbSet<LearningProfile> LearningProfiles => Set<LearningProfile>();
     public DbSet<AccountState> AccountStates => Set<AccountState>();
     public DbSet<CourseVersion> CourseVersions => Set<CourseVersion>();
     public DbSet<Topic> Topics => Set<Topic>();
@@ -22,6 +23,27 @@ public sealed class StudyDbContext(DbContextOptions<StudyDbContext> options)
             .HasIndex(user => user.NormalizedEmail)
             .IsUnique()
             .HasFilter("[NormalizedEmail] IS NOT NULL");
+
+        builder.Entity<LearningProfile>(b =>
+        {
+            b.ToTable("LearningProfiles", "identity", t =>
+            {
+                t.HasCheckConstraint("CK_LearningProfiles_Level", "[Level] IN ('A1','A2','B1','B2','C1','C2')");
+                t.HasCheckConstraint("CK_LearningProfiles_Minutes", "[DailyMinutes] BETWEEN 5 AND 180");
+                t.HasCheckConstraint("CK_LearningProfiles_Accent", "[Accent] IS NULL OR [Accent] IN ('US','UK')");
+                t.HasCheckConstraint("CK_LearningProfiles_DisplayMode", "[LeaderboardDisplayMode] IN ('ShowName','Anonymous')");
+            });
+            b.HasKey(p => p.UserId);
+            b.Property(p => p.UserId).ValueGeneratedNever();
+            b.Property(p => p.Level).HasConversion<string>().HasMaxLength(8);
+            b.Property(p => p.Goal).HasMaxLength(500).IsRequired();
+            b.Property(p => p.Accent).HasMaxLength(32);
+            b.Property(p => p.TimeZoneId).HasMaxLength(128).IsRequired();
+            b.Property(p => p.LeaderboardDisplayMode).HasMaxLength(16).IsRequired();
+            b.Property(p => p.LeaderboardDisplayName).HasMaxLength(40);
+            b.Property(p => p.Rev).IsConcurrencyToken();
+            b.HasOne<IdentityUser<Guid>>().WithOne().HasForeignKey<LearningProfile>(p => p.UserId).OnDelete(DeleteBehavior.NoAction);
+        });
 
         builder.Entity<AccountState>(b =>
         {

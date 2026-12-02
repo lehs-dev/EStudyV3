@@ -77,6 +77,10 @@ public static class DependencyInjection
         services.AddScoped<IEnrollmentRepository>(s => s.GetRequiredService<EnrollmentStore>());
         services.AddScoped<IEnrollmentQueries>(s => s.GetRequiredService<EnrollmentStore>());
         services.AddScoped<EnrollmentUseCases>();
+        services.AddScoped<ILearningProfileRepository, LearningProfileStore>();
+        services.AddScoped<LearnerOnboarding>();
+        services.AddScoped<LearningProfileUseCases>();
+        services.AddSingleton<ITimeZoneCatalogue, IanaTimeZoneCatalogue>();
         services.AddSingleton(TimeProvider.System);
         return services;
     }

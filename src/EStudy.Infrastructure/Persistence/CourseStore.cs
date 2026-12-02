@@ -19,6 +19,11 @@ internal sealed class CourseStore(StudyDbContext db) : ICourseRepository, ICours
     public async Task CommitAsync(CancellationToken ct)
     {
         try { await db.SaveChangesAsync(ct); }
+        catch (DbUpdateConcurrencyException ex) when (ex.Entries.Any(e => e.Entity is EStudy.Domain.Learning.LearningProfile))
+        { throw new UseCaseException(409, "profile.concurrent_update", "Reload profile before saving."); }
+        catch (DbUpdateException ex) when (ex.InnerException is SqlException sql && sql.Number is 2601 or 2627 &&
+            sql.Message.Contains("PK_LearningProfiles", StringComparison.Ordinal))
+        { throw new UseCaseException(409, "profile.concurrent_update", "Reload profile before saving."); }
         catch (DbUpdateConcurrencyException) { throw new UseCaseException(409, "content.concurrent_update", "Refresh the course and retry."); }
         catch (DbUpdateException ex) when (IsEnrollmentConflict(ex)) { throw new UseCaseException(409, "learning.enrollment_exists", "Already enrolled."); }
     }
