@@ -127,7 +127,7 @@ public sealed class EnrollmentUseCaseTests
     private static CourseVersion PublishedCourse()
     {
         var course = CourseVersion.Create(Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid(), "Travel", ProficiencyLevel.A1, Guid.NewGuid());
-        course.AddLesson(Guid.NewGuid(), "Hello", "Say hello", Guid.NewGuid());
+        course.AddLesson(Guid.NewGuid(), "Hello", "Say hello", Guid.NewGuid(), null, Guid.NewGuid());
         course.SubmitForReview(Guid.NewGuid());
         course.Approve(Guid.NewGuid(), Guid.NewGuid());
         course.Publish(DateTimeOffset.UnixEpoch, Guid.NewGuid());
@@ -164,6 +164,7 @@ public sealed class EnrollmentUseCaseTests
                 _pending.Clear();
                 throw CommitFailure;
             }
+        public Task CommitReorderAsync(Guid courseId, CancellationToken ct) { Commits++; return Task.CompletedTask; }
             Enrollments.AddRange(_pending);
             _pending.Clear();
             return Task.CompletedTask;

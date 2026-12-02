@@ -12,8 +12,8 @@ using Microsoft.EntityFrameworkCore.Storage.ValueConversion;
 namespace EStudy.Infrastructure.Persistence.Migrations
 {
     [DbContext(typeof(StudyDbContext))]
-    [Migration("20261202230910_LearningProfile")]
-    partial class LearningProfile
+    [Migration("20261202223814_AddCourseSections")]
+    partial class AddCourseSections
     {
         /// <inheritdoc />
         protected override void BuildTargetModel(ModelBuilder modelBuilder)
@@ -104,6 +104,45 @@ namespace EStudy.Infrastructure.Persistence.Migrations
                     b.Property<int>("Position")
                         .HasColumnType("int");
 
+                    b.Property<Guid>("SectionId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<string>("Title")
+                        .IsRequired()
+                        .HasMaxLength(160)
+                        .HasColumnType("nvarchar(160)");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("CourseVersionId");
+
+                    b.HasIndex("SectionId", "Position")
+                        .IsUnique();
+
+                    b.ToTable("Lessons", "content", t =>
+                        {
+                            t.HasCheckConstraint("CK_Lessons_Position", "[Position] >= 1");
+                        });
+                });
+
+            modelBuilder.Entity("EStudy.Domain.Content.Section", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<Guid>("CourseVersionId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<bool>("IsDefault")
+                        .HasColumnType("bit");
+
+                    b.Property<string>("Objective")
+                        .HasMaxLength(1000)
+                        .HasColumnType("nvarchar(1000)");
+
+                    b.Property<int>("Position")
+                        .HasColumnType("int");
+
                     b.Property<string>("Title")
                         .IsRequired()
                         .HasMaxLength(160)
@@ -114,7 +153,10 @@ namespace EStudy.Infrastructure.Persistence.Migrations
                     b.HasIndex("CourseVersionId", "Position")
                         .IsUnique();
 
-                    b.ToTable("Lessons", "content");
+                    b.ToTable("Sections", "content", t =>
+                        {
+                            t.HasCheckConstraint("CK_Sections_Position", "[Position] >= 1");
+                        });
                 });
 
             modelBuilder.Entity("EStudy.Domain.Content.Topic", b =>
@@ -187,106 +229,6 @@ namespace EStudy.Infrastructure.Persistence.Migrations
                             Id = new Guid("48bbe108-0f19-400d-81e6-db22a313c637"),
                             Name = "Travel",
                             Slug = "travel"
-                        });
-                });
-
-            modelBuilder.Entity("EStudy.Domain.Learning.Enrollment", b =>
-                {
-                    b.Property<Guid>("Id")
-                        .HasColumnType("uniqueidentifier");
-
-                    b.Property<Guid>("CourseVersionId")
-                        .HasColumnType("uniqueidentifier");
-
-                    b.Property<DateTimeOffset?>("EndedAt")
-                        .HasColumnType("datetimeoffset");
-
-                    b.Property<DateTimeOffset>("EnrolledAt")
-                        .HasColumnType("datetimeoffset");
-
-                    b.Property<Guid>("Revision")
-                        .IsConcurrencyToken()
-                        .HasColumnType("uniqueidentifier");
-
-                    b.Property<string>("Status")
-                        .IsRequired()
-                        .HasMaxLength(32)
-                        .HasColumnType("nvarchar(32)");
-
-                    b.Property<Guid>("UserId")
-                        .HasColumnType("uniqueidentifier");
-
-                    b.HasKey("Id");
-
-                    b.HasAlternateKey("Id", "CourseVersionId");
-
-                    b.HasIndex("CourseVersionId");
-
-                    b.HasIndex("UserId", "CourseVersionId")
-                        .IsUnique();
-
-                    b.HasIndex("UserId", "Status", "EnrolledAt");
-
-                    b.ToTable("Enrollments", "learning", t =>
-                        {
-                            t.HasCheckConstraint("CK_Enrollments_Status", "[Status] IN ('Active', 'Withdrawn', 'Completed')");
-                        });
-                });
-
-            modelBuilder.Entity("EStudy.Domain.Learning.LearningProfile", b =>
-                {
-                    b.Property<Guid>("UserId")
-                        .HasColumnType("uniqueidentifier");
-
-                    b.Property<string>("Accent")
-                        .HasMaxLength(32)
-                        .HasColumnType("nvarchar(32)");
-
-                    b.Property<int>("DailyMinutes")
-                        .HasColumnType("int");
-
-                    b.Property<string>("Goal")
-                        .IsRequired()
-                        .HasMaxLength(500)
-                        .HasColumnType("nvarchar(500)");
-
-                    b.Property<string>("LeaderboardDisplayMode")
-                        .IsRequired()
-                        .HasMaxLength(16)
-                        .HasColumnType("nvarchar(16)");
-
-                    b.Property<string>("LeaderboardDisplayName")
-                        .HasMaxLength(40)
-                        .HasColumnType("nvarchar(40)");
-
-                    b.Property<string>("Level")
-                        .IsRequired()
-                        .HasMaxLength(8)
-                        .HasColumnType("nvarchar(8)");
-
-                    b.Property<Guid>("Rev")
-                        .IsConcurrencyToken()
-                        .HasColumnType("uniqueidentifier");
-
-                    b.Property<string>("TimeZoneId")
-                        .IsRequired()
-                        .HasMaxLength(128)
-                        .HasColumnType("nvarchar(128)");
-
-                    b.Property<DateTimeOffset>("UpdatedAt")
-                        .HasColumnType("datetimeoffset");
-
-                    b.HasKey("UserId");
-
-                    b.ToTable("LearningProfiles", "identity", t =>
-                        {
-                            t.HasCheckConstraint("CK_LearningProfiles_Accent", "[Accent] IS NULL OR [Accent] IN ('US','UK')");
-
-                            t.HasCheckConstraint("CK_LearningProfiles_DisplayMode", "[LeaderboardDisplayMode] IN ('ShowName','Anonymous')");
-
-                            t.HasCheckConstraint("CK_LearningProfiles_Level", "[Level] IN ('A1','A2','B1','B2','C1','C2')");
-
-                            t.HasCheckConstraint("CK_LearningProfiles_Minutes", "[DailyMinutes] BETWEEN 5 AND 180");
                         });
                 });
 
@@ -571,29 +513,20 @@ namespace EStudy.Infrastructure.Persistence.Migrations
                         .HasForeignKey("CourseVersionId")
                         .OnDelete(DeleteBehavior.Cascade)
                         .IsRequired();
+
+                    b.HasOne("EStudy.Domain.Content.Section", null)
+                        .WithMany("Lessons")
+                        .HasForeignKey("SectionId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
                 });
 
-            modelBuilder.Entity("EStudy.Domain.Learning.Enrollment", b =>
+            modelBuilder.Entity("EStudy.Domain.Content.Section", b =>
                 {
                     b.HasOne("EStudy.Domain.Content.CourseVersion", null)
-                        .WithMany()
+                        .WithMany("Sections")
                         .HasForeignKey("CourseVersionId")
-                        .OnDelete(DeleteBehavior.Restrict)
-                        .IsRequired();
-
-                    b.HasOne("Microsoft.AspNetCore.Identity.IdentityUser<System.Guid>", null)
-                        .WithMany()
-                        .HasForeignKey("UserId")
-                        .OnDelete(DeleteBehavior.Restrict)
-                        .IsRequired();
-                });
-
-            modelBuilder.Entity("EStudy.Domain.Learning.LearningProfile", b =>
-                {
-                    b.HasOne("Microsoft.AspNetCore.Identity.IdentityUser<System.Guid>", null)
-                        .WithOne()
-                        .HasForeignKey("EStudy.Domain.Learning.LearningProfile", "UserId")
-                        .OnDelete(DeleteBehavior.NoAction)
+                        .OnDelete(DeleteBehavior.Cascade)
                         .IsRequired();
                 });
 
@@ -678,6 +611,13 @@ namespace EStudy.Infrastructure.Persistence.Migrations
                 });
 
             modelBuilder.Entity("EStudy.Domain.Content.CourseVersion", b =>
+                {
+                    b.Navigation("Lessons");
+
+                    b.Navigation("Sections");
+                });
+
+            modelBuilder.Entity("EStudy.Domain.Content.Section", b =>
                 {
                     b.Navigation("Lessons");
                 });

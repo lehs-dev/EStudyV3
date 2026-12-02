@@ -12,13 +12,13 @@ public sealed class CourseTests
     { var c = Create(); var rev = c.Revision; Assert.Throws<DomainException>(() => c.SubmitForReview(Guid.NewGuid())); Assert.Equal(PublicationStatus.Draft, c.Status); Assert.Equal(rev, c.Revision); }
     [Fact]
     public void AuthorCannotApproveOwnCourse()
-    { var c = Create(); c.AddLesson(Guid.NewGuid(), "Hello", "Say hello", Guid.NewGuid()); c.SubmitForReview(Guid.NewGuid()); Assert.Throws<DomainException>(() => c.Approve(c.AuthorId, Guid.NewGuid())); Assert.Equal(PublicationStatus.InReview, c.Status); }
+    { var c = Create(); c.AddLesson(Guid.NewGuid(), "Hello", "Say hello", Guid.NewGuid(), null, Guid.NewGuid()); c.SubmitForReview(Guid.NewGuid()); Assert.Throws<DomainException>(() => c.Approve(c.AuthorId, Guid.NewGuid())); Assert.Equal(PublicationStatus.InReview, c.Status); }
     [Fact]
     public void ApprovalRequiredAndPublishedVersionIsImmutable()
-    { var c = Create(); Assert.Throws<DomainException>(() => c.Publish(DateTimeOffset.UnixEpoch, Guid.NewGuid())); c.AddLesson(Guid.NewGuid(), "Hello", "Say hello", Guid.NewGuid()); c.SubmitForReview(Guid.NewGuid()); c.Approve(Guid.NewGuid(), Guid.NewGuid()); c.Publish(DateTimeOffset.UnixEpoch, Guid.NewGuid()); Assert.Equal(PublicationStatus.Published, c.Status); Assert.Throws<DomainException>(() => c.AddLesson(Guid.NewGuid(), "Other", "Other", Guid.NewGuid())); Assert.Single(c.Lessons); }
+    { var c = Create(); Assert.Throws<DomainException>(() => c.Publish(DateTimeOffset.UnixEpoch, Guid.NewGuid())); c.AddLesson(Guid.NewGuid(), "Hello", "Say hello", Guid.NewGuid(), null, Guid.NewGuid()); c.SubmitForReview(Guid.NewGuid()); c.Approve(Guid.NewGuid(), Guid.NewGuid()); c.Publish(DateTimeOffset.UnixEpoch, Guid.NewGuid()); Assert.Equal(PublicationStatus.Published, c.Status); Assert.Throws<DomainException>(() => c.AddLesson(Guid.NewGuid(), "Other", "Other", Guid.NewGuid(), null, Guid.NewGuid())); Assert.Single(c.Lessons); }
     [Fact]
     public void ReviewReturnNeedsReasonAndAllowsResubmission()
-    { var c = Create(); c.AddLesson(Guid.NewGuid(), "Hello", "Say hello", Guid.NewGuid()); c.SubmitForReview(Guid.NewGuid()); var reviewer = Guid.NewGuid(); Assert.Throws<DomainException>(() => c.RequestChanges(reviewer, " ", Guid.NewGuid())); c.RequestChanges(reviewer, "Add another lesson", Guid.NewGuid()); c.AddLesson(Guid.NewGuid(), "Bye", "Say bye", Guid.NewGuid()); c.SubmitForReview(Guid.NewGuid()); Assert.Null(c.ReviewNote); Assert.Equal(2, c.Lessons.Count); }
+    { var c = Create(); c.AddLesson(Guid.NewGuid(), "Hello", "Say hello", Guid.NewGuid(), null, Guid.NewGuid()); c.SubmitForReview(Guid.NewGuid()); var reviewer = Guid.NewGuid(); Assert.Throws<DomainException>(() => c.RequestChanges(reviewer, " ", Guid.NewGuid())); c.RequestChanges(reviewer, "Add another lesson", Guid.NewGuid()); c.AddLesson(Guid.NewGuid(), "Bye", "Say bye", Guid.NewGuid(), null, Guid.NewGuid()); c.SubmitForReview(Guid.NewGuid()); Assert.Null(c.ReviewNote); Assert.Equal(2, c.Lessons.Count); }
     [Fact]
     public void CreateWithSummaryObjectiveAndTopics()
     {
@@ -67,7 +67,89 @@ public sealed class CourseTests
     }
     [Fact]
     public void AddingLessonUpdatesRootRevision()
-    { var c = Create(); var next = Guid.NewGuid(); c.AddLesson(Guid.NewGuid(), "Hello", "Say hello", next); Assert.Equal(next, c.Revision); }
+    { var c = Create(); var next = Guid.NewGuid(); c.AddLesson(Guid.NewGuid(), "Hello", "Say hello", next, null, Guid.NewGuid()); Assert.Equal(next, c.Revision); }
+    [Fact]
+    public void AddLessonWithoutSectionCreatesDefaultSection()
+    {
+        var c = Create(); c.AddLesson(Guid.NewGuid(), "Hello", "Say hello", Guid.NewGuid(), null, Guid.NewGuid());
+        Assert.Single(c.Sections); var s = c.Sections[0];
+        Assert.True(s.IsDefault); Assert.Equal(Section.DefaultTitle, s.Title); Assert.Equal(1, s.Position);
+        Assert.Single(s.Lessons); Assert.Equal(s.Id, c.Lessons[0].SectionId); Assert.Equal(1, c.Lessons[0].Position);
+    }
+    [Fact]
+    public void AddSectionAndAddLessonIntoIt()
+    {
+        var c = Create(); var sectionId = Guid.NewGuid(); c.AddSection(sectionId, "Basics", "Start here", Guid.NewGuid());
+        Assert.Equal(1, c.Sections[0].Position); Assert.False(c.Sections[0].IsDefault);
+        c.AddLesson(Guid.NewGuid(), "Hello", "Say hello", Guid.NewGuid(), sectionId, Guid.NewGuid());
+        Assert.Single(c.Sections); Assert.Single(c.Sections[0].Lessons); Assert.Equal(sectionId, c.Lessons[0].SectionId);
+    }
+    [Fact]
+    public void RenameSectionUpdatesTitleAndObjective()
+    {
+        var c = Create(); var sectionId = Guid.NewGuid(); c.AddSection(sectionId, "Basics", null, Guid.NewGuid());
+        c.RenameSection(sectionId, "  Getting started ", "Greetings", Guid.NewGuid());
+        Assert.Equal("Getting started", c.Sections[0].Title); Assert.Equal("Greetings", c.Sections[0].Objective);
+        Assert.Throws<DomainException>(() => c.RenameSection(sectionId, " ", null, Guid.NewGuid()));
+        Assert.Throws<DomainException>(() => c.RenameSection(Guid.NewGuid(), "Other", null, Guid.NewGuid()));
+    }
+    [Fact]
+    public void EditLessonUpdatesTitleAndInstruction()
+    {
+        var c = Create(); var lessonId = Guid.NewGuid(); c.AddLesson(lessonId, "Hello", "Say hello", Guid.NewGuid(), null, Guid.NewGuid());
+        c.EditLesson(lessonId, "Hi", "Say hi", Guid.NewGuid());
+        Assert.Equal("Hi", c.Lessons[0].Title); Assert.Equal("Say hi", c.Lessons[0].Instruction);
+        var ex = Assert.Throws<DomainException>(() => c.EditLesson(Guid.NewGuid(), "X", "Y", Guid.NewGuid()));
+        Assert.Equal("content.not_found", ex.Code);
+    }
+    [Fact]
+    public void ReorderSectionsReassignsPositions()
+    {
+        var c = Create(); var first = Guid.NewGuid(); var second = Guid.NewGuid();
+        c.AddSection(first, "One", null, Guid.NewGuid()); c.AddSection(second, "Two", null, Guid.NewGuid());
+        c.ReorderSections([second, first], Guid.NewGuid());
+        Assert.Equal([second, first], c.Sections.Select(s => s.Id));
+        Assert.Equal([1, 2], c.Sections.Select(s => s.Position));
+    }
+    [Fact]
+    public void ReorderLessonsReassignsPositionsWithinSection()
+    {
+        var c = Create(); var sectionId = Guid.NewGuid(); c.AddSection(sectionId, "Basics", null, Guid.NewGuid());
+        var a = Guid.NewGuid(); var b = Guid.NewGuid(); var d = Guid.NewGuid();
+        c.AddLesson(a, "A", "a", Guid.NewGuid(), sectionId, Guid.NewGuid()); c.AddLesson(b, "B", "b", Guid.NewGuid(), sectionId, Guid.NewGuid()); c.AddLesson(d, "D", "d", Guid.NewGuid(), sectionId, Guid.NewGuid());
+        c.ReorderLessons(sectionId, [d, a, b], Guid.NewGuid());
+        Assert.Equal([d, a, b], c.Sections[0].Lessons.Select(l => l.Id));
+        Assert.Equal([1, 2, 3], c.Sections[0].Lessons.Select(l => l.Position));
+    }
+    [Fact]
+    public void MoveLessonAcrossSectionsRenumbersBoth()
+    {
+        var c = Create(); var a = Guid.NewGuid(); var b = Guid.NewGuid();
+        c.AddSection(a, "A", null, Guid.NewGuid()); c.AddSection(b, "B", null, Guid.NewGuid());
+        var one = Guid.NewGuid(); var two = Guid.NewGuid(); var three = Guid.NewGuid();
+        c.AddLesson(one, "One", "1", Guid.NewGuid(), a, Guid.NewGuid()); c.AddLesson(two, "Two", "2", Guid.NewGuid(), a, Guid.NewGuid()); c.AddLesson(three, "Three", "3", Guid.NewGuid(), b, Guid.NewGuid());
+        c.MoveLesson(two, b, 1, Guid.NewGuid());
+        Assert.Equal([one], c.Sections[0].Lessons.Select(l => l.Id)); Assert.Equal([1], c.Sections[0].Lessons.Select(l => l.Position));
+        Assert.Equal([two, three], c.Sections[1].Lessons.Select(l => l.Id)); Assert.Equal([1, 2], c.Sections[1].Lessons.Select(l => l.Position));
+        Assert.Equal(b, c.Lessons.First(l => l.Id == two).SectionId);
+    }
+    [Fact]
+    public void ReorderWithMissingIdIsRejectedWithoutChange()
+    {
+        var c = Create(); var first = Guid.NewGuid(); var second = Guid.NewGuid();
+        c.AddSection(first, "One", null, Guid.NewGuid()); c.AddSection(second, "Two", null, Guid.NewGuid());
+        var ex = Assert.Throws<DomainException>(() => c.ReorderSections([first], Guid.NewGuid()));
+        Assert.Equal("content.invalid_order", ex.Code);
+        Assert.Equal([first, second], c.Sections.Select(s => s.Id));
+        Assert.Throws<DomainException>(() => c.MoveLesson(Guid.NewGuid(), first, null, Guid.NewGuid()));
+    }
+    [Fact]
+    public void SectionOperationsAreBlockedWhenLocked()
+    {
+        var c = Create(); c.AddLesson(Guid.NewGuid(), "Hello", "Say hello", Guid.NewGuid(), null, Guid.NewGuid()); c.SubmitForReview(Guid.NewGuid());
+        Assert.Throws<DomainException>(() => c.AddSection(Guid.NewGuid(), "More", null, Guid.NewGuid()));
+        Assert.Throws<DomainException>(() => c.EditLesson(c.Lessons[0].Id, "X", "Y", Guid.NewGuid()));
+    }
     [Theory]
     [InlineData(RecallRating.Again, 0, 10)]
     [InlineData(RecallRating.Hard, 1, 4320)]

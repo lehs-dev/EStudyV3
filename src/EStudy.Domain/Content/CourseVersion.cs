@@ -8,6 +8,7 @@ public enum ProficiencyLevel { A1, A2, B1, B2, C1, C2 }
 // Initial aggregate: one immutable published version; version branching is a future use case.
 public sealed class CourseVersion
 {
+    private readonly List<Section> _sections = [];
     private readonly List<Lesson> _lessons = [];
     private readonly List<Topic> _topics = [];
     private CourseVersion() { }
@@ -24,8 +25,14 @@ public sealed class CourseVersion
     public Guid? ReviewerId { get; private set; }
     public DateTimeOffset? PublishedAt { get; private set; }
     public Guid Revision { get; private set; }
+    public IReadOnlyList<Section> Sections => _sections.AsReadOnly();
+    // Flat lesson list, kept in sync with the section lists by the methods
+    // below: EF maps it (with the CourseVersionId shadow FK) for reads, while
+    // Section owns the per-section order. Only CourseVersion methods mutate
+    // either list, so the two views cannot diverge.
     public IReadOnlyList<Lesson> Lessons => _lessons.AsReadOnly();
     public IReadOnlyList<Topic> Topics => _topics.AsReadOnly();
+    public Section? DefaultSection => _sections.FirstOrDefault(s => s.IsDefault);
 
     public static CourseVersion Create(Guid courseId, Guid versionId, Guid authorId, string title, ProficiencyLevel level, Guid revision,
         string? summary = null, string? objective = null, IReadOnlyList<Topic>? topics = null)
@@ -63,15 +70,123 @@ public sealed class CourseVersion
         return topics.ToList();
     }
 
-    public void AddLesson(Guid id, string title, string instruction, Guid revision)
+    public void AddSection(Guid id, string title, string? objective, Guid revision)
+    {
+        RequireEditable();
+        if (id == Guid.Empty || _sections.Any(s => s.Id == id))
+            throw new DomainException("content.invalid_section", "Section identifier is invalid or duplicated.");
+        var section = new Section(id, Required(title, 160), Optional(objective, 1000), _sections.Count + 1, false);
+        CheckRevision(revision);
+        _sections.Add(section);
+        Revision = revision;
+    }
+
+    public void RenameSection(Guid sectionId, string title, string? objective, Guid revision)
+    {
+        RequireEditable();
+        var section = FindSection(sectionId);
+        var validatedTitle = Required(title, 160);
+        var validatedObjective = Optional(objective, 1000);
+        CheckRevision(revision);
+        section.Rename(validatedTitle, validatedObjective);
+        Revision = revision;
+    }
+
+    // defaultSectionId is required (no default value): a caller that adds a
+    // lesson without a section must supply the id for the default section
+    // that may have to be created. The revision is checked before the
+    // default section is created, so a rejected call leaves no section
+    // behind in the aggregate.
+    public void AddLesson(Guid id, string title, string instruction, Guid revision, Guid? sectionId, Guid defaultSectionId)
     {
         RequireEditable();
         if (id == Guid.Empty || _lessons.Any(l => l.Id == id))
             throw new DomainException("content.invalid_lesson", "Lesson identifier is invalid or duplicated.");
-        var lesson = new Lesson(id, Required(title, 160), Required(instruction, 4000), _lessons.Count + 1);
+        var validatedTitle = Required(title, 160);
+        var validatedInstruction = Required(instruction, 4000);
         CheckRevision(revision);
+        var section = ResolveTargetSection(sectionId, defaultSectionId);
+        var lesson = new Lesson(id, section.Id, validatedTitle, validatedInstruction, section.Lessons.Count + 1);
+        section.AddLesson(lesson);
         _lessons.Add(lesson);
         Revision = revision;
+    }
+
+    public void EditLesson(Guid lessonId, string title, string instruction, Guid revision)
+    {
+        RequireEditable();
+        var lesson = FindLesson(lessonId);
+        var validatedTitle = Required(title, 160);
+        var validatedInstruction = Required(instruction, 4000);
+        CheckRevision(revision);
+        lesson.Rename(validatedTitle, validatedInstruction);
+        Revision = revision;
+    }
+
+    public void ReorderSections(IReadOnlyList<Guid> sectionIds, Guid revision)
+    {
+        RequireEditable();
+        ValidateOrder(sectionIds, _sections.Select(s => s.Id).ToArray());
+        CheckRevision(revision);
+        var ordered = sectionIds.Select(id => _sections.First(s => s.Id == id)).ToArray();
+        for (var i = 0; i < ordered.Length; i++) ordered[i].SetPosition(i + 1);
+        _sections.Sort((a, b) => a.Position.CompareTo(b.Position));
+        Revision = revision;
+    }
+
+    public void ReorderLessons(Guid sectionId, IReadOnlyList<Guid> lessonIds, Guid revision)
+    {
+        RequireEditable();
+        var section = FindSection(sectionId);
+        ValidateOrder(lessonIds, section.Lessons.Select(l => l.Id).ToArray());
+        CheckRevision(revision);
+        section.Reorder(lessonIds);
+        Revision = revision;
+    }
+
+    public void MoveLesson(Guid lessonId, Guid targetSectionId, int? position, Guid revision)
+    {
+        RequireEditable();
+        var lesson = FindLesson(lessonId);
+        var target = FindSection(targetSectionId);
+        var source = _sections.First(s => s.Id == lesson.SectionId);
+        var maxPosition = source == target ? target.Lessons.Count : target.Lessons.Count + 1;
+        if (position.HasValue && (position.Value < 1 || position.Value > maxPosition))
+            throw new DomainException("content.invalid_position", "Position is out of range.");
+        var insertAt = position ?? target.Lessons.Count + 1;
+        CheckRevision(revision);
+        source.RemoveLesson(lesson);
+        if (insertAt > target.Lessons.Count + 1) insertAt = target.Lessons.Count + 1;
+        lesson.Relocate(target.Id, insertAt);
+        target.InsertLesson(lesson, insertAt);
+        source.Renumber();
+        target.Renumber();
+        Revision = revision;
+    }
+
+    // A lesson added without a section goes to the default section. The
+    // default section is created lazily (with the caller-supplied id) so a
+    // fresh course starts with no sections until its first lesson; the
+    // migration backfill creates it for versions that already have lessons.
+    private Section ResolveTargetSection(Guid? sectionId, Guid defaultSectionId)
+    {
+        if (sectionId.HasValue) return FindSection(sectionId.Value);
+        if (DefaultSection is { } existing) return existing;
+        if (defaultSectionId == Guid.Empty)
+            throw new DomainException("content.invalid_section", "A default section id is required.");
+        var created = new Section(defaultSectionId, Section.DefaultTitle, null, _sections.Count + 1, true);
+        _sections.Add(created);
+        return created;
+    }
+
+    private Section FindSection(Guid sectionId) => _sections.FirstOrDefault(s => s.Id == sectionId)
+        ?? throw new DomainException("content.not_found", "Section not found.");
+    private Lesson FindLesson(Guid lessonId) => _lessons.FirstOrDefault(l => l.Id == lessonId)
+        ?? throw new DomainException("content.not_found", "Lesson not found.");
+    private static void ValidateOrder(IReadOnlyList<Guid>? ids, Guid[] existing)
+    {
+        if (ids is null || ids.Count != existing.Length || ids.Distinct().Count() != ids.Count || ids.Except(existing).Any())
+            throw new DomainException("content.invalid_order", "The ordered list must contain each item exactly once.");
     }
 
     public void SubmitForReview(Guid revision)
@@ -130,13 +245,45 @@ public sealed class CourseVersion
     }
 }
 
+public sealed class Section
+{
+    public const string DefaultTitle = "Bài học";
+    private readonly List<Lesson> _lessons = [];
+    private Section() { }
+    internal Section(Guid id, string title, string? objective, int position, bool isDefault)
+    { Id = id; Title = title; Objective = objective; Position = position; IsDefault = isDefault; }
+    public Guid Id { get; private set; }
+    public string Title { get; private set; } = null!;
+    public string? Objective { get; private set; }
+    public int Position { get; private set; }
+    public bool IsDefault { get; private set; }
+    public IReadOnlyList<Lesson> Lessons => _lessons.AsReadOnly();
+    internal void Rename(string title, string? objective) { Title = title; Objective = objective; }
+    internal void SetPosition(int position) => Position = position;
+    internal void AddLesson(Lesson lesson) => _lessons.Add(lesson);
+    internal void RemoveLesson(Lesson lesson) => _lessons.Remove(lesson);
+    internal void InsertLesson(Lesson lesson, int position) => _lessons.Insert(position - 1, lesson);
+    internal void Renumber() { for (var i = 0; i < _lessons.Count; i++) _lessons[i].SetPosition(i + 1); }
+    internal void Reorder(IReadOnlyList<Guid> lessonIds)
+    {
+        var ordered = lessonIds.Select(id => _lessons.First(l => l.Id == id)).ToArray();
+        _lessons.Clear();
+        _lessons.AddRange(ordered);
+        Renumber();
+    }
+}
+
 public sealed class Lesson
 {
     private Lesson() { }
-    internal Lesson(Guid id, string title, string instruction, int position)
-    { Id = id; Title = title; Instruction = instruction; Position = position; }
+    internal Lesson(Guid id, Guid sectionId, string title, string instruction, int position)
+    { Id = id; SectionId = sectionId; Title = title; Instruction = instruction; Position = position; }
     public Guid Id { get; private set; }
+    public Guid SectionId { get; private set; }
     public string Title { get; private set; } = null!;
     public string Instruction { get; private set; } = null!;
     public int Position { get; private set; }
+    internal void Rename(string title, string instruction) { Title = title; Instruction = instruction; }
+    internal void SetPosition(int position) => Position = position;
+    internal void Relocate(Guid sectionId, int position) { SectionId = sectionId; Position = position; }
 }
