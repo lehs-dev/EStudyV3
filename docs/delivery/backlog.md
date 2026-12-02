@@ -24,3 +24,5 @@ Teacher Partnership review: authorized Admin approves/rejects; applicant may edi
 M1 / UC-01: registration + 24h email confirmation, resend, Learner account and AccountState, SMTP/Mailpit; see [UC-01 notes](uc01-registration.md). Password recovery, workspace isolation, Teacher provisioning and admin hardening remain separate M1 tasks.
 
 M1 / UC-02: [đăng nhập, reset và session protection](uc02-authentication.md), Auth Modal chung UC-01/02, token reset 30m, session 8h/30d, stamp revocation và notification. No migration. Teacher login/recovery, Admin MFA, audit and broader workspace isolation remain separate tasks. Every implementation PR includes substantive src/, tests/, docs/ changes per AGENTS.md.
+
+M1 / UC-03 [Learning Profile](uc03-learning-profile.md): mandatory onboarding before enroll/study, preferences and Settings. Muse 1 reuses guard and profile source; Placement Test extension pending skill coverage, item bank, scoring/calibration, retake and privacy. No assessment table now.
