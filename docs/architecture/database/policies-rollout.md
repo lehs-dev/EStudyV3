@@ -21,7 +21,7 @@
 | P-13 Score normalization | Unicode NFC + trim + collapse whitespace; case/punctuation only per exercise configuration; don't remove accents or change meaning; deterministic MCQ uses stable option IDs | Strict normalization for punctuation lessons | Evaluator/version/rubric snapshot, accepted answers hidden; test diacritics and wrong answers |
 | P-14 Language/media metadata | Store language code and accent separately; media assets immutable, license evidence mandatory, quarantine before ready | External dictionary references vs licensed internal store | Approve providers/licenses before ingest; no scraping unlicensed source; missing audio fallback |
 
-**Quan trọng:** P-03, P-04, P-07 và P-09 có thiết kế bổ sung bắt buộc trước khi implement phần tương ứng. Không coi schema hiện tại đã đáp ứng các lựa chọn chưa duyệt. Target dictionary đủ baseline cho thiết kế nhưng phần mở rộng được quyết định bằng ADR sau review; không thêm bảng suy đoán chỉ để hoàn tất sơ đồ.
+**Quan trọng:** P-03, P-04, P-07 và P-09 có thiết kế bổ sung bắt buộc trước khi implement phần tương ứng. Không coi schema hiện tại đã đáp ứng các lựa chọn chưa duyệt. Dictionary section K và ERD section 7 cung cấp thiết kế có điều kiện cho các phần mở rộng. Chỉ đưa vào migration khi policy/ADR tương ứng được duyệt; P-09 vẫn cần tập capability cụ thể và quy trình bootstrap/recovery được duyệt.
 
 ## 2. Migration roadmap
 
