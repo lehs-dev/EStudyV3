@@ -20,12 +20,20 @@ public static class DependencyInjection
         services.AddIdentity<IdentityUser<Guid>, IdentityRole<Guid>>(o =>
         {
             o.User.RequireUniqueEmail = true;
-            o.Password.RequiredLength = 12;
+            o.Password.RequiredLength = 8;
+            o.Password.RequireUppercase = true;
+            o.Password.RequireLowercase = true;
+            o.Password.RequireDigit = true;
+            o.Password.RequireNonAlphanumeric = true;
             o.Lockout.MaxFailedAccessAttempts = 5;
             o.Lockout.DefaultLockoutTimeSpan = TimeSpan.FromMinutes(15);
-            // Local starter only. Email verification and recovery must be completed before public deployment.
-            o.SignIn.RequireConfirmedEmail = false;
+            // Teacher username activation is a later use case; current email accounts must confirm.
+            o.SignIn.RequireConfirmedEmail = true;
         }).AddEntityFrameworkStores<StudyDbContext>().AddDefaultTokenProviders();
+        services.Configure<DataProtectionTokenProviderOptions>(o => o.TokenLifespan = TimeSpan.FromHours(24));
+        services.AddScoped<IRegistrationAccess, RegistrationAccess>();
+        services.AddScoped<IConfirmationDelivery, SmtpConfirmationDelivery>();
+        services.AddScoped<RegistrationUseCases>();
         services.AddScoped<IIdentityAccess, IdentityAccess>();
         services.AddScoped<CourseStore>();
         services.AddScoped<ICourseRepository>(s => s.GetRequiredService<CourseStore>());
