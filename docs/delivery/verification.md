@@ -64,3 +64,9 @@ Smoke trình duyệt chạy với Chrome for Testing `156.0.8078.4` qua Playwrig
 - Chưa đo elapsed boundary đúng 30m/8h/30d; browser mock API không thay full browser-to-live-DB E2E. SMTP notification best effort, no outbox; per-account/IP throttle single-process, mất counter khi restart; timing side-channel, pre-account-takeover UC-01, persistent key store operational assurance/at-rest protection, admin MFA/recovery, Teacher provisioning, audit và session registry còn public gates. Public guard giữ nguyên.
 
 - [SQL regression sau sửa fixture](https://github.com/lehs-dev/EStudyV3/actions/runs/46987482019): Lần chạy cuối sau sửa fixture đã đạt toàn bộ SQL/Mailpit UC-02, UC-01 và M0/UC-04/UC-05, gồm sáu enroll concurrent. [CI sau sửa fixture](https://github.com/lehs-dev/EStudyV3/actions/runs/46987483152) đạt.
+
+### Review PR #10 — P2 session races
+
+- [CI review fix](https://github.com/lehs-dev/EStudyV3/actions/runs/46989314977) at `34ab945`: Release restore/build, 65/65 .NET tests (18 Domain + 45 Application + 1 Architecture + 1 Infrastructure), EF model check and frontend build passed.
+- [Chromium review regression](https://github.com/lehs-dev/EStudyV3/actions/runs/46989321388): npm ci/typecheck/build and all six browser checks passed (baseline modal and new session races at 320, 768, 1280px). UC02-T10/T11: held A login across Escape/reopen/tab switch; prevented B POST even with forced submit; success reconciles actor A; failure unlocks retry B; logout 503 preserves session, logout 401 clears session/permissions/private data; late A enrollment GET cannot reappear under B.
+- Review follow-up changes only client, tests and docs; no backend or migration change. Prior SQL/Mailpit evidence remains recorded above; not rerun in this frontend-only follow-up. Reviewer reported 16 full-solution formatter diagnostics; no unrelated C# formatting in this fix. Actual elapsed TTL boundaries and live-API browser E2E remain unverified. No merge performed.
