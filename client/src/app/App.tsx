@@ -5,6 +5,16 @@ import { api, ApiError } from '../shared/api';
 import type { Actor, Course, CatalogItem, CatalogPage, CoursePreview } from '../shared/api';
 type Space = 'learn' | 'studio' | 'admin';
 const statuses: Record<string, string> = { Draft: 'Bản nháp', InReview: 'Chờ duyệt', ChangesRequested: 'Cần chỉnh sửa', Approved: 'Đã duyệt', Published: 'Đã xuất bản' };
+const topics = [
+  { slug: 'grammar', name: 'Grammar' },
+  { slug: 'vocabulary', name: 'Vocabulary' },
+  { slug: 'speaking', name: 'Speaking' },
+  { slug: 'listening', name: 'Listening' },
+  { slug: 'reading', name: 'Reading' },
+  { slug: 'writing', name: 'Writing' },
+  { slug: 'pronunciation', name: 'Pronunciation' },
+  { slug: 'travel', name: 'Travel' },
+];
 const message = (e: unknown) => e instanceof Error ? e.message : 'Có lỗi xảy ra.';
 export function App() {
   switch (window.location.pathname) {
@@ -29,11 +39,18 @@ function Workspace() {
   const [courses, setCourses] = useState<Course[]>([]);
   const [error, setError] = useState(''); const [notice, setNotice] = useState('');
   const [busy, setBusy] = useState(false); const [loading, setLoading] = useState(false);
+  const [selectedTopics, setSelectedTopics] = useState<string[]>([]);
+  const toggleTopic = (slug: string) => setSelectedTopics(prev =>
+    prev.includes(slug) ? prev.filter(t => t !== slug) : prev.length >= 3 ? prev : [...prev, slug]);
   // Chỉ request catalog mới nhất được cập nhật state: đổi Level nhanh sẽ
   // hủy request cũ (AbortController) và request cũ về sau cũng bị bỏ qua.
   const latestCatalog = useRef(0);
   const catalogAbort = useRef<AbortController | null>(null);
   const latestRefresh = useRef(0);
+  // Chủ đề đã chọn thuộc về tài khoản đang đăng nhập: đổi tài khoản thì
+  // reset, để tài khoản mới không gửi nhầm chủ đề của tài khoản cũ.
+  const actorId = actor?.id;
+  useEffect(() => { setSelectedTopics([]); }, [actorId]);
   const has = (p: string) => actor?.permissions.includes(p) ?? false;
   const refreshActor = useCallback(async () => {
     try { setActor(await api<Actor>('/auth/me')); }
@@ -74,7 +91,7 @@ function Workspace() {
   const mutate = (path: string, body: object) => void run(async () => { await api(path, body); await refresh(); setNotice('Đã lưu thay đổi.'); });
   const openPreview = (id: string) => void run(async () => { setPreview(await api<CoursePreview>(`/catalog/${id}`)); });
   const applySearch = (event: FormEvent<HTMLFormElement>) => { event.preventDefault(); setCatalogPage(1); setSearch(searchInput.trim()); };
-  const create = (event: FormEvent<HTMLFormElement>) => { event.preventDefault(); const form = new FormData(event.currentTarget); mutate('/studio/courses', { title: form.get('title'), level: form.get('level') }); };
+  const create = (event: FormEvent<HTMLFormElement>) => { event.preventDefault(); const form = new FormData(event.currentTarget); mutate('/studio/courses', { title: form.get('title'), level: form.get('level'), summary: form.get('summary') || null, objective: form.get('objective') || null, topics: selectedTopics }); };
   const select = (s: Space) => { setSpace(s); setNotice(''); };
   return <div className="layout">
     <aside className="sidebar"><div className="brand"><span className="logo">E</span><div>EStudy<small>Learning platform</small></div></div><nav aria-label="Không gian làm việc">
@@ -95,8 +112,8 @@ function Workspace() {
           {catalogPages > 0 && <div className="actions"><button className="secondary" disabled={busy || loading || catalogPage <= 1} onClick={() => setCatalogPage(p => Math.max(1, p - 1))}>← Trang trước</button><span>Trang {catalogPage} / {catalogPages} · Tổng {catalogTotal} khóa</span><button className="secondary" disabled={busy || loading || catalogPage >= catalogPages} onClick={() => setCatalogPage(p => Math.min(catalogPages, p + 1))}>Trang sau →</button></div>}
         </>}
         <p className="muted">Luồng học và lưu tiến độ sẽ được triển khai ở milestone tiếp theo.</p></section>}
-      {space === 'studio' && actor && <section><h2>Khóa học của tôi</h2><form className="panel" onSubmit={create}><label>Tiêu đề<input name="title" required maxLength={160} /></label><label>Trình độ<select name="level">{['A1','A2','B1','B2','C1','C2'].map(l => <option key={l}>{l}</option>)}</select></label><button disabled={busy}>Tạo bản nháp</button></form></section>}
-      {space !== 'learn' && courses.map(c => <article className="panel" key={c.id}><span className="tag">{c.level} · {statuses[c.status] ?? c.status}</span><h3>{c.title}</h3>{c.reviewNote && <p>Lý do trả lại: {c.reviewNote}</p>}<ol>{c.lessons.map(l => <li key={l.id}><strong>{l.title}</strong><p>{l.instruction}</p></li>)}</ol>
+      {space === 'studio' && actor && <section><h2>Khóa học của tôi</h2><form className="panel" onSubmit={create}><label>Tiêu đề<input name="title" required maxLength={160} /></label><label>Trình độ<select name="level">{['A1','A2','B1','B2','C1','C2'].map(l => <option key={l}>{l}</option>)}</select></label><label>Mô tả ngắn<textarea name="summary" maxLength={2000} /></label><label>Mục tiêu<textarea name="objective" maxLength={1000} /></label><fieldset><legend>Chủ đề (tối đa 3)</legend>{topics.map(t => <label key={t.slug}><input type="checkbox" checked={selectedTopics.includes(t.slug)} disabled={!selectedTopics.includes(t.slug) && selectedTopics.length >= 3} onChange={() => toggleTopic(t.slug)} /> {t.name}</label>)}</fieldset><button disabled={busy}>Tạo bản nháp</button></form></section>}
+      {space !== 'learn' && courses.map(c => <article className="panel" key={c.id}><span className="tag">{c.level} · {statuses[c.status] ?? c.status}</span><h3>{c.title}</h3>{c.summary && <p className="breakable">{c.summary}</p>}{c.objective && <p className="breakable">Mục tiêu: {c.objective}</p>}{c.topics?.length > 0 && <p>{c.topics.map(t => t.name).join(' · ')}</p>}{c.reviewNote && <p>Lý do trả lại: {c.reviewNote}</p>}<ol>{c.lessons.map(l => <li key={l.id}><strong>{l.title}</strong><p>{l.instruction}</p></li>)}</ol>
         {space === 'studio' && ['Draft','ChangesRequested'].includes(c.status) && <><form onSubmit={e => { e.preventDefault(); const f = new FormData(e.currentTarget); mutate(`/studio/courses/${c.id}/lessons`, { revision: c.revision, title: f.get('title'), instruction: f.get('instruction') }); }}><label>Tên bài<input name="title" required maxLength={160} /></label><label>Nội dung<textarea name="instruction" required maxLength={4000} /></label><button disabled={busy}>Thêm bài</button></form><button className="secondary" disabled={busy || !c.lessons.length} onClick={() => mutate(`/studio/courses/${c.id}/submit`, { revision: c.revision })}>Gửi duyệt</button></>}
         {space === 'admin' && c.status === 'InReview' && <><button disabled={busy || !has('content.approve')} onClick={() => mutate(`/admin/courses/${c.id}/approve`, { revision: c.revision })}>Phê duyệt</button><form onSubmit={e => { e.preventDefault(); const f = new FormData(e.currentTarget); mutate(`/admin/courses/${c.id}/return`, { revision: c.revision, note: f.get('note') }); }}><label>Lý do yêu cầu sửa<textarea name="note" required maxLength={2000} /></label><button className="secondary" disabled={busy}>Trả lại</button></form></>}
         {space === 'admin' && c.status === 'Approved' && <button disabled={busy || !has('content.publish')} onClick={() => mutate(`/admin/courses/${c.id}/publish`, { revision: c.revision })}>Xuất bản</button>}

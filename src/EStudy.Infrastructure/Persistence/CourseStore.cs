@@ -7,8 +7,14 @@ namespace EStudy.Infrastructure.Persistence;
 
 internal sealed class CourseStore(StudyDbContext db) : ICourseRepository, ICourseQueries, IUnitOfWork
 {
-    public Task<CourseVersion?> FindAsync(Guid id, CancellationToken ct) => db.CourseVersions.Include(c => c.Lessons).SingleOrDefaultAsync(c => c.Id == id, ct);
-    public void Add(CourseVersion version) => db.CourseVersions.Add(version);
+    public Task<CourseVersion?> FindAsync(Guid id, CancellationToken ct) => db.CourseVersions.Include(c => c.Lessons).Include(c => c.Topics).SingleOrDefaultAsync(c => c.Id == id, ct);
+    public void Add(CourseVersion version)
+    {
+        // Topics are predefined seed rows: attach them as unchanged so EF only
+        // inserts the VersionTopics join rows, never duplicate Topic rows.
+        foreach (var topic in version.Topics) db.Attach(topic);
+        db.CourseVersions.Add(version);
+    }
     public async Task CommitAsync(CancellationToken ct)
     {
         try { await db.SaveChangesAsync(ct); }
@@ -43,7 +49,7 @@ internal sealed class CourseStore(StudyDbContext db) : ICourseRepository, ICours
     public Task<IReadOnlyList<CourseDto>> PendingAsync(CancellationToken ct) => ReadAsync(db.CourseVersions.Where(c => c.Status == PublicationStatus.InReview || c.Status == PublicationStatus.Approved), ct);
     private static async Task<IReadOnlyList<CourseDto>> ReadAsync(IQueryable<CourseVersion> source, CancellationToken ct)
     {
-        var rows = await source.AsNoTracking().OrderBy(c => c.Title).ThenBy(c => c.Id).Take(50).Include(c => c.Lessons).ToListAsync(ct);
+        var rows = await source.AsNoTracking().OrderBy(c => c.Title).ThenBy(c => c.Id).Take(50).Include(c => c.Lessons).Include(c => c.Topics).ToListAsync(ct);
         return rows.Select(CourseUseCases.ToDto).ToArray();
     }
 }
