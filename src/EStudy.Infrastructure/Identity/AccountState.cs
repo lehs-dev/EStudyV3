@@ -5,8 +5,16 @@ public sealed class AccountState
 {
     private AccountState() { }
     internal static AccountState NewLearner(Guid userId, string? displayName, DateTimeOffset now) =>
-        new() { UserId = userId, DisplayName = displayName, AccountKind = "Learner",
-            ActivationState = "Active", ActivatedAt = now, UpdatedAt = now, Rev = Guid.NewGuid() };
+        new()
+        {
+            UserId = userId,
+            DisplayName = displayName,
+            AccountKind = "Learner",
+            ActivationState = "Active",
+            ActivatedAt = now,
+            UpdatedAt = now,
+            Rev = Guid.NewGuid()
+        };
 
     public Guid UserId { get; private set; }
     public string? DisplayName { get; private set; }
