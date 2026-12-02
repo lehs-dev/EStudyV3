@@ -18,8 +18,8 @@ ID giữ theo phân tích trước; các rule dưới đây là đề xuất s�
 
 | ID | Quy tắc |
 |---|---|
-| BR-008 | Target course phải có ≥1 section và ≥1 lesson; starter tối giản ≥1 lesson trước submit. |
-| BR-009 | Lesson thuộc đúng một section/course version; starter trực thuộc version. |
+| BR-008 | Target course phải có ≥1 section và ≥1 lesson; starter tối giản ≥1 lesson trước submit. Bài thêm không chỉ section vào section mặc định "Bài học" (tự tạo khi cần; migration tạo sẵn cho version đã có bài). |
+| BR-009 | Lesson thuộc đúng một section của cùng course version; position liên tục 1..n trong mỗi section; section có position liên tục 1..n trong version. Không xóa section/lesson trong UC-19. |
 | BR-010 | Course có title và level bắt buộc; Summary (≤2000 ký tự) và Objective (≤1000 ký tự) tùy chọn; Topics tối đa 3, khác nhau, chỉ từ danh sách có sẵn. Lesson có trình độ, mục tiêu và loại nội dung. |
 | BR-011 | Exercise phải hợp lệ theo schema và có evaluator/đáp án nếu bắt buộc. |
 | BR-012 | Catalog chỉ Published, đã được approve. |
@@ -136,3 +136,7 @@ Guest đăng ký chỉ tạo Learner, email và password/confirmation bắt bu�
 - Remember Me mặc định tắt; ticket cố định 8 giờ, cookie session; nếu bật ticket 30 ngày, cookie persistent. Không sliding renewal. SecurityStamp kiểm tra tại mỗi request đã xác thực; quyền vẫn đọc DB như AUTH-009. Logout xóa cookie thiết bị hiện tại; reset thu hồi tất cả phiên cũ từ request tiếp theo, không auto-login.
 - Forgot Password trả 204 chung cho email hợp lệ; chỉ account email đã xác thực, eligible (không Teacher, không suspended/pending activation) nhận link 30 phút; throttle 3/15 phút/IP và theo account, single-process baseline. Reset dùng Identity token purpose riêng, một lần thành công; mật khẩu UC-01; hash/stamp atomic, không đổi grants, suspension, learning data hay account liên kết. SMTP gửi thông báo đổi mật khẩu sau commit. Không raw password/token trong log hoặc storage ngoài hash.
 - Teacher username login/recovery riêng ở Teacher Partnership; management account recovery/MFA và pre-account-takeover/distributed limits còn public gate. Auth Modal dùng chung đăng ký/đăng nhập/forgot/resend; link email có route riêng.
+
+### UC-03 — owner-approved
+
+Onboarding bắt buộc trước học, CEFR tự chọn A1–C2; một goal preset/custom ≤500, accent US/UK/null, 15 phút mặc định UI (5–180), IANA timezone browser + editable, ShowName mặc định hoặc Anonymous và alias ≤40. Legacy confirmed email eligible không đổi grants. Placement Test tổng quát chừa extension, chưa sinh score. Không auto backfill profile. Goal/timezone không hồi tố lịch sử. Privacy không đổi XP/rank. [UC-03 notes](../delivery/uc03-learning-profile.md).

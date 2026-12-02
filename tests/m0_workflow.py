@@ -303,9 +303,31 @@ def verify_workflow(url, env, sql_container, database):
     course = creator.post(edit + "/lessons", {
         "revision": course["revision"], "title": "Farewells", "instruction": "Say goodbye.",
     })
+    # UC-19: sections — both lessons landed in the default section.
+    assert len(course["sections"]) == 1 and course["sections"][0]["title"] == "Bài học"
+    assert course["sections"][0]["isDefault"] is True
+    assert [lesson["title"] for lesson in course["sections"][0]["lessons"]] == ["Greetings", "Farewells"]
+    assert [lesson["position"] for lesson in course["sections"][0]["lessons"]] == [1, 2]
+    course = creator.post(edit + "/sections", {"revision": course["revision"], "title": "Basics", "objective": "Start here."})
+    assert [s["title"] for s in course["sections"]] == ["Bài học", "Basics"]
+    default = course["sections"][0]
+    basics = course["sections"][1]
+    farewells = [lesson for lesson in course["lessons"] if lesson["title"] == "Farewells"][0]
+    course = creator.post(edit + f"/lessons/{farewells['id']}/move", {"revision": course["revision"], "sectionId": basics["id"], "position": 1})
+    assert [lesson["title"] for lesson in course["sections"][0]["lessons"]] == ["Greetings"]
+    assert [lesson["title"] for lesson in course["sections"][1]["lessons"]] == ["Farewells"]
+    course = creator.post(edit + f"/sections/{basics['id']}/rename", {"revision": course["revision"], "title": "Getting started", "objective": None})
+    assert course["sections"][1]["title"] == "Getting started"
+    course = creator.post(edit + "/sections/reorder", {"revision": course["revision"], "ids": [basics["id"], default["id"]]})
+    assert [s["title"] for s in course["sections"]] == ["Getting started", "Bài học"]
+    assert [lesson["title"] for lesson in course["lessons"]] == ["Farewells", "Greetings"]
+    # Reorder back so the published preview keeps the original lesson order.
+    course = creator.post(edit + "/sections/reorder", {"revision": course["revision"], "ids": [default["id"], basics["id"]]})
+    assert [lesson["title"] for lesson in course["lessons"]] == ["Greetings", "Farewells"]
+    print("PASS: UC-19 sections — default section, move, rename, reorder", flush=True)
     course = creator.post(edit + "/submit", {"revision": course["revision"]})
     assert course["status"] == "InReview" and course["reviewNote"] is None
-    assert [lesson["position"] for lesson in course["lessons"]] == [1, 2]
+    assert [lesson["title"] for lesson in course["lessons"]] == ["Greetings", "Farewells"]
     print("PASS: dual-role self-review blocked; different admin can return and creator can resubmit", flush=True)
 
     revision = {"revision": course["revision"]}

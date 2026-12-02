@@ -5,7 +5,7 @@ M = Must, S = Should, C = Could. Partial = starter subset; Planned = no implemen
 | FR | Capability | Priority | UC | Rules | Status |
 |---|---|---|---|---|---|
 | FR-01 | Register/login/logout, session protection | M | 01,02 | 001–004 | UC-01 merged; UC-02 feature branch: login/Remember Me, password recovery and session stamp revocation; see verification notes before release |
-| FR-02 | Learning Profile/onboarding | M | 03,14 | 005–007 | Planned |
+| FR-02 | Learning Profile/onboarding | M | 03,14 | 005–007 | UC-03 feature: mandatory onboarding/settings; UC-14 daily progress/snapshots pending |
 | FR-03 | Catalog public/filter/preview | M | 04 | 012 | Partial: public list, title search, Level filter, pagination, preview; Topic deferred to M2 |
 | FR-04 | Enrollment version | M | 05 | 019–020 | Partial: enroll pinned version + my enrollments list; session/progress are UC-06+ |
 | FR-05 | Learning session start/resume | M | 06,09 | 019–020,025 | Planned |
@@ -17,7 +17,7 @@ M = Must, S = Should, C = Could. Partial = starter subset; Planned = no implemen
 | FR-11 | AI assist | C | 16 | 053–059 | Deferred: architecture only, no integration M0–M7 |
 | FR-12 | Review/report | C | 17,29 | 048–051 | Planned |
 | FR-13 | Course draft | M | 18 | 010,013 | M2: draft có Summary/Objective tùy chọn và tối đa 3 Topics có sẵn (UC-18, PR #6) |
-| FR-14 | Section/lesson/block builder | M | 19,20 | 008–011 | Partial: add text lesson only |
+| FR-14 | Section/lesson/block builder | M | 19,20 | 008–011 | M2: add/rename section, add/edit lesson, reorder sections/lessons, move lesson across sections; default section "Bài học" (UC-19). Blocks chưa làm (UC-20). |
 | FR-15 | Media management | S | 21 | 017 | Planned |
 | FR-16 | Preview mode | M | 22 | 011,037 | Planned |
 | FR-17 | Review lifecycle | M | 23,26,27 | 012,018,045–047 | Partial: starter review and publication verified in M0 |

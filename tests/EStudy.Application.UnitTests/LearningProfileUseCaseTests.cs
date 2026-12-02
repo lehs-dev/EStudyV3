@@ -68,5 +68,6 @@ public sealed class LearningProfileUseCaseTests
         public Task<bool> CanUseLearnerProfileAsync(Guid userId, CancellationToken ct) => Task.FromResult(Eligible);
         public void Add(LearningProfile value) => profile = value;
         public Task CommitAsync(CancellationToken ct) { Commits++; return Task.CompletedTask; }
+        public Task CommitReorderAsync(Guid courseId, CancellationToken ct) => throw new NotSupportedException();
     }
 }

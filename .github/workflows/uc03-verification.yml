@@ -35,6 +35,11 @@ jobs:
             sleep 2
           done
           exit 1
+      - name: Upgrade populated UC19 database
+        run: |
+          database="EStudyM0UC03Upgrade"
+          export ConnectionStrings__StudyDb="Server=127.0.0.1,1433;Database=$database;User Id=sa;Password=$MSSQL_SA_PASSWORD;Encrypt=True;TrustServerCertificate=True"
+          python3 tests/uc03_upgrade.py --sql-container "$(docker compose ps -q sqlserver)" --database "$database"
       - name: Apply isolated migrations and test
         run: |
           for task in uc03_profile m0_workflow uc02_authentication uc01_registration; do
@@ -88,8 +93,8 @@ jobs:
       - run: dotnet restore EStudy.slnx
       - name: Format changed authored CSharp
         run: |
-          mapfile -t files < <(git diff --name-only d5d979909bba23ca1e50163012105a9d7050d7d0 HEAD | grep '\.cs$' | grep -v '/Migrations/')
-          dotnet format EStudy.slnx --no-restore --include "${files[@]}"
+          mapfile -t files < <(git diff --name-only e2d1428d3e38e0f9ffa293f7cd7565421ea67ee0 HEAD | grep '\.cs$' | grep -v '/Migrations/')
+          dotnet format EStudy.slnx --verify-no-changes --no-restore --include "${files[@]}"
           python3 - <<'PY'
           import pathlib, subprocess, base64
           for name in subprocess.check_output(["git", "diff", "--name-only"], text=True).splitlines():

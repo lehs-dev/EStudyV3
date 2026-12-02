@@ -5,9 +5,10 @@ using EStudy.Domain.Common;
 
 namespace EStudy.Application.Content;
 
-public sealed record LessonDto(Guid Id, string Title, string Instruction, int Position);
+public sealed record LessonDto(Guid Id, Guid SectionId, string Title, string Instruction, int Position);
+public sealed record SectionDto(Guid Id, string Title, string? Objective, int Position, bool IsDefault, IReadOnlyList<LessonDto> Lessons);
 public sealed record TopicDto(string Slug, string Name);
-public sealed record CourseDto(Guid Id, Guid CourseId, string Title, string Level, string Status, Guid Revision, string? ReviewNote, IReadOnlyList<LessonDto> Lessons, string? Summary = null, string? Objective = null, IReadOnlyList<TopicDto>? Topics = null);
+public sealed record CourseDto(Guid Id, Guid CourseId, string Title, string Level, string Status, Guid Revision, string? ReviewNote, IReadOnlyList<LessonDto> Lessons, string? Summary = null, string? Objective = null, IReadOnlyList<TopicDto>? Topics = null, IReadOnlyList<SectionDto>? Sections = null);
 public sealed record CatalogItem(Guid Id, string Title, string Level, DateTimeOffset? PublishedAt);
 public sealed record CatalogFilter(ProficiencyLevel? Level, string? Search, int Page);
 public sealed record CatalogPage(IReadOnlyList<CatalogItem> Items, int Total, int Page, int PageSize, int TotalPages);
@@ -98,8 +99,46 @@ public sealed class CourseUseCases(ICourseRepository repository, ICourseQueries 
         }
         return topics;
     }
-    public Task<CourseDto> AddLessonAsync(Actor actor, Guid id, Guid revision, string title, string instruction, CancellationToken ct) =>
-        MutateAsync(actor, id, revision, Permissions.Create, true, c => c.AddLesson(Guid.NewGuid(), title, instruction, Guid.NewGuid()), ct);
+    public Task<CourseDto> AddSectionAsync(Actor actor, Guid id, Guid revision, string title, string? objective, CancellationToken ct) =>
+        MutateAsync(actor, id, revision, Permissions.Create, true, c => c.AddSection(Guid.NewGuid(), title, objective, Guid.NewGuid()), ct);
+    public Task<CourseDto> RenameSectionAsync(Actor actor, Guid id, Guid sectionId, Guid revision, string title, string? objective, CancellationToken ct) =>
+        MutateAsync(actor, id, revision, Permissions.Create, true, c => c.RenameSection(sectionId, title, objective, Guid.NewGuid()), ct);
+    public Task<CourseDto> AddLessonAsync(Actor actor, Guid id, Guid revision, string title, string instruction, CancellationToken ct, Guid? sectionId = null) =>
+        MutateAsync(actor, id, revision, Permissions.Create, true, c => c.AddLesson(Guid.NewGuid(), title, instruction, Guid.NewGuid(), sectionId, Guid.NewGuid()), ct);
+    public Task<CourseDto> EditLessonAsync(Actor actor, Guid id, Guid lessonId, Guid revision, string title, string instruction, CancellationToken ct) =>
+        MutateAsync(actor, id, revision, Permissions.Create, true, c => c.EditLesson(lessonId, title, instruction, Guid.NewGuid()), ct);
+    public Task<CourseDto> ReorderSectionsAsync(Actor actor, Guid id, Guid revision, IReadOnlyList<Guid> sectionIds, CancellationToken ct) =>
+        MutateAsync(actor, id, revision, Permissions.Create, true, c =>
+        {
+            ValidateOrder(sectionIds, c.Sections.Select(s => s.Id).ToArray());
+            c.ReorderSections(sectionIds, Guid.NewGuid());
+        }, ct, reorderCommit: true);
+    public Task<CourseDto> ReorderLessonsAsync(Actor actor, Guid id, Guid sectionId, Guid revision, IReadOnlyList<Guid> lessonIds, CancellationToken ct) =>
+        MutateAsync(actor, id, revision, Permissions.Create, true, c =>
+        {
+            var section = c.Sections.FirstOrDefault(s => s.Id == sectionId)
+                ?? throw new UseCaseException(404, "content.not_found", "Section not found.");
+            ValidateOrder(lessonIds, section.Lessons.Select(l => l.Id).ToArray());
+            c.ReorderLessons(sectionId, lessonIds, Guid.NewGuid());
+        }, ct, reorderCommit: true);
+    public Task<CourseDto> MoveLessonAsync(Actor actor, Guid id, Guid lessonId, Guid revision, Guid targetSectionId, int? position, CancellationToken ct) =>
+        MutateAsync(actor, id, revision, Permissions.Create, true, c =>
+        {
+            var lesson = c.Lessons.FirstOrDefault(l => l.Id == lessonId)
+                ?? throw new UseCaseException(404, "content.not_found", "Lesson not found.");
+            var target = c.Sections.FirstOrDefault(s => s.Id == targetSectionId)
+                ?? throw new UseCaseException(404, "content.not_found", "Section not found.");
+            var source = c.Sections.First(s => s.Id == lesson.SectionId);
+            var maxPosition = source == target ? target.Lessons.Count : target.Lessons.Count + 1;
+            if (position.HasValue && (position.Value < 1 || position.Value > maxPosition))
+                throw new UseCaseException(400, "content.invalid_position", "Position is out of range.");
+            c.MoveLesson(lessonId, targetSectionId, position, Guid.NewGuid());
+        }, ct, reorderCommit: true);
+    private static void ValidateOrder(IReadOnlyList<Guid>? ids, Guid[] existing)
+    {
+        if (ids is null || ids.Count != existing.Length || ids.Distinct().Count() != ids.Count || ids.Except(existing).Any())
+            throw new UseCaseException(400, "content.invalid_order", "The ordered list must contain each item exactly once.");
+    }
     public Task<CourseDto> SubmitAsync(Actor actor, Guid id, Guid revision, CancellationToken ct) =>
         MutateAsync(actor, id, revision, Permissions.Create, true, c => c.SubmitForReview(Guid.NewGuid()), ct);
     public Task<CourseDto> ApproveAsync(Actor actor, Guid id, Guid revision, CancellationToken ct) =>
@@ -108,20 +147,23 @@ public sealed class CourseUseCases(ICourseRepository repository, ICourseQueries 
         MutateAsync(actor, id, revision, Permissions.Review, false, c => c.RequestChanges(actor.Id, note, Guid.NewGuid()), ct);
     public Task<CourseDto> PublishAsync(Actor actor, Guid id, Guid revision, CancellationToken ct) =>
         MutateAsync(actor, id, revision, Permissions.Publish, false, c => c.Publish(clock.GetUtcNow(), Guid.NewGuid()), ct);
-    private async Task<CourseDto> MutateAsync(Actor actor, Guid id, Guid revision, string permission, bool ownerOnly, Action<CourseVersion> change, CancellationToken ct)
+    private async Task<CourseDto> MutateAsync(Actor actor, Guid id, Guid revision, string permission, bool ownerOnly, Action<CourseVersion> change, CancellationToken ct, bool reorderCommit = false)
     {
         if (ownerOnly) Require(actor, permission); else RequireAdmin(actor, permission);
         var course = await repository.FindAsync(id, ct);
         if (course is null || (ownerOnly && course.AuthorId != actor.Id)) throw new UseCaseException(404, "content.not_found", "Course not found.");
         if (revision != course.Revision) throw new UseCaseException(409, "content.stale_revision", "Refresh the course and retry.");
         try { change(course); }
-        catch (DomainException ex) { throw new UseCaseException(409, ex.Code, ex.Message); }
-        await unitOfWork.CommitAsync(ct); return ToDto(course);
+        catch (DomainException ex) { throw new UseCaseException(ex.Code == "content.not_found" ? 404 : 409, ex.Code, ex.Message); }
+        if (reorderCommit) await unitOfWork.CommitReorderAsync(id, ct); else await unitOfWork.CommitAsync(ct);
+        return ToDto(course);
     }
     private static void Require(Actor actor, string permission)
     { if (!actor.Has(permission)) throw new UseCaseException(403, "access.denied", "Permission denied."); }
     private static void RequireAdmin(Actor actor, string permission) { Require(actor, Permissions.AdminAccess); Require(actor, permission); }
     public static CourseDto ToDto(CourseVersion c) => new(c.Id, c.CourseId, c.Title, c.Level.ToString(), c.Status.ToString(), c.Revision, c.ReviewNote,
-        c.Lessons.OrderBy(l => l.Position).Select(l => new LessonDto(l.Id, l.Title, l.Instruction, l.Position)).ToArray(),
-        c.Summary, c.Objective, c.Topics.OrderBy(t => t.Slug).Select(t => new TopicDto(t.Slug, t.Name)).ToArray());
+        c.Sections.OrderBy(s => s.Position).SelectMany(s => s.Lessons.OrderBy(l => l.Position)).Select(l => new LessonDto(l.Id, l.SectionId, l.Title, l.Instruction, l.Position)).ToArray(),
+        c.Summary, c.Objective, c.Topics.OrderBy(t => t.Slug).Select(t => new TopicDto(t.Slug, t.Name)).ToArray(),
+        c.Sections.OrderBy(s => s.Position).Select(s => new SectionDto(s.Id, s.Title, s.Objective, s.Position, s.IsDefault,
+            s.Lessons.OrderBy(l => l.Position).Select(l => new LessonDto(l.Id, l.SectionId, l.Title, l.Instruction, l.Position)).ToArray())).ToArray());
 }
