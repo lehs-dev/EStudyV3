@@ -218,6 +218,43 @@ public sealed class SessionUseCaseTests
     }
 
     [Fact]
+    public async Task StartCommitConflictRecordsLoserKey()
+    {
+        var store = ReadyStore();
+        var winner = Session.Create(Guid.NewGuid(), EnrollmentId, VersionId, Lesson1, SessionMode.Study,
+            "Greetings", "Say hello", Guid.NewGuid().ToString(), "hash", 80m, Guid.NewGuid(), Now);
+        store.Sessions.Add(winner);
+        store.RaceWinner = winner;
+        store.CommitFailure = new UseCaseException(409, "learning.session_exists", "A session is already open for this lesson.");
+        var key = Guid.NewGuid().ToString();
+        var dto = await Service(store).StartAsync(Learner(), EnrollmentId, Lesson1, "Study", key, false, default);
+        Assert.Equal(winner.Id, dto.Id);
+        Assert.Contains(store.Requests, r => r.RequestKey == key && r.SessionId == winner.Id);
+        // Retrying the loser's key now returns the same winner session.
+        var retry = await Service(store).StartAsync(Learner(), EnrollmentId, Lesson1, "Study", key, false, default);
+        Assert.Equal(winner.Id, retry.Id);
+        Assert.Single(store.Sessions);
+    }
+
+    [Fact]
+    public async Task StartCommitConflictDifferentModeReturns409()
+    {
+        var store = ReadyStore();
+        var winner = Session.Create(Guid.NewGuid(), EnrollmentId, VersionId, Lesson1, SessionMode.Test,
+            "Greetings", "Say hello", Guid.NewGuid().ToString(), "hash", 80m, Guid.NewGuid(), Now);
+        store.Sessions.Add(winner);
+        store.RaceWinner = winner;
+        store.CommitFailure = new UseCaseException(409, "learning.session_exists", "A session is already open for this lesson.");
+        var ex = await Assert.ThrowsAsync<UseCaseException>(() =>
+            Service(store).StartAsync(Learner(), EnrollmentId, Lesson1, "Study", Guid.NewGuid().ToString(), false, default));
+        Assert.Equal(409, ex.Status);
+        Assert.Equal("learning.session_mode_conflict", ex.Code);
+        Assert.Equal("Test", ex.Details?["existingMode"]?.ToString());
+        Assert.Single(store.Sessions);
+        Assert.Empty(store.Requests);
+    }
+
+    [Fact]
     public async Task StartCommitConflictReturnsWinnerSession()
     {
         var store = ReadyStore();
@@ -331,7 +368,17 @@ public sealed class SessionUseCaseTests
         public Task CommitAsync(CancellationToken ct)
         {
             Commits++;
-            if (CommitFailure is not null) throw CommitFailure;
+            if (CommitFailure is not null)
+            {
+                // One-shot: the race happens once; the retry commit that
+                // records the loser's key must succeed. A failed commit
+                // rolls back everything pending, like the real transaction.
+                var failure = CommitFailure;
+                CommitFailure = null;
+                _pending.Clear();
+                _pendingRequests.Clear();
+                throw failure;
+            }
             Sessions.AddRange(_pending);
             _pending.Clear();
             Requests.AddRange(_pendingRequests);

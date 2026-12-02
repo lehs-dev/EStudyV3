@@ -391,11 +391,12 @@ def verify_workflow(url, env, sql_container, database):
     assert session["lessonTitle"] == "Greetings" and session["lessonInstruction"] == "Say hello."
     assert other.post("/sessions", {"enrollmentId": enrollment["id"], "lessonId": lesson1, "mode": "Study", "requestKey": key, "forceNew": False})["id"] == session["id"]
     other.post("/sessions", {"enrollmentId": enrollment["id"], "lessonId": lesson1, "mode": "Test", "requestKey": key, "forceNew": False}, HTTPStatus.CONFLICT, "learning.conflicting_request")
-    assert other.post("/sessions", {"enrollmentId": enrollment["id"], "lessonId": lesson1, "mode": "Practice", "requestKey": str(uuid4()), "forceNew": False})["id"] == session["id"]
+    assert other.post("/sessions", {"enrollmentId": enrollment["id"], "lessonId": lesson1, "mode": "Study", "requestKey": str(uuid4()), "forceNew": False})["id"] == session["id"]
     resume_key = str(uuid4())
     assert other.post("/sessions", {"enrollmentId": enrollment["id"], "lessonId": lesson1, "mode": "Study", "requestKey": resume_key, "forceNew": False})["id"] == session["id"]
     other.post("/sessions", {"enrollmentId": enrollment["id"], "lessonId": lesson2, "mode": "Study", "requestKey": resume_key, "forceNew": False}, HTTPStatus.CONFLICT, "learning.conflicting_request")
-    other.post("/sessions", {"enrollmentId": enrollment["id"], "lessonId": lesson1, "mode": "Practice", "requestKey": str(uuid4()), "forceNew": False}, HTTPStatus.CONFLICT, "learning.session_mode_conflict")
+    conflict = other.post("/sessions", {"enrollmentId": enrollment["id"], "lessonId": lesson1, "mode": "Practice", "requestKey": str(uuid4()), "forceNew": False}, HTTPStatus.CONFLICT, "learning.session_mode_conflict")
+    assert conflict.get("existingMode") == "Study"
     restarted = other.post("/sessions", {"enrollmentId": enrollment["id"], "lessonId": lesson1, "mode": "Test", "requestKey": str(uuid4()), "forceNew": True})
     assert restarted["id"] != session["id"] and restarted["mode"] == "Test"
     assert other.request(f"/sessions/{session['id']}")["status"] == "Abandoned"

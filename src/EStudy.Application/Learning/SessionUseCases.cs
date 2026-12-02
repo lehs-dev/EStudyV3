@@ -97,9 +97,20 @@ public sealed class SessionUseCases(
         try { await unitOfWork.CommitAsync(ct); }
         catch (UseCaseException ex) when (ex.Code == "learning.session_exists")
         {
+            // A concurrent start committed first. The winner is returned
+            // only when its mode matches this request (P-02); a different
+            // mode is a 409, the same as the sequential flow. The loser's
+            // key is recorded against the winner before returning 200, so
+            // retrying that key later returns the same session instead of
+            // creating a new one after a restart.
             var winner = await repository.FindOpenAsync(enrollmentId, lessonId, ct);
-            if (winner is not null) return ToDto(winner);
-            throw;
+            if (winner is null) throw;
+            if (winner.Mode != sessionMode)
+                throw new UseCaseException(409, "learning.session_mode_conflict", "An open session for this lesson uses a different mode. Resume it or start over.",
+                    new Dictionary<string, object?> { ["existingMode"] = winner.Mode.ToString() });
+            repository.AddRequest(SessionStartRequest.Create(Guid.NewGuid(), enrollmentId, key, winner.Id, payloadHash, now));
+            var resolved = await CommitResolvingKeyConflict(enrollmentId, key, payloadHash, ct);
+            return resolved ?? ToDto(winner);
         }
         catch (UseCaseException ex) when (ex.Code == "learning.request_key_conflict")
         {
