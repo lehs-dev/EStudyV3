@@ -98,8 +98,7 @@ def verify(browser, base, width):
     assert writes[0]["revision"] is None and writes[0]["leaderboardDisplayMode"] == "Anonymous"
     assert not enroll_calls, "Completing onboarding must not enroll without a new explicit click"
     # Profile completion may refresh the catalog and close the previous preview.
-    if page.get_by_role("button", name="Xem trước").count():
-        page.get_by_role("button", name="Xem trước").click()
+    page.get_by_role("button", name="Xem trước").click()
     expect(page.get_by_text("Preview lesson", exact=True)).to_be_visible()
     page.get_by_role("button", name="Đăng ký học").click()
     expect(page.get_by_text("Đã đăng ký học.", exact=True)).to_be_visible()
