@@ -5,7 +5,9 @@ Base `/api/v1`. JSON camelCase, GUID ids, UTC ISO timestamps, status strings. Er
 | Method / path (starter) | Body / query | Auth / response |
 |---|---|---|
 | GET /auth/csrf | — | public; `{token}` |
-| POST /auth/register | email,password | public; 204 or 400 |
+| POST /auth/register | email,password,confirmPassword,displayName? | public; 204 generic accepted/duplicate, 400 invalid input, 429 limited; Learner only |
+| POST /auth/confirm-email | userId,token | public; 204 confirmed, 400 invalid/expired, 429 limited |
+| POST /auth/resend-confirmation | email | public; 204 generic, 400 invalid email, 429 limited |
 | POST /auth/login | email,password | public; 204 or 401 |
 | POST /auth/logout | {} | authenticated; 204 |
 | GET /auth/me | — | authenticated; id,permissions[] |
@@ -23,3 +25,5 @@ CourseDto: id, courseId, title, level, status, revision, reviewNote, lessons [{i
 
 ## Planned (not exposed)
 `POST /enrollments`, `POST /sessions`, `POST /sessions/{id}/answers`, `POST /sessions/{id}/complete`, `GET /progress`, `GET /vocabulary/due`, `POST /vocabulary/{id}/review`, `GET /studio/analytics`, `POST /studio/courses/{id}/versions`, admin `/roles`, `/role-assignments`, `/reports`, `/audit`. Define DTOs with schema before implementing. Answer/review/complete require idempotency key, payload hash, ownership and snapshot. Do not expose answers prior to response. API contract tests verify error shape and auth.
+
+UC-01 draft: verification link valid 24h, confirm before login; optional display name max 40, password 8–128 with uppercase/lowercase/digit/special character, confirmation must match; no auto-login. See [UC-01 implementation notes](../delivery/uc01-registration.md). Pending EF migration and runtime verification; contract not released.
