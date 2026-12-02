@@ -160,6 +160,13 @@ def revoke_approve(container, database, admin_id):
     )
 
 
+def assert_empty_catalog(session):
+    page = session.request(CATALOG)
+    assert page["items"] == []
+    assert page["total"] == 0 and page["page"] == 1
+    assert page["pageSize"] == 30 and page["totalPages"] == 0
+
+
 def verify_workflow(url, env, sql_container, database):
     guest, creator, other, admin = (Session(url) for _ in range(4))
     creator_login, other_login, admin_login = (
@@ -168,7 +175,7 @@ def verify_workflow(url, env, sql_container, database):
     )
     course_body = {"title": "M0 English for travel", "level": "A1"}
 
-    assert guest.request(CATALOG) == []
+    assert_empty_catalog(guest)
     for route in ("/auth/me", STUDIO, ADMIN):
         guest.request(route, HTTPStatus.UNAUTHORIZED)
     guest.post(STUDIO, course_body, HTTPStatus.UNAUTHORIZED)
@@ -226,7 +233,7 @@ def verify_workflow(url, env, sql_container, database):
                HTTPStatus.NOT_FOUND, "content.not_found")
     other.post(edit + "/submit", draft_revision, HTTPStatus.NOT_FOUND, "content.not_found")
     creator.post(edit + "/submit", draft_revision, HTTPStatus.CONFLICT, "content.empty_course")
-    assert guest.request(CATALOG) == []
+    assert_empty_catalog(guest)
     assert admin.request(ADMIN) == []
 
     course = creator.post(edit + "/lessons", draft_revision | lesson)
@@ -236,7 +243,7 @@ def verify_workflow(url, env, sql_container, database):
     revision = {"revision": course["revision"]}
     assert course["status"] == "InReview"
     assert admin.request(ADMIN) == [course]
-    assert guest.request(CATALOG) == []
+    assert_empty_catalog(guest)
     creator.post(edit + "/lessons", revision | lesson, HTTPStatus.CONFLICT, "content.not_editable")
     creator.post(review + "/approve", revision, HTTPStatus.FORBIDDEN, "access.denied")
     admin.post(review + "/publish", revision, HTTPStatus.CONFLICT, "content.invalid_transition")
@@ -254,7 +261,7 @@ def verify_workflow(url, env, sql_container, database):
     assert course["reviewNote"] == "Add a closing greeting."
     assert creator.request(STUDIO) == [course]
     assert admin.request(ADMIN) == []
-    assert guest.request(CATALOG) == []
+    assert_empty_catalog(guest)
     course = creator.post(edit + "/lessons", {
         "revision": course["revision"], "title": "Farewells", "instruction": "Say goodbye.",
     })
@@ -279,7 +286,7 @@ def verify_workflow(url, env, sql_container, database):
     course = admin.post(review + "/approve", revision)
     assert course["status"] == "Approved"
     assert admin.request(ADMIN) == [course]
-    assert guest.request(CATALOG) == []
+    assert_empty_catalog(guest)
     course = admin.post(review + "/publish", {"revision": course["revision"]})
     assert course["status"] == "Published"
     creator.post(edit + "/lessons", {"revision": course["revision"]} | lesson,
@@ -287,9 +294,17 @@ def verify_workflow(url, env, sql_container, database):
     assert creator.request(STUDIO) == [course]
     assert admin.request(ADMIN) == []
     catalog = guest.request(CATALOG)
-    assert len(catalog) == 1 and catalog[0]["id"] == course_id
-    assert catalog[0]["title"] == course_body["title"] and catalog[0]["publishedAt"]
-    assert catalog[0]["level"] == course_body["level"]
+    assert catalog["total"] == 1 and catalog["page"] == 1
+    assert catalog["pageSize"] == 30 and catalog["totalPages"] == 1
+    assert len(catalog["items"]) == 1 and catalog["items"][0]["id"] == course_id
+    assert catalog["items"][0]["title"] == course_body["title"] and catalog["items"][0]["publishedAt"]
+    assert catalog["items"][0]["level"] == course_body["level"]
+    assert guest.request(CATALOG + "?level=A1")["total"] == 1
+    assert guest.request(CATALOG + "?level=B1")["items"] == []
+    assert guest.request(CATALOG + "?q=travel")["total"] == 1
+    preview = guest.request(f"{CATALOG}/{course_id}")
+    assert [lesson["title"] for lesson in preview["lessons"]] == ["Greetings", "Farewells"]
+    assert "instruction" not in json.dumps(preview)
     other.request("/auth/logout", HTTPStatus.BAD_REQUEST, {})
     assert other.request("/auth/me")["id"] == other_id
     other.post("/auth/logout", {}, HTTPStatus.NO_CONTENT)
