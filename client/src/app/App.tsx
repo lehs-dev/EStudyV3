@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { FormEvent } from 'react';
-import { AuthPage } from './AuthPage';
+import { AuthModal, AuthPage } from './AuthPage';
+import type { ModalMode } from './AuthPage';
 import { api, ApiError } from '../shared/api';
 import type { Actor, Course, CatalogItem, CatalogPage, CoursePreview } from '../shared/api';
 type Space = 'learn' | 'studio' | 'admin';
@@ -8,14 +9,21 @@ const statuses: Record<string, string> = { Draft: 'Bản nháp', InReview: 'Ch�
 const message = (e: unknown) => e instanceof Error ? e.message : 'Có lỗi xảy ra.';
 export function App() {
   switch (window.location.pathname) {
-    case '/register': return <AuthPage mode="register" />;
-    case '/login': return <AuthPage mode="login" />;
     case '/confirm-email': return <AuthPage mode="confirm-email" />;
-    case '/resend-confirmation': return <AuthPage mode="resend-confirmation" />;
+    case '/reset-password': return <AuthPage mode="reset-password" />;
     default: return <Workspace />;
   }
 }
 function Workspace() {
+  const [authMode, setAuthMode] = useState<ModalMode | null>(() => {
+    const route = window.location.pathname.slice(1);
+    return route === 'login' || route === 'register' || route === 'forgot-password' || route === 'resend-confirmation' ? route : null;
+  });
+  const closeAuth = () => {
+    setAuthMode(null);
+    if (['/login', '/register', '/forgot-password', '/resend-confirmation'].includes(window.location.pathname))
+      window.history.replaceState(null, '', '/');
+  };
   const [actor, setActor] = useState<Actor | null>(null);
   const [space, setSpace] = useState<Space>('learn');
   const [catalog, setCatalog] = useState<CatalogItem[]>([]);
@@ -76,7 +84,7 @@ function Workspace() {
   const applySearch = (event: FormEvent<HTMLFormElement>) => { event.preventDefault(); setCatalogPage(1); setSearch(searchInput.trim()); };
   const create = (event: FormEvent<HTMLFormElement>) => { event.preventDefault(); const form = new FormData(event.currentTarget); mutate('/studio/courses', { title: form.get('title'), level: form.get('level') }); };
   const select = (s: Space) => { setSpace(s); setNotice(''); };
-  return <div className="layout">
+  return <><div className="layout">
     <aside className="sidebar"><div className="brand"><span className="logo">E</span><div>EStudy<small>Learning platform</small></div></div><nav aria-label="Không gian làm việc">
       <button className={space === 'learn' ? 'active' : ''} onClick={() => select('learn')}>Khám phá học liệu</button>
       {has('content.create') && <button className={space === 'studio' ? 'active' : ''} onClick={() => select('studio')}>Creator Studio</button>}
@@ -85,7 +93,7 @@ function Workspace() {
     <main><header><span className="eyebrow">{space === 'learn' ? 'LEARNING SPACE' : space === 'studio' ? 'CREATOR STUDIO' : 'ADMIN PORTAL'}</span><button className="secondary" disabled={busy || loading} onClick={() => void run(async () => { await refreshActor(); await refresh(); })}>Làm mới</button></header>
       <section className="hero"><span className="eyebrow">EStudy / {space}</span><h1>{space === 'learn' ? 'Học một chút mỗi ngày.' : space === 'studio' ? 'Tạo học liệu của riêng bạn.' : 'Đảm bảo chất lượng học liệu.'}</h1><p>{space === 'learn' ? 'Khám phá các khóa học đã được duyệt và xuất bản.' : space === 'studio' ? 'Tạo bản nháp, thêm bài và gửi kiểm duyệt.' : 'Kiểm tra nội dung trước khi đưa lên catalog.'}</p></section>
       {error && <p role="alert" className="error">{error}</p>}{notice && <p role="status" className="notice">{notice}</p>}
-      {!actor ? <section className="panel"><h2>Tài khoản</h2><p>Đăng ký để bắt đầu học và lưu tiến độ.</p><div className="actions"><a className="auth-action" href="/register">Đăng ký</a><a href="/login">Đăng nhập</a></div></section> : <div className="session"><span>Đã đăng nhập · {actor.permissions.length ? 'Có quyền bổ sung' : 'Learner'}</span><button className="secondary" disabled={busy} onClick={() => void run(async () => { await api('/auth/logout', {}); setActor(null); select('learn'); })}>Đăng xuất</button></div>}
+      {!actor ? <section className="panel"><h2>Tài khoản</h2><p>Đăng ký để bắt đầu học và lưu tiến độ.</p><div className="actions"><button type="button" onClick={() => setAuthMode('register')}>Đăng ký</button><button type="button" className="secondary" onClick={() => setAuthMode('login')}>Đăng nhập</button></div></section> : <div className="session"><span>Đã đăng nhập · {actor.permissions.length ? 'Có quyền bổ sung' : 'Learner'}</span><button className="secondary" disabled={busy} onClick={() => void run(async () => { await api('/auth/logout', {}); setActor(null); select('learn'); })}>Đăng xuất</button></div>}
       {loading && <p role="status">Đang tải dữ liệu…</p>}
       {space === 'learn' && <section><h2>Catalog</h2>
         <form className="panel" onSubmit={applySearch}><label>Tìm khóa học<input type="search" value={searchInput} onChange={e => setSearchInput(e.target.value)} maxLength={160} placeholder="Tìm theo tên khóa học" aria-label="Tìm khóa học theo tên" /></label><label>Trình độ<select value={levelFilter} onChange={e => { setLevelFilter(e.target.value); setCatalogPage(1); }} aria-label="Lọc theo trình độ"><option value="">Tất cả trình độ</option>{['A1', 'A2', 'B1', 'B2', 'C1', 'C2'].map(l => <option key={l} value={l}>{l}</option>)}</select></label><div className="actions"><button disabled={busy || loading}>Tìm</button>{(levelFilter || search) && <button type="button" className="secondary" disabled={busy || loading} onClick={() => { setLevelFilter(''); setSearchInput(''); setSearch(''); setCatalogPage(1); }}>Xóa bộ lọc</button>}</div></form>
@@ -101,5 +109,7 @@ function Workspace() {
         {space === 'admin' && c.status === 'InReview' && <><button disabled={busy || !has('content.approve')} onClick={() => mutate(`/admin/courses/${c.id}/approve`, { revision: c.revision })}>Phê duyệt</button><form onSubmit={e => { e.preventDefault(); const f = new FormData(e.currentTarget); mutate(`/admin/courses/${c.id}/return`, { revision: c.revision, note: f.get('note') }); }}><label>Lý do yêu cầu sửa<textarea name="note" required maxLength={2000} /></label><button className="secondary" disabled={busy}>Trả lại</button></form></>}
         {space === 'admin' && c.status === 'Approved' && <button disabled={busy || !has('content.publish')} onClick={() => mutate(`/admin/courses/${c.id}/publish`, { revision: c.revision })}>Xuất bản</button>}
       </article>)}
-    </main></div>;
+    </main></div>
+    {authMode && <AuthModal mode={authMode} onNavigate={setAuthMode} onClose={closeAuth} onAuthenticated={() => { closeAuth(); void refreshActor(); }} />}
+  </>;
 }
