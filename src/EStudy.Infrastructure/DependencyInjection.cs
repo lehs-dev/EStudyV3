@@ -1,6 +1,7 @@
 using EStudy.Application.Common;
 using EStudy.Application.Content;
 using EStudy.Application.Identity;
+using EStudy.Application.Learning;
 using EStudy.Infrastructure.Identity;
 using EStudy.Infrastructure.Persistence;
 using Microsoft.AspNetCore.Identity;
@@ -72,6 +73,10 @@ public static class DependencyInjection
         services.AddScoped<ICourseQueries>(s => s.GetRequiredService<CourseStore>());
         services.AddScoped<IUnitOfWork>(s => s.GetRequiredService<CourseStore>());
         services.AddScoped<CourseUseCases>();
+        services.AddScoped<EnrollmentStore>();
+        services.AddScoped<IEnrollmentRepository>(s => s.GetRequiredService<EnrollmentStore>());
+        services.AddScoped<IEnrollmentQueries>(s => s.GetRequiredService<EnrollmentStore>());
+        services.AddScoped<EnrollmentUseCases>();
         services.AddSingleton(TimeProvider.System);
         return services;
     }

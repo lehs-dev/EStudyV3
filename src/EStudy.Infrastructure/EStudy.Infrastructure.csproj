@@ -1,5 +1,6 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <ItemGroup>
+    <InternalsVisibleTo Include="EStudy.Infrastructure.UnitTests" />
     <ProjectReference Include="../EStudy.Application/EStudy.Application.csproj" />
     <ProjectReference Include="../EStudy.Domain/EStudy.Domain.csproj" />
     <PackageReference Include="Microsoft.Data.SqlClient" />
