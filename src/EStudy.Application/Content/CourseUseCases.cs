@@ -6,7 +6,8 @@ using EStudy.Domain.Common;
 namespace EStudy.Application.Content;
 
 public sealed record LessonDto(Guid Id, string Title, string Instruction, int Position);
-public sealed record CourseDto(Guid Id, Guid CourseId, string Title, string Level, string Status, Guid Revision, string? ReviewNote, IReadOnlyList<LessonDto> Lessons);
+public sealed record TopicDto(string Slug, string Name);
+public sealed record CourseDto(Guid Id, Guid CourseId, string Title, string Level, string Status, Guid Revision, string? ReviewNote, IReadOnlyList<LessonDto> Lessons, string? Summary = null, string? Objective = null, IReadOnlyList<TopicDto>? Topics = null);
 public sealed record CatalogItem(Guid Id, string Title, string Level, DateTimeOffset? PublishedAt);
 public sealed record CatalogFilter(ProficiencyLevel? Level, string? Search, int Page);
 public sealed record CatalogPage(IReadOnlyList<CatalogItem> Items, int Total, int Page, int PageSize, int TotalPages);
@@ -68,15 +69,34 @@ public sealed class CourseUseCases(ICourseRepository repository, ICourseQueries 
     { Require(actor, Permissions.Create); return queries.OwnAsync(actor.Id, ct); }
     public Task<IReadOnlyList<CourseDto>> PendingAsync(Actor actor, CancellationToken ct)
     { RequireAdmin(actor, Permissions.Review); return queries.PendingAsync(ct); }
-    public async Task<CourseDto> CreateAsync(Actor actor, string title, string level, CancellationToken ct)
+    public async Task<CourseDto> CreateAsync(Actor actor, string title, string level, CancellationToken ct,
+        string? summary = null, string? objective = null, IReadOnlyList<string>? topicSlugs = null)
     {
         Require(actor, Permissions.Create);
         if (!TryParseLevel(level, out var parsed))
             throw new UseCaseException(400, "content.invalid_level", "Choose A1–C2.");
+        var topics = ResolveTopics(topicSlugs);
         CourseVersion course;
-        try { course = CourseVersion.Create(Guid.NewGuid(), Guid.NewGuid(), actor.Id, title, parsed, Guid.NewGuid()); }
+        try { course = CourseVersion.Create(Guid.NewGuid(), Guid.NewGuid(), actor.Id, title, parsed, Guid.NewGuid(), summary, objective, topics); }
         catch (DomainException ex) { throw new UseCaseException(400, ex.Code, ex.Message); }
         repository.Add(course); await unitOfWork.CommitAsync(ct); return ToDto(course);
+    }
+    private static IReadOnlyList<Topic> ResolveTopics(IReadOnlyList<string>? topicSlugs)
+    {
+        if (topicSlugs is null || topicSlugs.Count == 0) return [];
+        var normalized = topicSlugs.Select(s => s?.Trim().ToLowerInvariant()).ToArray();
+        if (normalized.Any(string.IsNullOrWhiteSpace) || normalized.Distinct().Count() != normalized.Length)
+            throw new UseCaseException(400, "content.invalid_topic", "Topics must be distinct.");
+        if (normalized.Length > Topic.MaxPerCourse)
+            throw new UseCaseException(400, "content.invalid_topic", $"Choose at most {Topic.MaxPerCourse} topics.");
+        var topics = new List<Topic>();
+        foreach (var slug in normalized)
+        {
+            if (!Topic.TryFromSlug(slug, out var topic))
+                throw new UseCaseException(400, "content.invalid_topic", $"Unknown topic: {slug}. Choose from the predefined list.");
+            topics.Add(topic);
+        }
+        return topics;
     }
     public Task<CourseDto> AddLessonAsync(Actor actor, Guid id, Guid revision, string title, string instruction, CancellationToken ct) =>
         MutateAsync(actor, id, revision, Permissions.Create, true, c => c.AddLesson(Guid.NewGuid(), title, instruction, Guid.NewGuid()), ct);
@@ -102,5 +122,6 @@ public sealed class CourseUseCases(ICourseRepository repository, ICourseQueries 
     { if (!actor.Has(permission)) throw new UseCaseException(403, "access.denied", "Permission denied."); }
     private static void RequireAdmin(Actor actor, string permission) { Require(actor, Permissions.AdminAccess); Require(actor, permission); }
     public static CourseDto ToDto(CourseVersion c) => new(c.Id, c.CourseId, c.Title, c.Level.ToString(), c.Status.ToString(), c.Revision, c.ReviewNote,
-        c.Lessons.OrderBy(l => l.Position).Select(l => new LessonDto(l.Id, l.Title, l.Instruction, l.Position)).ToArray());
+        c.Lessons.OrderBy(l => l.Position).Select(l => new LessonDto(l.Id, l.Title, l.Instruction, l.Position)).ToArray(),
+        c.Summary, c.Objective, c.Topics.OrderBy(t => t.Slug).Select(t => new TopicDto(t.Slug, t.Name)).ToArray());
 }
