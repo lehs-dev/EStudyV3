@@ -1,4 +1,4 @@
-"""Verify additive UC03 migration over populated UC19 baseline; new isolated test DB only."""
+"""Verify additive UC03 migration over populated UC06 baseline; new isolated test DB only."""
 import argparse
 import os
 import re
@@ -7,7 +7,7 @@ from m0_workflow import ROOT, require_isolated_db
 from uc01_registration import sql
 from uuid import uuid4
 
-BASELINE = "20261202223814_AddCourseSections"
+BASELINE = "20261202231526_AddSessions"
 
 
 def migrate(target=None):
@@ -50,6 +50,15 @@ def main():
         INSERT learning.Enrollments (Id,UserId,CourseVersionId,Status,EnrolledAt,Revision)
         VALUES ('{enrollment}','{user}','{version}','Active',SYSDATETIMEOFFSET(),'{revision}');
     """)
+    session, request_id, request_key = [str(uuid4()) for _ in range(3)]
+    sql(opts.sql_container, opts.database, f"""
+        INSERT learning.Sessions (Id,EnrollmentId,CourseVersionId,LessonId,Mode,Status,Cursor,EffectivePassThreshold,
+            ThresholdSource,LessonTitle,LessonInstruction,StartRequestKey,StartPayloadHash,StartedAt,LastActivityAt,UpdatedAt,Revision)
+        VALUES ('{session}','{enrollment}','{version}','{lesson}','Study','Active',0,80,'Global','Legacy lesson','Legacy instruction',
+            '{request_key}',REPLICATE('a',64),SYSDATETIMEOFFSET(),SYSDATETIMEOFFSET(),SYSDATETIMEOFFSET(),'{revision}');
+        INSERT learning.SessionStartRequests (Id,EnrollmentId,RequestKey,SessionId,PayloadHash,CreatedAt)
+        VALUES ('{request_id}','{enrollment}','{request_key}','{session}',REPLICATE('a',64),SYSDATETIMEOFFSET());
+    """)
     migrate()
     sql(opts.sql_container, opts.database, f"""
         IF EXISTS (SELECT 1 FROM [identity].[LearningProfiles])
@@ -68,8 +77,12 @@ def main():
             OR NOT EXISTS (SELECT 1 FROM learning.Enrollments WHERE Id='{enrollment}' AND UserId='{user}'
                 AND CourseVersionId='{version}' AND Status='Active' AND Revision='{revision}')
             THROW 51005, 'Published content or enrollment changed.', 1;
+        IF NOT EXISTS (SELECT 1 FROM learning.Sessions WHERE Id='{session}' AND EnrollmentId='{enrollment}' AND LessonId='{lesson}'
+            AND Revision='{revision}' AND Status='Active' AND LessonInstruction='Legacy instruction' AND EffectivePassThreshold=80)
+            OR NOT EXISTS (SELECT 1 FROM learning.SessionStartRequests WHERE Id='{request_id}' AND SessionId='{session}' AND RequestKey='{request_key}')
+            THROW 51006, 'Session or idempotency record changed.', 1;
     """)
-    print("PASS: UC19 populated database upgrade preserved account, grants, publication, section/lesson, enrollment and did not invent profiles")
+    print("PASS: UC06 populated database upgrade preserved account, grants, publication, section/lesson, enrollment, session and request key; no invented profiles")
 
 
 if __name__ == "__main__":
