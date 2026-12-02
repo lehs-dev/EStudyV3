@@ -26,6 +26,8 @@ builder.Services.ConfigureApplicationCookie(o =>
 builder.Services.AddRateLimiter(o =>
 {
     o.RejectionStatusCode = 429;
+    o.AddPolicy("confirmation-resend", context => RateLimitPartition.GetFixedWindowLimiter(context.Connection.RemoteIpAddress?.ToString() ?? "unknown",
+        _ => new FixedWindowRateLimiterOptions { PermitLimit = 3, Window = TimeSpan.FromMinutes(15), QueueLimit = 0 }));
     o.AddPolicy("credentials", context => RateLimitPartition.GetFixedWindowLimiter(context.Connection.RemoteIpAddress?.ToString() ?? "unknown",
         _ => new FixedWindowRateLimiterOptions { PermitLimit = 12, Window = TimeSpan.FromMinutes(1), QueueLimit = 0 }));
 });
@@ -71,11 +73,21 @@ api.MapGet("/auth/csrf", (HttpContext ctx, IAntiforgery antiforgery) =>
     ctx.Response.Headers.CacheControl = "no-store";
     return Results.Ok(new { token = antiforgery.GetAndStoreTokens(ctx).RequestToken });
 });
-api.MapPost("/auth/register", async (Credentials input, IIdentityAccess identity, CancellationToken ct) =>
+api.MapPost("/auth/register", async (RegistrationInput input, RegistrationUseCases registration, CancellationToken ct) =>
 {
-    if (!ValidCredentials(input)) return Results.BadRequest(new { message = "Provide a valid email and password (12–128 characters)." });
-    return await identity.RegisterAsync(input.Email.Trim(), input.Password, ct) ? Results.NoContent() : Results.BadRequest(new { message = "Registration failed. Check credentials and password requirements." });
+    await registration.RegisterAsync(input, ct);
+    return Results.NoContent();
 }).RequireRateLimiting("credentials");
+api.MapPost("/auth/confirm-email", async (ConfirmEmailInput input, RegistrationUseCases registration, CancellationToken ct) =>
+{
+    await registration.ConfirmAsync(input.UserId, input.Token, ct);
+    return Results.NoContent();
+}).RequireRateLimiting("credentials");
+api.MapPost("/auth/resend-confirmation", async (ResendConfirmationInput input, RegistrationUseCases registration, CancellationToken ct) =>
+{
+    await registration.ResendAsync(input.Email, ct);
+    return Results.NoContent();
+}).RequireRateLimiting("confirmation-resend");
 api.MapPost("/auth/login", async (Credentials input, IIdentityAccess identity, CancellationToken ct) =>
 {
     if (!ValidCredentials(input)) return Results.Unauthorized();
@@ -105,13 +117,15 @@ admin.MapPost("/{id:guid}/publish", async (Guid id, RevisionInput input, ClaimsP
     await useCases.PublishAsync(await GetActor(user, identity, ct), id, input.Revision, ct));
 app.Run();
 
-static bool ValidCredentials(Credentials c) => c.Email is { Length: > 0 and <= 254 } && new System.ComponentModel.DataAnnotations.EmailAddressAttribute().IsValid(c.Email.Trim()) && c.Password is { Length: >= 12 and <= 128 };
+static bool ValidCredentials(Credentials c) => c.Email is { Length: > 0 and <= 254 } && new System.ComponentModel.DataAnnotations.EmailAddressAttribute().IsValid(c.Email.Trim()) && c.Password is { Length: >= 8 and <= 128 };
 static async Task<Actor> GetActor(ClaimsPrincipal principal, IIdentityAccess identity, CancellationToken ct)
 {
     if (Guid.TryParse(principal.FindFirstValue(ClaimTypes.NameIdentifier), out var id) && await identity.GetActorAsync(id, ct) is { } actor) return actor;
     throw new UseCaseException(401, "identity.invalid_session", "Sign in again.");
 }
 record Credentials(string Email, string Password);
+record ConfirmEmailInput(Guid UserId, string? Token);
+record ResendConfirmationInput(string? Email);
 record CreateCourse(string Title, string Level);
 record AddLesson(Guid Revision, string Title, string Instruction);
 record RevisionInput(Guid Revision);
