@@ -86,7 +86,8 @@ api.MapGet("/auth/me", async (ClaimsPrincipal principal, IIdentityAccess identit
 {
     var actor = await GetActor(principal, identity, ct); return Results.Ok(new { actor.Id, actor.Permissions });
 }).RequireAuthorization();
-api.MapGet("/catalog", (int? page, CourseUseCases useCases, CancellationToken ct) => useCases.CatalogAsync(page ?? 1, ct));
+api.MapGet("/catalog", (string? level, string? q, int? page, CourseUseCases useCases, CancellationToken ct) => useCases.CatalogAsync(level, q, page ?? 1, ct));
+api.MapGet("/catalog/{id:guid}", (Guid id, CourseUseCases useCases, CancellationToken ct) => useCases.PreviewAsync(id, ct));
 var studio = api.MapGroup("/studio/courses").RequireAuthorization();
 studio.MapGet("", async (ClaimsPrincipal user, IIdentityAccess identity, CourseUseCases useCases, CancellationToken ct) => await useCases.OwnAsync(await GetActor(user, identity, ct), ct));
 studio.MapPost("", async (CreateCourse input, ClaimsPrincipal user, IIdentityAccess identity, CourseUseCases useCases, CancellationToken ct) =>

@@ -20,7 +20,7 @@ ID giữ theo phân tích trước; các rule dưới đây là đề xuất s�
 |---|---|
 | BR-008 | Target course phải có ≥1 section và ≥1 lesson; starter tối giản ≥1 lesson trước submit. |
 | BR-009 | Lesson thuộc đúng một section/course version; starter trực thuộc version. |
-| BR-010 | Course/lesson có trình độ, mục tiêu và loại nội dung; starter chỉ title/level. |
+| BR-010 | Course có title và level bắt buộc; Summary (≤2000 ký tự) và Objective (≤1000 ký tự) tùy chọn; Topics tối đa 3, khác nhau, chỉ từ danh sách có sẵn. Lesson có trình độ, mục tiêu và loại nội dung. |
 | BR-011 | Exercise phải hợp lệ theo schema và có evaluator/đáp án nếu bắt buộc. |
 | BR-012 | Catalog chỉ Published, đã được approve. |
 | BR-013 | Teacher chỉ sửa nội dung thuộc quyền sở hữu/phạm vi được cấp; chỉ Admin phân công Teacher vào course khác. |

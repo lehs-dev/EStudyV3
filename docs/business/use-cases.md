@@ -124,9 +124,9 @@ Precondition, main flow, alternate/exception, postcondition (trạng thái cuố
 ## UC-18 — Tạo course
 **Actor:** Creator. **Trigger:** actor chọn tạo course. **Preconditions:** content.create.
 
-**Main flow / success outcome:** Tạo course identity + draft version.
+**Main flow / success outcome:** Tạo course identity + draft version với title và level bắt buộc; Summary (≤2000 ký tự) và Objective (≤1000 ký tự) tùy chọn, để trống thì lưu null; Topics tối đa 3, khác nhau, chỉ chọn từ danh sách có sẵn (grammar, vocabulary, speaking, listening, reading, writing, pronunciation, travel).
 
-**Exceptions / alternate:** Invalid title/level → 400. Khi lỗi không commit trạng thái dở dang. **Rules:** BR-010,013.
+**Exceptions / alternate:** Invalid title/level → 400; topic không có trong danh sách, trùng topic hoặc quá 3 topic → 400 (`content.invalid_topic`). Khi lỗi không commit trạng thái dở dang. **Rules:** BR-010,013.
 
 ## UC-19 — Tổ chức section/lesson
 **Actor:** Creator. **Trigger:** actor chọn tổ chức section/lesson. **Preconditions:** Owner + draft.

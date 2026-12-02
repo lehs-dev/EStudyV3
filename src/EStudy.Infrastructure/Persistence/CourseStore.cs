@@ -20,12 +20,30 @@ internal sealed class CourseStore(StudyDbContext db) : ICourseRepository, ICours
         try { await db.SaveChangesAsync(ct); }
         catch (DbUpdateConcurrencyException) { throw new UseCaseException(409, "content.concurrent_update", "Refresh the course and retry."); }
     }
-    public async Task<IReadOnlyList<CatalogItem>> CatalogAsync(int page, CancellationToken ct)
+    public async Task<CatalogPage> CatalogAsync(CatalogFilter filter, CancellationToken ct)
     {
-        var rows = await db.CourseVersions.AsNoTracking().Where(c => c.Status == PublicationStatus.Published)
-            .OrderByDescending(c => c.PublishedAt).ThenBy(c => c.Id).Skip((page - 1) * 30).Take(30)
+        const int pageSize = 30;
+        var query = db.CourseVersions.AsNoTracking().Where(c => c.Status == PublicationStatus.Published);
+        if (filter.Level.HasValue) query = query.Where(c => c.Level == filter.Level.Value);
+        // SQL Server default collation is case-insensitive; Contains maps to
+        // a parameterized LIKE, so search text cannot inject a pattern.
+        if (!string.IsNullOrWhiteSpace(filter.Search)) query = query.Where(c => c.Title.Contains(filter.Search!));
+        var total = await query.CountAsync(ct);
+        var page = Math.Clamp(filter.Page, 1, 1000);
+        var rows = await query.OrderByDescending(c => c.PublishedAt).ThenBy(c => c.Id).Skip((page - 1) * pageSize).Take(pageSize)
             .Select(c => new { c.Id, c.Title, c.Level, c.PublishedAt }).ToListAsync(ct);
-        return rows.Select(c => new CatalogItem(c.Id, c.Title, c.Level.ToString(), c.PublishedAt)).ToArray();
+        var totalPages = (total + pageSize - 1) / pageSize;
+        return new CatalogPage(rows.Select(c => new CatalogItem(c.Id, c.Title, c.Level.ToString(), c.PublishedAt)).ToArray(), total, page, pageSize, totalPages);
+    }
+    public async Task<CoursePreview?> PreviewAsync(Guid id, CancellationToken ct)
+    {
+        var course = await db.CourseVersions.AsNoTracking().Where(c => c.Id == id && c.Status == PublicationStatus.Published)
+            .Include(c => c.Lessons).SingleOrDefaultAsync(ct);
+        if (course is null) return null;
+        // Lesson titles only: Instruction (and any future exercise/answer
+        // fields) must never leave the server through this preview DTO.
+        return new CoursePreview(course.Id, course.CourseId, course.Title, course.Level.ToString(), course.PublishedAt,
+            course.Lessons.OrderBy(l => l.Position).Select(l => new PreviewLessonDto(l.Id, l.Title, l.Position)).ToArray());
     }
     public Task<IReadOnlyList<CourseDto>> OwnAsync(Guid authorId, CancellationToken ct) => ReadAsync(db.CourseVersions.Where(c => c.AuthorId == authorId), ct);
     public Task<IReadOnlyList<CourseDto>> PendingAsync(CancellationToken ct) => ReadAsync(db.CourseVersions.Where(c => c.Status == PublicationStatus.InReview || c.Status == PublicationStatus.Approved), ct);
