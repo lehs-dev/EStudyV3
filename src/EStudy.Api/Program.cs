@@ -28,6 +28,10 @@ builder.Services.AddRateLimiter(o =>
     o.RejectionStatusCode = 429;
     o.AddPolicy("confirmation-resend", context => RateLimitPartition.GetFixedWindowLimiter(context.Connection.RemoteIpAddress?.ToString() ?? "unknown",
         _ => new FixedWindowRateLimiterOptions { PermitLimit = 3, Window = TimeSpan.FromMinutes(15), QueueLimit = 0 }));
+    o.AddPolicy("registration", context => RateLimitPartition.GetFixedWindowLimiter(context.Connection.RemoteIpAddress?.ToString() ?? "unknown",
+        _ => new FixedWindowRateLimiterOptions { PermitLimit = 12, Window = TimeSpan.FromMinutes(1), QueueLimit = 0 }));
+    o.AddPolicy("confirmation", context => RateLimitPartition.GetFixedWindowLimiter(context.Connection.RemoteIpAddress?.ToString() ?? "unknown",
+        _ => new FixedWindowRateLimiterOptions { PermitLimit = 12, Window = TimeSpan.FromMinutes(1), QueueLimit = 0 }));
     o.AddPolicy("credentials", context => RateLimitPartition.GetFixedWindowLimiter(context.Connection.RemoteIpAddress?.ToString() ?? "unknown",
         _ => new FixedWindowRateLimiterOptions { PermitLimit = 12, Window = TimeSpan.FromMinutes(1), QueueLimit = 0 }));
 });
@@ -77,12 +81,12 @@ api.MapPost("/auth/register", async (RegistrationInput input, RegistrationUseCas
 {
     await registration.RegisterAsync(input, ct);
     return Results.NoContent();
-}).RequireRateLimiting("credentials");
+}).RequireRateLimiting("registration");
 api.MapPost("/auth/confirm-email", async (ConfirmEmailInput input, RegistrationUseCases registration, CancellationToken ct) =>
 {
     await registration.ConfirmAsync(input.UserId, input.Token, ct);
     return Results.NoContent();
-}).RequireRateLimiting("credentials");
+}).RequireRateLimiting("confirmation");
 api.MapPost("/auth/resend-confirmation", async (ResendConfirmationInput input, RegistrationUseCases registration, CancellationToken ct) =>
 {
     await registration.ResendAsync(input.Email, ct);
