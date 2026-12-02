@@ -23,7 +23,7 @@ M = Must, S = Should, C = Could. Partial = starter subset; Planned = no implemen
 | FR-17 | Review lifecycle | M | 23,26,27 | 012,018,045–047 | Partial: starter review and publication verified in M0 |
 | FR-18 | Versioning/archival | M/S | 24 | 014–016 | Partial: published immutable, branch/archive planned |
 | FR-19 | Creator analytics | S | 25 | 052 | Planned |
-| FR-20 | Dynamic role permission management | M | 28 | AUTH-001–012 | Partial: DB role grants + local seed only; Teacher actor separate, assignment/grants pending |
+| FR-20 | Dynamic role permission management | M | 28 | AUTH-001–012 | Partial: DB role grants + local seed only; Teacher role separate; Admin assignment approved, permission codes pending |
 | FR-21 | Admin audit and moderation | M | 28–30 | AUTH-008,051 | Planned |
 | FR-22 | Daily plan recommendation | S | 03,13,14 | 006,027 | Planned |
 | FR-23 | Grammar content + quiz | S | 07,20 | 011,059 | Planned |
@@ -32,3 +32,5 @@ M = Must, S = Should, C = Could. Partial = starter subset; Planned = no implemen
 Starter acceptance: register separate Creator and Admin accounts, grant permissions, create a draft with a text lesson, submit, return or approve, then publish. Public catalog shows only Published courses. The M0 report records checks for missing permissions, foreign ownership, self-review, stale revisions and missing CSRF tokens.
 
 Owner review 03/12/2026: FR-05/06/07 one open session per lesson, auto-pause 120s, latest valid attempt, threshold 80% overridable by scoped Teacher; FR-10/24 leaderboard daily/weekly/monthly/all-time, mandatory eligible participation with anonymous display option. FR-11 and AI-specific FR-24 functionality deferred beyond current M0–M7; no runtime AI dependency. Feature implementation status otherwise unchanged.
+
+Review 3: Teacher partnership application from Learner Settings, own/create course and Admin assignment (target; form and approval criteria pending). Creator is a legacy M0 role/authoring responsibility in target. Leaderboard Asia/Ho_Chi_Minh, ShowName default; SRS stages 0–6 approved. Implementation status unchanged.
