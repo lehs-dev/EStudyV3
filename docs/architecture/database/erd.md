@@ -305,12 +305,18 @@ AcceptedSubmissionId/latest attempt is approved and belongs to M3; acknowledgmen
 
 ```mermaid
 erDiagram
-  USER ||--o{ TEACHER_APPLICATIONS : applies
-  USER ||--o| TEACHER_PROFILES : partner_profile
+  LEARNER_ACCOUNT ||--o{ TEACHER_APPLICATIONS : applies
+  LEARNER_ACCOUNT ||--o| TEACHER_PROFILES : applicant_link
+  TEACHER_ACCOUNT ||--o| TEACHER_PROFILES : partner_profile
   TEACHER_APPLICATIONS ||--o| TEACHER_PROFILES : approved_from
-  USER ||--o{ COURSES : owns
-  USER ||--o{ COURSE_TEACHERS : assigned_teacher
+  TEACHER_PROFILES ||--o{ TEACHER_ACTIVATION_GRANTS : activates
+  LEARNER_ACCOUNT ||--o{ NOTIFICATIONS : receives
+  TEACHER_APPLICATIONS o|--o{ NOTIFICATIONS : decision
+  TEACHER_ACCOUNT ||--o{ COURSES : owns
+  TEACHER_ACCOUNT ||--o{ COURSE_TEACHERS : assigned_teacher
   COURSES ||--o{ COURSE_TEACHERS : scoped_scoring
 ```
 
-Teacher is a distinct role, not a second account. Admin assigns Teacher; Teachers may own courses. Application/profile design proposed, review criteria and exact grants pending; see dictionary M. Course/lesson threshold and session effective threshold pin approved.
+Teacher is a distinct role and separate login account (approved partnership review). Admin assigns Teacher; Teachers may own courses. Separate login, Admin decision, form fields, reapply and notification approved; physical activation design proposed, review criteria and exact grants pending; see dictionary M. Course/lesson threshold and session effective threshold pin approved.
+
+LearnerAccount and TeacherAccount in section 8 are two rows of dbo.AspNetUsers, not separate user tables; distinct IDs, credentials and workspace scope. Profile binds applicant to approved application and issued account. Pending activation prohibits login; notification has no password or bearer secret. Original Learner lifecycle after provisioning pending confirmation.
