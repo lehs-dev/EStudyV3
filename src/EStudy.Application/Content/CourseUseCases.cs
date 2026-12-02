@@ -8,6 +8,10 @@ namespace EStudy.Application.Content;
 public sealed record LessonDto(Guid Id, string Title, string Instruction, int Position);
 public sealed record CourseDto(Guid Id, Guid CourseId, string Title, string Level, string Status, Guid Revision, string? ReviewNote, IReadOnlyList<LessonDto> Lessons);
 public sealed record CatalogItem(Guid Id, string Title, string Level, DateTimeOffset? PublishedAt);
+public sealed record CatalogFilter(ProficiencyLevel? Level, string? Search, int Page);
+public sealed record CatalogPage(IReadOnlyList<CatalogItem> Items, int Total, int Page, int PageSize, int TotalPages);
+public sealed record PreviewLessonDto(Guid Id, string Title, int Position);
+public sealed record CoursePreview(Guid Id, Guid CourseId, string Title, string Level, DateTimeOffset? PublishedAt, IReadOnlyList<PreviewLessonDto> Lessons);
 public interface ICourseRepository
 {
     Task<CourseVersion?> FindAsync(Guid id, CancellationToken ct);
@@ -15,13 +19,39 @@ public interface ICourseRepository
 }
 public interface ICourseQueries
 {
-    Task<IReadOnlyList<CatalogItem>> CatalogAsync(int page, CancellationToken ct);
+    Task<CatalogPage> CatalogAsync(CatalogFilter filter, CancellationToken ct);
+    Task<CoursePreview?> PreviewAsync(Guid id, CancellationToken ct);
     Task<IReadOnlyList<CourseDto>> OwnAsync(Guid authorId, CancellationToken ct);
     Task<IReadOnlyList<CourseDto>> PendingAsync(CancellationToken ct);
 }
 public sealed class CourseUseCases(ICourseRepository repository, ICourseQueries queries, IUnitOfWork unitOfWork, TimeProvider clock)
 {
-    public Task<IReadOnlyList<CatalogItem>> CatalogAsync(int page, CancellationToken ct) => queries.CatalogAsync(Math.Clamp(page, 1, 1000), ct);
+    // UC-04 (FR-03, BR-012): public catalog. Guest and Learner see the same
+    // Published-only list. Level is A1-C2; Topic is intentionally not a
+    // filter here yet (owner decision: Level first, Topic later, M2).
+    public async Task<CatalogPage> CatalogAsync(string? level, string? search, int page, CancellationToken ct)
+    {
+        ProficiencyLevel? parsedLevel = null;
+        if (!string.IsNullOrWhiteSpace(level))
+        {
+            if (!Enum.TryParse<ProficiencyLevel>(level.Trim(), true, out var parsed) || !Enum.IsDefined(parsed))
+                throw new UseCaseException(400, "content.invalid_level", "Choose A1–C2.");
+            parsedLevel = parsed;
+        }
+        var query = string.IsNullOrWhiteSpace(search) ? null : search.Trim();
+        if (query is { Length: > 160 })
+            throw new UseCaseException(400, "content.invalid_search", "Search must contain 1 to 160 characters.");
+        return await queries.CatalogAsync(new CatalogFilter(parsedLevel, query, Math.Clamp(page, 1, 1000)), ct);
+    }
+    // UC-04 preview: Published only. Lesson titles only — no instruction,
+    // exercise content or answers. Unpublished/missing ids return 404 so
+    // the existence of unpublished content is not leaked.
+    public async Task<CoursePreview> PreviewAsync(Guid id, CancellationToken ct)
+    {
+        if (id == Guid.Empty) throw new UseCaseException(404, "content.not_found", "Course not found.");
+        return await queries.PreviewAsync(id, ct)
+            ?? throw new UseCaseException(404, "content.not_found", "Course not found.");
+    }
     public Task<IReadOnlyList<CourseDto>> OwnAsync(Actor actor, CancellationToken ct)
     { Require(actor, Permissions.Create); return queries.OwnAsync(actor.Id, ct); }
     public Task<IReadOnlyList<CourseDto>> PendingAsync(Actor actor, CancellationToken ct)

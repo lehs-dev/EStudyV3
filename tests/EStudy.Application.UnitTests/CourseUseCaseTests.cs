@@ -12,6 +12,16 @@ public sealed class CourseUseCaseTests
     { var store = new Store(); var service = Service(store); var c = await service.CreateAsync(Creator(), "Travel", "A1", default); var ex = await Assert.ThrowsAsync<UseCaseException>(() => service.AddLessonAsync(Creator(), c.Id, c.Revision, "Hello", "Say hello", default)); Assert.Equal(404, ex.Status); Assert.Equal(1, store.Commits); }
     [Fact] public async Task StaleRevisionDoesNotMutate()
     { var store = new Store(); var service = Service(store); var actor = Creator(); var c = await service.CreateAsync(actor, "Travel", "A1", default); var ex = await Assert.ThrowsAsync<UseCaseException>(() => service.AddLessonAsync(actor, c.Id, Guid.NewGuid(), "Hello", "Say hello", default)); Assert.Equal(409, ex.Status); Assert.Empty(store.Course!.Lessons); }
+    [Fact] public async Task CatalogRejectsInvalidLevel()
+    { var store = new Store(); var ex = await Assert.ThrowsAsync<UseCaseException>(() => Service(store).CatalogAsync("X9", null, 1, default)); Assert.Equal(400, ex.Status); Assert.Equal("content.invalid_level", ex.Code); }
+    [Fact] public async Task CatalogPassesLevelAndSearchToQuery()
+    { var store = new Store(); var page = await Service(store).CatalogAsync("b1", "  Travel  ", 0, default); Assert.Equal(ProficiencyLevel.B1, store.LastFilter!.Level); Assert.Equal("Travel", store.LastFilter.Search); Assert.Equal(1, store.LastFilter.Page); Assert.Same(store.Page, page); }
+    [Fact] public async Task CatalogRejectsOverlongSearch()
+    { var store = new Store(); var ex = await Assert.ThrowsAsync<UseCaseException>(() => Service(store).CatalogAsync(null, new string('a', 161), 1, default)); Assert.Equal(400, ex.Status); }
+    [Fact] public async Task PreviewMissingCourseReturns404()
+    { var store = new Store(); var ex = await Assert.ThrowsAsync<UseCaseException>(() => Service(store).PreviewAsync(Guid.NewGuid(), default)); Assert.Equal(404, ex.Status); Assert.Equal("content.not_found", ex.Code); }
+    [Fact] public async Task PreviewReturnsPublishedCourse()
+    { var store = new Store(); var id = Guid.NewGuid(); store.Preview = new CoursePreview(id, Guid.NewGuid(), "Travel", "B1", null, [new PreviewLessonDto(Guid.NewGuid(), "Hello", 1)]); var preview = await Service(store).PreviewAsync(id, default); Assert.Equal("Travel", preview.Title); Assert.Single(preview.Lessons); Assert.Equal("Hello", preview.Lessons[0].Title); }
     [Fact] public async Task AdminWithoutApprovePermissionCannotApprove()
     { var store = new Store(); var service = Service(store); var ex = await Assert.ThrowsAsync<UseCaseException>(() => service.ApproveAsync(new Actor(Guid.NewGuid(), new HashSet<string> { Permissions.AdminAccess, Permissions.Review }), Guid.NewGuid(), Guid.NewGuid(), default)); Assert.Equal(403, ex.Status); Assert.Equal(0, store.Commits); }
     private static Actor Creator() => new(Guid.NewGuid(), new HashSet<string> { Permissions.Create });
@@ -20,10 +30,14 @@ public sealed class CourseUseCaseTests
     {
         public CourseVersion? Course { get; private set; }
         public int Commits { get; private set; }
+        public CatalogFilter? LastFilter { get; private set; }
+        public CatalogPage Page { get; } = new([], 0, 1, 30, 0);
+        public CoursePreview? Preview { get; set; }
         public void Add(CourseVersion version) => Course = version;
         public Task<CourseVersion?> FindAsync(Guid id, CancellationToken ct) => Task.FromResult(Course?.Id == id ? Course : null);
         public Task CommitAsync(CancellationToken ct) { Commits++; return Task.CompletedTask; }
-        public Task<IReadOnlyList<CatalogItem>> CatalogAsync(int page, CancellationToken ct) => throw new NotSupportedException();
+        public Task<CatalogPage> CatalogAsync(CatalogFilter filter, CancellationToken ct) { LastFilter = filter; return Task.FromResult(Page); }
+        public Task<CoursePreview?> PreviewAsync(Guid id, CancellationToken ct) => Task.FromResult(Preview?.Id == id ? Preview : null);
         public Task<IReadOnlyList<CourseDto>> OwnAsync(Guid authorId, CancellationToken ct) => throw new NotSupportedException();
         public Task<IReadOnlyList<CourseDto>> PendingAsync(CancellationToken ct) => throw new NotSupportedException();
     }
