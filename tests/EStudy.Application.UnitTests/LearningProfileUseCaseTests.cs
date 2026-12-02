@@ -47,6 +47,21 @@ public sealed class LearningProfileUseCaseTests
     }
 
     [Fact]
+    public async Task Options_require_eligible_actor_but_not_completed_profile()
+    {
+        var options = await Service.OptionsAsync(actor, default);
+        Assert.Contains("UTC", options.TimeZones);
+        Assert.Contains("A1", options.Levels);
+        Assert.False(options.PlacementTestAvailable);
+        Assert.Equal(0, store.Commits);
+        store.Eligible = false;
+        var error = await Assert.ThrowsAsync<UseCaseException>(() => Service.OptionsAsync(actor, default));
+        Assert.Equal(403, error.Status);
+        Assert.Equal("profile.not_eligible", error.Code);
+        Assert.Equal(0, store.Commits);
+    }
+
+    [Fact]
     public async Task Gate_requires_saved_profile()
     {
         var gate = new LearnerOnboarding(store);

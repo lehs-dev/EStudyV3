@@ -8,7 +8,7 @@ def verify(browser, base, width):
     page = browser.new_page(viewport={"width": width, "height": 800}, timezone_id="Asia/Ho_Chi_Minh")
     actor = "A"
     profiles = {"A": None, "B": None}
-    writes, held = [], []
+    writes, held, enroll_calls = [], [], []
     hold_save = False
 
     def mock(route):
@@ -41,10 +41,20 @@ def verify(browser, base, width):
             actor = "B"
             route.fulfill(status=204)
         elif path == "/catalog":
-            route.fulfill(json={"items": [], "total": 0, "page": 1, "pageSize": 30, "totalPages": 0})
+            route.fulfill(json={"items": [{"id": "version-one", "title": "Discovery course", "level": "A1"}],
+                                "total": 1, "page": 1, "pageSize": 30, "totalPages": 1})
+        elif path == "/catalog/version-one":
+            route.fulfill(json={"id": "version-one", "title": "Discovery course", "level": "A1",
+                                "lessons": [{"id": "lesson-one", "title": "Preview lesson", "position": 1}]})
         elif path == "/enrollments":
-            assert profiles[actor] is not None
-            route.fulfill(json=[])
+            assert profiles[actor] is not None, "No enrollment API before profile completion"
+            if route.request.method == "POST":
+                enroll_calls.append(route.request.post_data_json)
+                route.fulfill(json={"id": "enrollment-one", "courseVersionId": "version-one", "courseId": "course-one",
+                                    "title": "Discovery course", "level": "A1", "status": "Active",
+                                    "enrolledAt": "2026-12-03T00:00:00Z"})
+            else:
+                route.fulfill(json=[])
         else:
             route.fulfill(status=404)
 
@@ -52,6 +62,13 @@ def verify(browser, base, width):
     page.goto(base)
     expect(page.get_by_role("heading", name="Thiết lập hồ sơ học tập")).to_be_visible()
     expect(page.get_by_role("heading", name="Catalog")).not_to_be_visible()
+    page.get_by_role("button", name="Khám phá học liệu").click()
+    expect(page.get_by_role("heading", name="Catalog")).to_be_visible()
+    page.get_by_role("button", name="Xem trước").click()
+    expect(page.get_by_text("Preview lesson", exact=True)).to_be_visible()
+    page.get_by_role("button", name="Đăng ký học").click()
+    expect(page.get_by_role("heading", name="Thiết lập hồ sơ học tập")).to_be_visible()
+    assert not enroll_calls and not writes
     expect(page.get_by_role("button", name="Tiếp tục")).to_be_disabled()
     page.get_by_role("button", name="Tôi chưa biết trình độ của mình").click()
     expect(page.get_by_text("Bài kiểm tra đầu vào tổng quát đang được chuẩn bị", exact=False)).to_be_visible()
@@ -79,6 +96,14 @@ def verify(browser, base, width):
     page.get_by_role("button", name="Bắt đầu học").click()
     expect(page.get_by_role("heading", name="Catalog")).to_be_visible()
     assert writes[0]["revision"] is None and writes[0]["leaderboardDisplayMode"] == "Anonymous"
+    assert not enroll_calls, "Completing onboarding must not enroll without a new explicit click"
+    # Profile completion may refresh the catalog and close the previous preview.
+    if page.get_by_role("button", name="Xem trước").count():
+        page.get_by_role("button", name="Xem trước").click()
+    expect(page.get_by_text("Preview lesson", exact=True)).to_be_visible()
+    page.get_by_role("button", name="Đăng ký học").click()
+    expect(page.get_by_text("Đã đăng ký học.", exact=True)).to_be_visible()
+    assert enroll_calls == [{"courseVersionId": "version-one"}]
     page.get_by_role("button", name="Cài đặt", exact=True).click()
     expect(page.get_by_role("heading", name="Cài đặt học tập")).to_be_visible()
     expect(page.get_by_label("Số phút mỗi ngày")).to_have_value("60")
@@ -105,6 +130,63 @@ def verify(browser, base, width):
     print(f"PASS: onboarding, placement placeholder, settings, stale account isolation at {width}px")
 
 
+def verify_timezone_and_expiry(browser, base, width, zone_id, expected):
+    page = browser.new_page(viewport={"width": width, "height": 800}, timezone_id=zone_id)
+    status = 200
+    options_calls = []
+
+    def mock(route):
+        path = urlsplit(route.request.url).path.removeprefix("/api/v1")
+        if path == "/auth/me":
+            route.fulfill(json={"id": "timezone-user", "permissions": []})
+        elif path == "/profile/me" and route.request.method == "GET":
+            route.fulfill(json={"accountId": "timezone-user", "profile": None})
+        elif path == "/profile/options":
+            options_calls.append(status)
+            if status != 200:
+                route.fulfill(status=status, json={"title": "Options unavailable"})
+            else:
+                route.fulfill(json={"levels": ["A1", "A2", "B1", "B2", "C1", "C2"], "accents": ["US", "UK"],
+                                    "timeZones": ["Asia/Kolkata", "Asia/Ho_Chi_Minh", "UTC"],
+                                    "placementTestAvailable": False})
+        elif path == "/catalog":
+            route.fulfill(json={"items": [], "total": 0, "page": 1, "pageSize": 30, "totalPages": 0})
+        else:
+            route.fulfill(status=404)
+
+    page.route("**/api/v1/**", mock)
+    page.goto(base)
+    expect(page.get_by_role("heading", name="Thiết lập hồ sơ học tập")).to_be_visible()
+    page.get_by_role("radio", name="A1 — Mới bắt đầu").check()
+    page.get_by_role("button", name="Tiếp tục").click()
+    page.get_by_role("radio", name="Du lịch", exact=True).check()
+    page.get_by_role("button", name="Tiếp tục").click()
+    page.get_by_role("button", name="Tiếp tục").click()
+    expect(page.get_by_label("Múi giờ")).to_have_value(expected)
+    if not expected:
+        expect(page.get_by_role("button", name="Tiếp tục")).to_be_disabled()
+        expect(page.get_by_text("Không xác định được múi giờ phù hợp.", exact=False)).to_be_visible()
+        page.get_by_label("Múi giờ").select_option("UTC")
+        expect(page.get_by_role("button", name="Tiếp tục")).to_be_enabled()
+
+    # New options request on returning to settings: non-401 errors can retry,
+    # but a 401 must clear the session rather than leave a retry loop.
+    page.get_by_role("button", name="Khám phá học liệu").click()
+    status = 503
+    page.get_by_role("button", name="Cài đặt", exact=True).click()
+    expect(page.get_by_role("button", name="Thử lại")).to_be_visible()
+    expect(page.get_by_role("button", name="Đăng xuất")).to_be_visible()
+    status = 401
+    page.get_by_role("button", name="Thử lại").click()
+    expect(page.get_by_role("button", name="Đăng nhập", exact=True)).to_be_visible()
+    expect(page.get_by_role("button", name="Đăng xuất")).not_to_be_visible()
+    expect(page.get_by_role("heading", name="Catalog")).to_be_visible()
+    expect(page.get_by_role("button", name="Thử lại")).not_to_be_visible()
+    assert options_calls[-2:] == [503, 401]
+    page.close()
+    print(f"PASS: timezone {zone_id} -> {expected or 'explicit choice'}, options 503 retry then 401 at {width}px")
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--base-url", default="http://127.0.0.1:4173")
@@ -113,6 +195,8 @@ def main():
         browser = p.chromium.launch()
         for width in (320, 768, 1280):
             verify(browser, args.base_url.rstrip("/"), width)
+            verify_timezone_and_expiry(browser, args.base_url.rstrip("/"), width, "Asia/Kolkata", "Asia/Kolkata")
+            verify_timezone_and_expiry(browser, args.base_url.rstrip("/"), width, "Pacific/Chatham", "")
         browser.close()
 
 

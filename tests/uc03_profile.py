@@ -50,11 +50,16 @@ def main():
                 session.post("/auth/confirm-email", confirm_registration(session, login), HTTPStatus.NO_CONTENT)
                 session.post("/auth/login", login, HTTPStatus.NO_CONTENT)
             guest.request("/profile/me", HTTPStatus.UNAUTHORIZED)
-            guest.request("/catalog")
+            guest.request("/profile/options", HTTPStatus.UNAUTHORIZED)
+            assert a.request("/catalog") == guest.request("/catalog")
+            missing = "/catalog/" + str(uuid4())
+            a.request(missing, HTTPStatus.NOT_FOUND)
+            guest.request(missing, HTTPStatus.NOT_FOUND)
             a.request("/enrollments", HTTPStatus.FORBIDDEN, code="profile.onboarding_required")
             a.post("/enrollments", {"courseVersionId": str(uuid4())}, HTTPStatus.FORBIDDEN, "profile.onboarding_required")
             assert a.request("/profile/me")["profile"] is None
-            assert not a.request("/profile/options")["placementTestAvailable"]
+            options = a.request("/profile/options")
+            assert not options["placementTestAvailable"] and "Asia/Kolkata" in options["timeZones"]
             body = profile_input(a)
             a.request("/profile/me", HTTPStatus.BAD_REQUEST, body)
             for overrides in ({"level": "1"}, {"goal": ""}, {"accent": "AU"}, {"dailyMinutes": 181},
@@ -90,6 +95,7 @@ def main():
             """)
             a.post("/auth/logout", {}, HTTPStatus.NO_CONTENT)
             a.request("/profile/me", HTTPStatus.UNAUTHORIZED)
+            a.request("/profile/options", HTTPStatus.UNAUTHORIZED)
         print("PASS: onboarding gate, validation, CSRF, own profile, stale account/revision, concurrent create/update, persisted settings and unchanged roles")
 
 
