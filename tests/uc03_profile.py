@@ -1,0 +1,97 @@
+"""UC03 real SQL/Mailpit HTTP acceptance; use a fresh isolated migrated EStudyM0 database."""
+import argparse
+from concurrent.futures import ThreadPoolExecutor
+from copy import copy
+from http import HTTPStatus
+from urllib.error import HTTPError
+from urllib.request import Request
+import json
+import os
+import socket
+import tempfile
+from uuid import uuid4
+from m0_workflow import Session, run_api, require_isolated_db, confirm_registration, profile_input
+from uc01_registration import credentials, register, sql
+
+
+def race(session, body):
+    client = Session(session.url)
+    for cookie in session.cookies:
+        client.cookies.set_cookie(copy(cookie))
+    request = Request(session.url + "/api/v1/profile/me", data=json.dumps(body).encode(),
+                      headers={"Content-Type": "application/json", "X-CSRF-TOKEN": client.csrf()})
+    try:
+        response = client.opener.open(request, timeout=15)
+    except HTTPError as error:
+        response = error
+    with response:
+        if response.status == 409:
+            assert json.loads(response.read())["code"] == "profile.concurrent_update"
+        return response.status
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--sql-container", required=True)
+    parser.add_argument("--database", required=True)
+    opts = parser.parse_args()
+    env = os.environ | {"ASPNETCORE_ENVIRONMENT": "Development", "DOTNET_ENVIRONMENT": "Development"}
+    require_isolated_db(env, opts.database)
+    with socket.socket() as address:
+        address.bind(("127.0.0.1", 0))
+        url = f"http://127.0.0.1:{address.getsockname()[1]}"
+    with tempfile.TemporaryDirectory() as keys:
+        env |= {"DataProtection__KeysPath": keys}
+        with run_api(url, env):
+            a, b, guest = Session(url), Session(url), Session(url)
+            for session in (a, b):
+                login = credentials()
+                register(session, login)
+                session.post("/auth/confirm-email", confirm_registration(session, login), HTTPStatus.NO_CONTENT)
+                session.post("/auth/login", login, HTTPStatus.NO_CONTENT)
+            guest.request("/profile/me", HTTPStatus.UNAUTHORIZED)
+            guest.request("/catalog")
+            a.request("/enrollments", HTTPStatus.FORBIDDEN, code="profile.onboarding_required")
+            a.post("/enrollments", {"courseVersionId": str(uuid4())}, HTTPStatus.FORBIDDEN, "profile.onboarding_required")
+            assert a.request("/profile/me")["profile"] is None
+            assert not a.request("/profile/options")["placementTestAvailable"]
+            body = profile_input(a)
+            a.request("/profile/me", HTTPStatus.BAD_REQUEST, body)
+            for overrides in ({"level": "1"}, {"goal": ""}, {"accent": "AU"}, {"dailyMinutes": 181},
+                              {"dailyMinutes": 4}, {"timeZoneId": "Pacific Standard Time"}, {"timeZoneId": "Fake/Zone"},
+                              {"leaderboardDisplayMode": "OptOut"}, {"leaderboardDisplayName": "x"*41}):
+                a.post("/profile/me", body | overrides, HTTPStatus.BAD_REQUEST)
+            b.post("/profile/me", body, HTTPStatus.CONFLICT, "profile.account_changed")
+            assert b.request("/profile/me")["profile"] is None
+            assert a.request("/profile/me")["profile"] is None
+            with ThreadPoolExecutor(max_workers=2) as pool:
+                results = list(pool.map(lambda _: race(a, body), range(2)))
+            assert sorted(results) == [200, 409]
+            created = a.request("/profile/me")["profile"]
+            assert created["dailyMinutes"] == 15 and created["accent"] is None
+            assert a.request("/enrollments") == []
+            update = body | {"revision": created["revision"], "dailyMinutes": 60, "timeZoneId": "Europe/London",
+                             "leaderboardDisplayMode": "Anonymous", "leaderboardDisplayName": "My alias"}
+            with ThreadPoolExecutor(max_workers=2) as pool:
+                results = list(pool.map(lambda _: race(a, update), range(2)))
+            assert sorted(results) == [200, 409]
+            saved = a.request("/profile/me")["profile"]
+            assert saved["dailyMinutes"] == 60 and saved["leaderboardDisplayMode"] == "Anonymous"
+            assert saved["revision"] != created["revision"]
+            assert b.request("/profile/me")["profile"] is None
+            a.post("/profile/me", update, HTTPStatus.CONFLICT, "profile.concurrent_update")
+            assert a.request("/profile/me")["profile"] == saved
+            account = body["expectedAccountId"]
+            sql(opts.sql_container, opts.database, f"""
+                IF (SELECT COUNT(*) FROM [identity].[LearningProfiles] WHERE UserId='{account}') <> 1
+                    THROW 51000, 'Expected one profile.', 1;
+                IF (SELECT COUNT(*) FROM dbo.AspNetUserRoles WHERE UserId='{account}') <> 1
+                    THROW 51001, 'Role changed.', 1;
+            """)
+            a.post("/auth/logout", {}, HTTPStatus.NO_CONTENT)
+            a.request("/profile/me", HTTPStatus.UNAUTHORIZED)
+        print("PASS: onboarding gate, validation, CSRF, own profile, stale account/revision, concurrent create/update, persisted settings and unchanged roles")
+
+
+if __name__ == "__main__":
+    main()

@@ -111,6 +111,17 @@ public sealed class EnrollmentUseCaseTests
         Assert.Equal("content.concurrent_update", ex.Code);
     }
 
+    [Fact]
+    public async Task Incomplete_onboarding_blocks_enroll_and_list()
+    {
+        var store = new Store { HasProfile = false };
+        var service = Service(store);
+        var ex = await Assert.ThrowsAsync<UseCaseException>(() => service.EnrollAsync(Learner(), Guid.NewGuid(), default));
+        Assert.Equal("profile.onboarding_required", ex.Code);
+        await Assert.ThrowsAsync<UseCaseException>(() => service.ListAsync(Learner(), default));
+        Assert.Equal(0, store.Commits);
+    }
+
     private static Actor Learner() => new(Guid.NewGuid(), new HashSet<string>());
 
     private static CourseVersion PublishedCourse()
@@ -123,10 +134,16 @@ public sealed class EnrollmentUseCaseTests
         return course;
     }
 
-    private static EnrollmentUseCases Service(Store store) => new(store, store, store, store, TimeProvider.System);
+    private static EnrollmentUseCases Service(Store store) => new(store, store, store, store, TimeProvider.System, new LearnerOnboarding(store));
 
-    private sealed class Store : IEnrollmentRepository, IEnrollmentQueries, ICourseRepository, IUnitOfWork
+    private sealed class Store : IEnrollmentRepository, IEnrollmentQueries, ICourseRepository, IUnitOfWork, ILearningProfileRepository
     {
+        public bool HasProfile { get; set; } = true;
+        Task<LearningProfile?> ILearningProfileRepository.FindAsync(Guid userId, CancellationToken ct) => Task.FromResult<LearningProfile?>(null);
+        public Task<bool> ExistsAsync(Guid userId, CancellationToken ct) => Task.FromResult(HasProfile);
+        public Task<bool> CanUseLearnerProfileAsync(Guid userId, CancellationToken ct) => Task.FromResult(true);
+        public void Add(LearningProfile profile) => throw new NotSupportedException();
+
         public CourseVersion? Course { get; set; }
         public List<Enrollment> Enrollments { get; } = [];
         public IReadOnlyList<EnrollmentDto> Listed { get; set; } = [];

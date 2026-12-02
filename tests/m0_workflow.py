@@ -190,6 +190,16 @@ def assert_empty_catalog(session):
     assert page["pageSize"] == 30 and page["totalPages"] == 0
 
 
+def profile_input(session, **overrides):
+    return {"expectedAccountId": session.request("/auth/me")["id"], "level": "A1", "goal": "Travel",
+            "accent": None, "dailyMinutes": 15, "timeZoneId": "Asia/Ho_Chi_Minh",
+            "leaderboardDisplayMode": "ShowName", "leaderboardDisplayName": None, "revision": None} | overrides
+
+
+def complete_profile(session):
+    return session.post("/profile/me", profile_input(session))["profile"]
+
+
 def verify_workflow(url, env, sql_container, database):
     guest, creator, other, admin = (Session(url) for _ in range(4))
     creator_login, other_login, admin_login = (
@@ -334,6 +344,9 @@ def verify_workflow(url, env, sql_container, database):
     assert [lesson["title"] for lesson in preview["lessons"]] == ["Greetings", "Farewells"]
     assert "instruction" not in json.dumps(preview)
     guest.post("/enrollments", {"courseVersionId": course_id}, HTTPStatus.UNAUTHORIZED)
+    other.post("/enrollments", {"courseVersionId": course_id}, HTTPStatus.FORBIDDEN, "profile.onboarding_required")
+    complete_profile(other)
+    complete_profile(creator)
     enrollment = other.post("/enrollments", {"courseVersionId": course_id})
     assert enrollment["courseVersionId"] == course_id and enrollment["status"] == "Active"
     assert enrollment["title"] == course_body["title"] and enrollment["level"] == course_body["level"]
@@ -348,6 +361,7 @@ def verify_workflow(url, env, sql_container, database):
     racer.post("/auth/register", racer_login | {"confirmPassword": racer_login["password"]}, HTTPStatus.NO_CONTENT)
     racer.post("/auth/confirm-email", confirm_registration(racer, racer_login), HTTPStatus.NO_CONTENT)
     racer.request("/auth/login", HTTPStatus.NO_CONTENT, racer_login, racer.csrf())
+    complete_profile(racer)
     # Race the enrollment requests, not six extra credential submissions. Keep
     # the real authenticated identity and independent cookie jars/CSRF requests.
     authenticated_cookies = tuple(copy(cookie) for cookie in racer.cookies)
