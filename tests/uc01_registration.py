@@ -21,7 +21,7 @@ def sql(container, database, statement):
     subprocess.run(
         ["docker", "exec", container, "sh", "-c",
          'export SQLCMDPASSWORD="$MSSQL_SA_PASSWORD"; '
-         'exec /opt/mssql-tools18/bin/sqlcmd -S localhost -U sa -C -b "$@"',
+         'exec /opt/mssql-tools18/bin/sqlcmd -S localhost -U sa -C -b -I "$@"',
          "sh", "-d", database, "-Q", statement],
         check=True, timeout=30,
     )
