@@ -36,3 +36,5 @@ Mỗi dòng có dạng Là [actor], tôi muốn [capability], để [value]. AC 
 | US-30 | Admin | xem AI usage | kiểm soát chi phí | Deferred AI integration: future quota enforced; stats no PII; provider errors handled |
 
 Review 03/12/2026: Teacher actor separate from Creator; Teacher threshold override scoped to course/lesson, assignment/capabilities pending. One open session per enrollment+lesson, auto-pause after 120s, latest valid answer determines exercise result; leaderboard daily/weekly/monthly/all-time. AI stories are future design only.
+
+Review 3 target: Teacher role owns/creates courses, Admin assigns additional courses; Learner applies via Settings. Proposed acceptance: submitting form does not grant Teacher, authorized approval grants on same account, rejection grants nothing, duplicate pending rejected; exact form/approval criteria pending. Leaderboard UTC+7, ShowName default; SRS 7 stages approved.
