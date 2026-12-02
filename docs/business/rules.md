@@ -39,10 +39,10 @@ ID giữ theo phân tích trước; các rule dưới đây là đề xuất s�
 | BR-021 | Submission gắn session/exercise và idempotency key. |
 | BR-022 | Complete khi mọi required activity đã hoàn tất. |
 | BR-023 | Completed độc lập Passed. |
-| BR-024 | Pass threshold mặc định 80%, cấu hình snapshot; điểm = earned/max × 100, không làm tròn trước so sánh. |
+| BR-024 | Pass threshold mặc định 80%; Teacher/Creator có quyền trên khóa học của mình được cấu hình ở course version hoặc lesson khi còn được phép chỉnh sửa. Ưu tiên lesson > course version > mặc định global; pin effective threshold trong session; điểm = earned/max × 100, không làm tròn trước so sánh; max=0 thì Passed NULL. |
 | BR-025 | Cho phép học lại, lưu lịch sử session riêng. |
 | BR-026 | Không hồi tố điểm khi sửa version/đáp án. |
-| BR-027 | Chỉ tính active study interval; idle cap đề xuất 120 giây, không tin thời lượng client. |
+| BR-027 | Chỉ tính active study interval; idle cap 120 giây (đã duyệt), không tin thời lượng client. |
 | BR-028 | Commit kết quả/progress trước success. |
 | BR-029 | Retry cùng key không tạo thêm kết quả/XP; khác payload cùng key → 409. |
 
@@ -112,8 +112,10 @@ ID giữ theo phân tích trước; các rule dưới đây là đề xuất s�
 | AUTH-011 | Không tự approve/reject nội dung mình biên soạn, kể cả multi-role |
 | AUTH-012 | Frontend hide chỉ UX; backend bắt buộc check |
 
-## Chính sách đề xuất cần nghiệm thu
+## Chính sách đã duyệt một phần và đề xuất cần nghiệm thu
+
+Ngày 03/12/2026: chủ dự án duyệt threshold mặc định 80% kèm override course/lesson của Teacher, các mức XP và idle cap 120 giây. Teacher tạm hiểu là Creator được cấp quyền/ownership, không thêm role mới khi chưa xác nhận. Các policy khác vẫn cần duyệt; xem [database policy review](../architecture/database/policies-rollout.md).
 - SRS stages 0–6: 1, 3, 7, 14, 30, 60, 90 ngày. Again → stage 0, due +10 phút; Hard → -1 (min 0), Good → +1, Easy → +2 (max 6). Dùng thời gian server UTC, lưu rating và policy version. Một review request idempotent. Không khẳng định là FSRS.
-- XP: first lesson complete 20, first perfect +10, due successful review 2, first daily goal 15, first section 50. No XP cho mở app/điểm danh. Unique source key trong ledger. Xác nhận trước khi code.
+- XP (mức điểm đã duyệt 03/12/2026): first lesson complete 20, first perfect +10, due successful review 2, first daily goal 15, first section 50. No XP cho mở app/điểm danh. Unique source key trong ledger. Điều kiện chi tiết và logical section identity cần chốt trước khi code.
 - Typing normalization mặc định trim, collapse whitespace, Unicode NFC, tùy bài case/punctuation; không bỏ dấu/đổi nghĩa tùy tiện. Hint/reveal ghi cờ; scoring formula cần chốt từng loại. Trắc nghiệm dùng option ID, không gửi đáp án trước submission.
 - Content publication: submit khóa editing; return mở lại, lưu reason; approve chưa public; publish riêng. Version cũ đang học giữ snapshot; gỡ khẩn cấp vi phạm có thể chặn session mới và cần policy riêng cho session đang học.
