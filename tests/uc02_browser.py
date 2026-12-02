@@ -20,6 +20,8 @@ def verify(browser, base, width):
                 route.fulfill(json={"id": "00000000-0000-0000-0000-000000000001", "permissions": []})
             else:
                 route.fulfill(status=401, json={"title": "Unauthorized"})
+        elif path == "/enrollments":
+            route.fulfill(json=[])
         elif path == "/catalog":
             route.fulfill(json={"items": [], "total": 0, "page": 1, "pageSize": 30, "totalPages": 0})
         elif method == "POST" and path in (

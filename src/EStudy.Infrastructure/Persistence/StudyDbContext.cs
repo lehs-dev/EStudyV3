@@ -1,4 +1,5 @@
 using EStudy.Domain.Content;
+using EStudy.Domain.Learning;
 using EStudy.Infrastructure.Identity;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.Identity.EntityFrameworkCore;
@@ -12,6 +13,7 @@ public sealed class StudyDbContext(DbContextOptions<StudyDbContext> options)
     public DbSet<AccountState> AccountStates => Set<AccountState>();
     public DbSet<CourseVersion> CourseVersions => Set<CourseVersion>();
     public DbSet<Topic> Topics => Set<Topic>();
+    public DbSet<Enrollment> Enrollments => Set<Enrollment>();
     protected override void OnModelCreating(ModelBuilder builder)
     {
         base.OnModelCreating(builder);
@@ -99,6 +101,23 @@ public sealed class StudyDbContext(DbContextOptions<StudyDbContext> options)
             b.Property(l => l.Title).HasMaxLength(160).IsRequired();
             b.Property(l => l.Instruction).HasMaxLength(4000).IsRequired();
             b.HasIndex("CourseVersionId", nameof(Lesson.Position)).IsUnique();
+        });
+        // PR #3 dictionary: learning.Enrollments, UQ UserId+CourseVersionId.
+        // FKs to the version and the Identity user match the target design.
+        // Alternate key (Id, CourseVersionId) lets Sessions reference the
+        // pinned version; CHECK pins Status to the three known values.
+        builder.Entity<Enrollment>(b =>
+        {
+            b.ToTable("Enrollments", "learning", t => t.HasCheckConstraint("CK_Enrollments_Status", "[Status] IN ('Active', 'Withdrawn', 'Completed')"));
+            b.HasKey(e => e.Id);
+            b.HasAlternateKey(e => new { e.Id, e.CourseVersionId });
+            b.Property(e => e.Id).ValueGeneratedNever();
+            b.Property(e => e.Status).HasConversion<string>().HasMaxLength(32);
+            b.Property(e => e.Revision).IsConcurrencyToken();
+            b.HasOne<CourseVersion>().WithMany().HasForeignKey(e => e.CourseVersionId).OnDelete(DeleteBehavior.Restrict);
+            b.HasOne<IdentityUser<Guid>>().WithMany().HasForeignKey(e => e.UserId).OnDelete(DeleteBehavior.Restrict);
+            b.HasIndex(e => new { e.UserId, e.CourseVersionId }).IsUnique();
+            b.HasIndex(e => new { e.UserId, e.Status, e.EnrolledAt });
         });
     }
 }
