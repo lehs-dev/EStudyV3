@@ -1,6 +1,7 @@
 """M0 -> UC01 upgrade fixture (isolated DB only; no production data)."""
 import argparse
 import os
+import re
 import socket
 import subprocess
 
@@ -26,12 +27,16 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--sql-container", required=True)
     parser.add_argument("--database", required=True)
+    parser.add_argument("--unsafe-learner", action="store_true")
     opts = parser.parse_args()
     if not __debug__ or not os.environ.get("ConnectionStrings__StudyDb"):
         raise SystemExit("Use an isolated M0 test database.")
     env = os.environ | {"ASPNETCORE_ENVIRONMENT": "Development", "DOTNET_ENVIRONMENT": "Development"}
     require_isolated_db(env, opts.database)
-    # Only target an empty, isolated database; no downgrade or deletion.
+    # Refuse existing databases, including databases already at a later migration.
+    if not re.fullmatch(r"EStudyM0[A-Za-z0-9_]+", opts.database):
+        raise SystemExit("Use a new EStudyM0 test database name.")
+    sql(opts.sql_container, "master", f"IF DB_ID(N'{opts.database}') IS NOT NULL THROW 51000, 'Database already exists.', 1;")
     migrate("20261202185543_InitialCreate")
     sql(opts.sql_container, opts.database, f"""
         IF EXISTS (SELECT 1 FROM dbo.AspNetUsers) OR EXISTS (SELECT 1 FROM dbo.AspNetRoles)
@@ -47,7 +52,10 @@ def main():
         INSERT dbo.AspNetRoleClaims (RoleId,ClaimType,ClaimValue) VALUES ('{CREATOR}','permission','content.create');
         INSERT dbo.AspNetUserClaims (UserId,ClaimType,ClaimValue) VALUES ('{USER}','fixture','preserve');
     """)
+    if opts.unsafe_learner:
+        sql(opts.sql_container, opts.database, f"INSERT dbo.AspNetRoleClaims (RoleId,ClaimType,ClaimValue) VALUES ('{LEARNER}','permission','content.create');")
     migrate()
+    expected_claims = 2 if opts.unsafe_learner else 1
     sql(opts.sql_container, opts.database, f"""
         IF (SELECT COUNT(*) FROM dbo.AspNetRoles) <> 2
             THROW 51001, 'Role count changed.', 1;
@@ -59,7 +67,7 @@ def main():
         IF (SELECT COUNT(*) FROM dbo.AspNetUserRoles WHERE UserId='{USER}' AND RoleId IN ('{LEARNER}','{CREATOR}')) <> 2
             OR (SELECT COUNT(*) FROM dbo.AspNetUserRoles) <> 2
             THROW 51004, 'Membership changed.', 1;
-        IF (SELECT COUNT(*) FROM dbo.AspNetRoleClaims) <> 1 OR NOT EXISTS (
+        IF (SELECT COUNT(*) FROM dbo.AspNetRoleClaims) <> {expected_claims} OR NOT EXISTS (
             SELECT 1 FROM dbo.AspNetRoleClaims WHERE RoleId='{CREATOR}' AND ClaimType='permission' AND ClaimValue='content.create')
             THROW 51005, 'Role permissions changed.', 1;
         IF NOT EXISTS (SELECT 1 FROM dbo.AspNetUsers WHERE Id='{USER}' AND EmailConfirmed=1
@@ -68,19 +76,25 @@ def main():
         IF NOT EXISTS (SELECT 1 FROM dbo.AspNetUserClaims WHERE UserId='{USER}' AND ClaimType='fixture' AND ClaimValue='preserve')
             THROW 51007, 'User claims changed.', 1;
     """)
+    if opts.unsafe_learner:
+        sql(opts.sql_container, opts.database, f"""
+            IF NOT EXISTS (SELECT 1 FROM dbo.AspNetRoleClaims WHERE RoleId='{LEARNER}' AND ClaimType='permission' AND ClaimValue='content.create')
+                THROW 51011, 'Legacy Learner permission was not preserved.', 1;
+        """)
     with socket.socket() as address:
         address.bind(("127.0.0.1", 0))
         url = f"http://127.0.0.1:{address.getsockname()[1]}"
     with run_api(url, env):
-        login = credentials()
-        register(Session(url), login)
-        assert_learner(opts.sql_container, opts.database, login["email"], None)
-        sql(opts.sql_container, opts.database, f"""
-            IF NOT EXISTS (SELECT 1 FROM dbo.AspNetUserRoles m JOIN dbo.AspNetUsers u ON m.UserId=u.Id
-                WHERE m.RoleId='{LEARNER}' AND u.NormalizedEmail='{login["email"].upper()}')
-                THROW 51008, 'Registration did not reuse existing Learner role.', 1;
-            INSERT dbo.AspNetRoleClaims (RoleId,ClaimType,ClaimValue) VALUES ('{LEARNER}','permission','content.create');
-        """)
+        if not opts.unsafe_learner:
+            login = credentials()
+            register(Session(url), login)
+            assert_learner(opts.sql_container, opts.database, login["email"], None)
+            sql(opts.sql_container, opts.database, f"""
+                IF NOT EXISTS (SELECT 1 FROM dbo.AspNetUserRoles m JOIN dbo.AspNetUsers u ON m.UserId=u.Id
+                    WHERE m.RoleId='{LEARNER}' AND u.NormalizedEmail='{login["email"].upper()}')
+                    THROW 51008, 'Registration did not reuse existing Learner role.', 1;
+                INSERT dbo.AspNetRoleClaims (RoleId,ClaimType,ClaimValue) VALUES ('{LEARNER}','permission','content.create');
+            """)
         rejected = credentials()
         Session(url).post("/auth/register", rejected | {"confirmPassword": rejected["password"]},
             HTTPStatus.INTERNAL_SERVER_ERROR)
