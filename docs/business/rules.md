@@ -39,10 +39,10 @@ ID giữ theo phân tích trước; các rule dưới đây là đề xuất s�
 | BR-021 | Submission gắn session/exercise và idempotency key. |
 | BR-022 | Complete khi mọi required activity đã hoàn tất. |
 | BR-023 | Completed độc lập Passed. |
-| BR-024 | Pass threshold mặc định 80%; Teacher/Creator có quyền trên khóa học của mình được cấu hình ở course version hoặc lesson khi còn được phép chỉnh sửa. Ưu tiên lesson > course version > mặc định global; pin effective threshold trong session; điểm = earned/max × 100, không làm tròn trước so sánh; max=0 thì Passed NULL. |
-| BR-025 | Cho phép học lại, lưu lịch sử session riêng. |
+| BR-024 | Pass threshold mặc định 80%; Teacher có quyền trong phạm vi khóa học được cấp được cấu hình ở course version hoặc lesson khi còn được phép chỉnh sửa. Ưu tiên lesson > course version > mặc định global; pin effective threshold trong session; điểm = earned/max × 100, không làm tròn trước so sánh; max=0 thì Passed NULL. |
+| BR-025 | Cho phép học lại, lưu lịch sử session riêng; tối đa một Active/Paused session trên mỗi enrollment+lesson; trong session tính điểm theo lần trả lời hợp lệ cuối cùng của từng exercise. |
 | BR-026 | Không hồi tố điểm khi sửa version/đáp án. |
-| BR-027 | Chỉ tính active study interval; idle cap 120 giây (đã duyệt), không tin thời lượng client. |
+| BR-027 | Chỉ tính active study interval; sau 120 giây không có tương tác học hợp lệ, tự Pause và ngừng tính thời gian; giữ câu trả lời, resume có chủ ý; không tin thời lượng client. |
 | BR-028 | Commit kết quả/progress trước success. |
 | BR-029 | Retry cùng key không tạo thêm kết quả/XP; khác payload cùng key → 409. |
 
@@ -68,7 +68,7 @@ ID giữ theo phân tích trước; các rule dưới đây là đề xuất s�
 | BR-040 | Streak tăng tối đa một lần mỗi ngày học. |
 | BR-041 | Study day theo timezone IANA profile; không hồi tố khi đổi timezone. |
 | BR-042 | Bỏ lỡ một ngày reset; check-in đơn thuần không phải study day. |
-| BR-043 | Opt-out leaderboard. |
+| BR-043 | Mọi learner đủ điều kiện tham gia leaderboard theo ngày/tuần/tháng/toàn thời gian; được ẩn danh khi không muốn lộ tên thật. Ẩn danh không đổi XP/rank. Không công khai email/ID nội bộ. |
 | BR-044 | Gian lận có thể bị loại khỏi leaderboard với audit. |
 
 ## Governance
@@ -84,7 +84,9 @@ ID giữ theo phân tích trước; các rule dưới đây là đề xuất s�
 | BR-051 | Unpublish/moderation ghi audit. |
 | BR-052 | Creator chỉ xem analytics tổng hợp nội dung mình; không lộ dữ liệu riêng tư. |
 
-## AI
+## AI — future architecture only, chưa triển khai M0–M7
+
+Các BR-053–059 cho AI là hợp đồng dự kiến khi tích hợp được duyệt sau này; không yêu cầu provider, runtime hay migration AI hiện tại. BR-059 deterministic grading vẫn áp dụng ngay cho đáp án xác định.
 
 | ID | Quy tắc |
 |---|---|
@@ -114,7 +116,7 @@ ID giữ theo phân tích trước; các rule dưới đây là đề xuất s�
 
 ## Chính sách đã duyệt một phần và đề xuất cần nghiệm thu
 
-Ngày 03/12/2026: chủ dự án duyệt threshold mặc định 80% kèm override course/lesson của Teacher, các mức XP và idle cap 120 giây. Teacher tạm hiểu là Creator được cấp quyền/ownership, không thêm role mới khi chưa xác nhận. Các policy khác vẫn cần duyệt; xem [database policy review](../architecture/database/policies-rollout.md).
+Ngày 03/12/2026: chủ dự án duyệt threshold mặc định 80% kèm override course/lesson của Teacher, các mức XP và idle cap 120 giây. Review lần 2 xác nhận Teacher là actor riêng biệt với Creator, one open session per lesson, auto-pause, latest attempt, mandatory leaderboard với anonymity và AI architecture-only. Teacher assignment và permission chi tiết chưa được duyệt; không tự cấp quyền. Các policy khác vẫn cần duyệt; xem [database policy review](../architecture/database/policies-rollout.md).
 - SRS stages 0–6: 1, 3, 7, 14, 30, 60, 90 ngày. Again → stage 0, due +10 phút; Hard → -1 (min 0), Good → +1, Easy → +2 (max 6). Dùng thời gian server UTC, lưu rating và policy version. Một review request idempotent. Không khẳng định là FSRS.
 - XP (mức điểm đã duyệt 03/12/2026): first lesson complete 20, first perfect +10, due successful review 2, first daily goal 15, first section 50. No XP cho mở app/điểm danh. Unique source key trong ledger. Điều kiện chi tiết và logical section identity cần chốt trước khi code.
 - Typing normalization mặc định trim, collapse whitespace, Unicode NFC, tùy bài case/punctuation; không bỏ dấu/đổi nghĩa tùy tiện. Hint/reveal ghi cờ; scoring formula cần chốt từng loại. Trắc nghiệm dùng option ID, không gửi đáp án trước submission.
