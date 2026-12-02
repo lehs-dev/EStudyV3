@@ -87,7 +87,12 @@ public sealed class StudyDbContext(DbContextOptions<StudyDbContext> options)
             b.HasIndex(c => new { c.CourseId, c.Number }).IsUnique();
             b.HasIndex(c => new { c.Status, c.PublishedAt });
             b.HasIndex(c => c.AuthorId);
-            b.HasMany(c => c.Lessons).WithOne().HasForeignKey("CourseVersionId").IsRequired().OnDelete(DeleteBehavior.Cascade);
+            // One cascade path to Lessons only (CourseVersions → Sections →
+            // Lessons): the direct CourseVersions → Lessons FK must not
+            // cascade, or SQL Server rejects the migration with error 1785
+            // (multiple cascade paths). Deletes still reach Lessons through
+            // Sections; this FK only keeps the flat Lessons navigation.
+            b.HasMany(c => c.Lessons).WithOne().HasForeignKey("CourseVersionId").IsRequired().OnDelete(DeleteBehavior.NoAction);
             b.Navigation(c => c.Lessons).HasField("_lessons").UsePropertyAccessMode(PropertyAccessMode.Field);
             b.HasMany(c => c.Sections).WithOne().HasForeignKey("CourseVersionId").IsRequired().OnDelete(DeleteBehavior.Cascade);
             b.Navigation(c => c.Sections).HasField("_sections").UsePropertyAccessMode(PropertyAccessMode.Field);

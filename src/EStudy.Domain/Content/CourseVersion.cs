@@ -92,15 +92,20 @@ public sealed class CourseVersion
         Revision = revision;
     }
 
-    public void AddLesson(Guid id, string title, string instruction, Guid revision, Guid? sectionId = null, Guid? defaultSectionId = null)
+    // defaultSectionId is required (no default value): a caller that adds a
+    // lesson without a section must supply the id for the default section
+    // that may have to be created. The revision is checked before the
+    // default section is created, so a rejected call leaves no section
+    // behind in the aggregate.
+    public void AddLesson(Guid id, string title, string instruction, Guid revision, Guid? sectionId, Guid defaultSectionId)
     {
         RequireEditable();
         if (id == Guid.Empty || _lessons.Any(l => l.Id == id))
             throw new DomainException("content.invalid_lesson", "Lesson identifier is invalid or duplicated.");
         var validatedTitle = Required(title, 160);
         var validatedInstruction = Required(instruction, 4000);
-        var section = ResolveTargetSection(sectionId, defaultSectionId);
         CheckRevision(revision);
+        var section = ResolveTargetSection(sectionId, defaultSectionId);
         var lesson = new Lesson(id, section.Id, validatedTitle, validatedInstruction, section.Lessons.Count + 1);
         section.AddLesson(lesson);
         _lessons.Add(lesson);
@@ -163,13 +168,13 @@ public sealed class CourseVersion
     // default section is created lazily (with the caller-supplied id) so a
     // fresh course starts with no sections until its first lesson; the
     // migration backfill creates it for versions that already have lessons.
-    private Section ResolveTargetSection(Guid? sectionId, Guid? defaultSectionId)
+    private Section ResolveTargetSection(Guid? sectionId, Guid defaultSectionId)
     {
         if (sectionId.HasValue) return FindSection(sectionId.Value);
         if (DefaultSection is { } existing) return existing;
-        if (!defaultSectionId.HasValue || defaultSectionId.Value == Guid.Empty)
+        if (defaultSectionId == Guid.Empty)
             throw new DomainException("content.invalid_section", "A default section id is required.");
-        var created = new Section(defaultSectionId.Value, Section.DefaultTitle, null, _sections.Count + 1, true);
+        var created = new Section(defaultSectionId, Section.DefaultTitle, null, _sections.Count + 1, true);
         _sections.Add(created);
         return created;
     }

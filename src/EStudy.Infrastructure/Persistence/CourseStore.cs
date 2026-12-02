@@ -22,6 +22,25 @@ internal sealed class CourseStore(StudyDbContext db) : ICourseRepository, ICours
         catch (DbUpdateConcurrencyException) { throw new UseCaseException(409, "content.concurrent_update", "Refresh the course and retry."); }
         catch (DbUpdateException ex) when (IsEnrollmentConflict(ex)) { throw new UseCaseException(409, "learning.enrollment_exists", "Already enrolled."); }
     }
+    public async Task CommitReorderAsync(Guid courseId, CancellationToken ct)
+    {
+        // Positions are unique per version (sections) and per section
+        // (lessons). Saving a permutation with one UPDATE per row collides
+        // mid-write (swapping 1 and 2 writes 2 while 2 still exists), so
+        // the version's positions are first shifted far out of range in a
+        // single statement, then the new order is saved — inside one
+        // transaction, so a failure leaves the old order untouched.
+        const int reorderOffset = 100000;
+        await using var tx = await db.Database.BeginTransactionAsync(ct);
+        try
+        {
+            await db.Database.ExecuteSqlInterpolatedAsync($"UPDATE content.Sections SET [Position] = [Position] + {reorderOffset} WHERE [CourseVersionId] = {courseId}");
+            await db.Database.ExecuteSqlInterpolatedAsync($"UPDATE content.Lessons SET [Position] = [Position] + {reorderOffset} WHERE [CourseVersionId] = {courseId}");
+            await db.SaveChangesAsync(ct);
+            await tx.CommitAsync(ct);
+        }
+        catch (DbUpdateConcurrencyException) { throw new UseCaseException(409, "content.concurrent_update", "Refresh the course and retry."); }
+    }
 
     // SQL Server reports a duplicate unique-index row as 2601 and a
     // unique-constraint violation as 2627. Only the enrollments

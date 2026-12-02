@@ -551,7 +551,7 @@ namespace EStudy.Infrastructure.Persistence.Migrations
                     b.HasOne("EStudy.Domain.Content.CourseVersion", null)
                         .WithMany("Lessons")
                         .HasForeignKey("CourseVersionId")
-                        .OnDelete(DeleteBehavior.Cascade)
+                        .OnDelete(DeleteBehavior.NoAction)
                         .IsRequired();
 
                     b.HasOne("EStudy.Domain.Content.Section", null)

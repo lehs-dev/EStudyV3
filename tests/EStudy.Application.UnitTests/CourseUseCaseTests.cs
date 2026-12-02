@@ -191,6 +191,7 @@ public sealed class CourseUseCaseTests
         public void Add(CourseVersion version) => Course = version;
         public Task<CourseVersion?> FindAsync(Guid id, CancellationToken ct) => Task.FromResult(Course?.Id == id ? Course : null);
         public Task CommitAsync(CancellationToken ct) { Commits++; return Task.CompletedTask; }
+        public Task CommitReorderAsync(Guid courseId, CancellationToken ct) { Commits++; return Task.CompletedTask; }
         public Task<CatalogPage> CatalogAsync(CatalogFilter filter, CancellationToken ct) { LastFilter = filter; return Task.FromResult(Page); }
         public Task<CoursePreview?> PreviewAsync(Guid id, CancellationToken ct) => Task.FromResult(Preview?.Id == id ? Preview : null);
         public Task<IReadOnlyList<CourseDto>> OwnAsync(Guid authorId, CancellationToken ct) => throw new NotSupportedException();

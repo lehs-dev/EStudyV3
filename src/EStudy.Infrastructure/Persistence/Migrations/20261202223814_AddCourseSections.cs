@@ -48,14 +48,16 @@ namespace EStudy.Infrastructure.Persistence.Migrations
                         onDelete: ReferentialAction.Cascade);
                 });
 
-            // Backfill: one default section ("Bài học") per version, then move
-            // every pre-UC-19 lesson into its version's default section,
-            // keeping its Id, title, instruction and position.
+            // Backfill: one default section ("Bài học") per version that
+            // already has lessons, then move every pre-UC-19 lesson into its
+            // version's default section, keeping its Id, title, instruction
+            // and position. Versions without lessons get no section yet.
             migrationBuilder.Sql("""
                 INSERT INTO content.Sections (Id, Title, Objective, Position, IsDefault, CourseVersionId)
                 SELECT NEWID(), N'Bài học', NULL, 1, 1, v.Id
                 FROM content.CourseVersions AS v
-                WHERE NOT EXISTS (SELECT 1 FROM content.Sections AS s WHERE s.CourseVersionId = v.Id);
+                WHERE EXISTS (SELECT 1 FROM content.Lessons AS l WHERE l.CourseVersionId = v.Id)
+                  AND NOT EXISTS (SELECT 1 FROM content.Sections AS s WHERE s.CourseVersionId = v.Id);
                 UPDATE l SET l.SectionId = s.Id
                 FROM content.Lessons AS l
                 INNER JOIN content.Sections AS s ON s.CourseVersionId = l.CourseVersionId AND s.IsDefault = 1;
@@ -97,6 +99,25 @@ namespace EStudy.Infrastructure.Persistence.Migrations
                 columns: new[] { "CourseVersionId", "Position" },
                 unique: true);
 
+            // One cascade path to Lessons only: change the direct
+            // CourseVersions → Lessons FK to NO ACTION before adding the
+            // Sections → Lessons cascade FK, or SQL Server rejects the
+            // migration with error 1785 (multiple cascade paths).
+            migrationBuilder.DropForeignKey(
+                name: "FK_Lessons_CourseVersions_CourseVersionId",
+                schema: "content",
+                table: "Lessons");
+
+            migrationBuilder.AddForeignKey(
+                name: "FK_Lessons_CourseVersions_CourseVersionId",
+                schema: "content",
+                table: "Lessons",
+                column: "CourseVersionId",
+                principalSchema: "content",
+                principalTable: "CourseVersions",
+                principalColumn: "Id",
+                onDelete: ReferentialAction.NoAction);
+
             migrationBuilder.AddForeignKey(
                 name: "FK_Lessons_Sections_SectionId",
                 schema: "content",
@@ -119,6 +140,22 @@ namespace EStudy.Infrastructure.Persistence.Migrations
             migrationBuilder.DropTable(
                 name: "Sections",
                 schema: "content");
+
+            // Restore the direct CourseVersions → Lessons cascade FK.
+            migrationBuilder.DropForeignKey(
+                name: "FK_Lessons_CourseVersions_CourseVersionId",
+                schema: "content",
+                table: "Lessons");
+
+            migrationBuilder.AddForeignKey(
+                name: "FK_Lessons_CourseVersions_CourseVersionId",
+                schema: "content",
+                table: "Lessons",
+                column: "CourseVersionId",
+                principalSchema: "content",
+                principalTable: "CourseVersions",
+                principalColumn: "Id",
+                onDelete: ReferentialAction.Cascade);
 
             migrationBuilder.DropIndex(
                 name: "IX_Lessons_CourseVersionId",
