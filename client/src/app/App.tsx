@@ -3,7 +3,7 @@ import type { FormEvent } from 'react';
 import { AuthModal, AuthPage, authErrorMessage } from './AuthPage';
 import type { LoginInput, ModalMode } from './AuthPage';
 import { api, ApiError } from '../shared/api';
-import type { Actor, Course, CourseSection, CatalogItem, CatalogPage, CoursePreview, Enrollment } from '../shared/api';
+import type { Actor, Course, CourseBlock, CourseLesson, CourseSection, CatalogItem, CatalogPage, CoursePreview, Enrollment } from '../shared/api';
 type Space = 'learn' | 'studio' | 'admin';
 const statuses: Record<string, string> = { Draft: 'Bản nháp', InReview: 'Chờ duyệt', ChangesRequested: 'Cần chỉnh sửa', Approved: 'Đã duyệt', Published: 'Đã xuất bản' };
 const topics = [
@@ -24,6 +24,66 @@ export function App() {
     default: return <Workspace />;
   }
 }
+const exerciseLabel = (type: string) => type === 'mcq' ? 'Trắc nghiệm' : type === 'fill-blank' ? 'Điền khuyết' : type === 'typing' ? 'Gõ đáp án' : type;
+const lessonInstruction = (l: CourseLesson) => {
+  const b = (l.blocks ?? []).find(x => x.type === 'Instruction');
+  return typeof b?.payload?.text === 'string' ? b.payload.text : '';
+};
+function AddExerciseForm({ course, lesson, busy, mutate }: { course: Course; lesson: CourseLesson; busy: boolean; mutate: (path: string, body: object) => void }) {
+  const [type, setType] = useState('mcq');
+  const [options, setOptions] = useState([{ id: crypto.randomUUID(), text: '' }, { id: crypto.randomUUID(), text: '' }]);
+  const [correctId, setCorrectId] = useState(options[0].id);
+  const submit = (e: FormEvent<HTMLFormElement>) => {
+    e.preventDefault();
+    const f = new FormData(e.currentTarget);
+    const promptText = String(f.get('prompt') ?? '');
+    const feedback = String(f.get('feedback') ?? '') || null;
+    const maxPoints = Number(f.get('maxPoints') ?? 1) || 1;
+    const required = f.get('required') === 'on';
+    let prompt: object; let answer: object;
+    if (type === 'mcq') {
+      prompt = { prompt: promptText, options: options.map(o => ({ id: o.id, text: o.text })) };
+      answer = { correctOptionIds: [correctId] };
+    } else if (type === 'fill-blank') {
+      prompt = { prompt: promptText };
+      answer = { acceptedAnswers: String(f.get('answers') ?? '').split('\n').map(line => line.split(',').map(s => s.trim()).filter(Boolean)) };
+    } else {
+      prompt = { prompt: promptText };
+      answer = { expected: String(f.get('expected') ?? '') };
+    }
+    mutate(`/studio/courses/${course.id}/lessons/${lesson.id}/exercises`, { revision: course.revision, type, prompt, answer, feedback, maxPoints, required });
+  };
+  return <form onSubmit={submit}>
+    <label>Loại exercise<select value={type} onChange={e => setType(e.target.value)}><option value="mcq">Trắc nghiệm</option><option value="fill-blank">Điền khuyết</option><option value="typing">Gõ đáp án</option></select></label>
+    <label>Câu hỏi<textarea name="prompt" required maxLength={4000} placeholder={type === 'fill-blank' ? 'Viết ___ ở chỗ cần điền.' : 'Nhập câu hỏi'} /></label>
+    {type === 'mcq' && <fieldset><legend>Lựa chọn (đánh dấu đáp án đúng)</legend>{options.map(o => <label key={o.id}><input type="radio" name="correct" checked={correctId === o.id} onChange={() => setCorrectId(o.id)} /><input value={o.text} required maxLength={1000} placeholder="Nội dung lựa chọn" onChange={e => setOptions(prev => prev.map(p => p.id === o.id ? { ...p, text: e.target.value } : p))} /></label>)}<button type="button" className="secondary" onClick={() => setOptions(prev => [...prev, { id: crypto.randomUUID(), text: '' }])}>Thêm lựa chọn</button></fieldset>}
+    {type === 'fill-blank' && <label>Đáp án chấp nhận (mỗi dòng một chỗ trống, nhiều đáp án cách nhau bằng dấu phẩy)<textarea name="answers" required placeholder={'sat, sits'} /></label>}
+    {type === 'typing' && <label>Đáp án mẫu<textarea name="expected" required maxLength={4000} /></label>}
+    <label>Phản hồi (tùy chọn)<textarea name="feedback" maxLength={2000} /></label>
+    <label>Điểm tối đa<input name="maxPoints" type="number" min={1} max={100} defaultValue={1} /></label>
+    <label><input name="required" type="checkbox" defaultChecked /> Bắt buộc (tính vào hoàn thành/điểm)</label>
+    <button disabled={busy}>Thêm exercise</button>
+  </form>;
+}
+function LessonBlocks({ course, lesson, editable, busy, mutate }: { course: Course; lesson: CourseLesson; editable: boolean; busy: boolean; mutate: (path: string, body: object) => void }) {
+  const [preview, setPreview] = useState(false);
+  return <>
+    <ol>{(lesson.blocks ?? []).map(b => <li key={b.id}>
+      {b.type === 'Instruction' ? <p className="breakable">{String(b.payload?.text ?? '')}</p> : <div>
+        <span className="tag">{exerciseLabel(b.exercise?.type ?? '')} · {b.exercise?.maxPoints} điểm{b.exercise?.required ? '' : ' · không bắt buộc'}</span>
+        <p className="breakable">{String(b.payload?.prompt ?? '')}</p>
+        {Array.isArray(b.payload?.options) && <ol>{b.payload.options.map((o: { id: string; text: string }) => <li key={o.id}>{o.text}{!preview && b.exercise && Array.isArray(b.exercise.answer?.correctOptionIds) && b.exercise.answer.correctOptionIds.includes(o.id) ? ' ✓' : ''}</li>)}</ol>}
+        {!preview && b.exercise && <p className="muted">Đáp án (chỉ creator thấy): {b.exercise.type === 'mcq' ? (Array.isArray(b.payload?.options) ? b.payload.options.filter((o: { id: string }) => b.exercise!.answer?.correctOptionIds?.includes(o.id)).map((o: { text: string }) => o.text).join(', ') : '') : b.exercise.type === 'fill-blank' ? (b.exercise.answer?.acceptedAnswers ?? []).map((a: string[]) => a.join(' / ')).join(' | ') : b.exercise.answer?.expected ?? ''}</p>}
+        {b.exercise?.feedback && <p className="muted">Phản hồi: {b.exercise.feedback}</p>}
+      </div>}
+    </li>)}</ol>
+    <button type="button" className="secondary" onClick={() => setPreview(p => !p)}>{preview ? 'Hiện đáp án' : 'Xem trước như learner'}</button>
+    {editable && <>
+      <AddExerciseForm course={course} lesson={lesson} busy={busy} mutate={mutate} />
+      <form onSubmit={e => { e.preventDefault(); const f = new FormData(e.currentTarget); mutate(`/studio/courses/${course.id}/lessons/${lesson.id}/instruction-blocks`, { revision: course.revision, text: f.get('text') }); }}><label>Đoạn text mới<textarea name="text" required maxLength={4000} /></label><button disabled={busy}>Thêm đoạn text</button></form>
+    </>}
+  </>;
+}
 function CourseSections({ course, busy, mutate }: { course: Course; busy: boolean; mutate: (path: string, body: object) => void }) {
   const editable = ['Draft', 'ChangesRequested'].includes(course.status);
   const moveItem = (list: { id: string }[], index: number, delta: number, url: string) => {
@@ -36,13 +96,14 @@ function CourseSections({ course, busy, mutate }: { course: Course; busy: boolea
     {(course.sections ?? []).map((s: CourseSection, si: number) => <section key={s.id}>
       <h4>{s.position}. {s.title}{s.isDefault ? ' (mặc định)' : ''}</h4>
       {s.objective && <p className="breakable">{s.objective}</p>}
-      <ol>{s.lessons.map((l, li) => <li key={l.id}><strong>{l.title}</strong><p className="breakable">{l.instruction}</p>
+      <ol>{s.lessons.map((l, li) => <li key={l.id}><strong>{l.title}</strong>
+        <LessonBlocks course={course} lesson={l} editable={editable} busy={busy} mutate={mutate} />
         {editable && <div className="actions">
           <button type="button" className="secondary" disabled={busy || li === 0} onClick={() => moveItem(s.lessons, li, -1, `/studio/courses/${course.id}/sections/${s.id}/lessons/reorder`)}>Bài lên ↑</button>
           <button type="button" className="secondary" disabled={busy || li === s.lessons.length - 1} onClick={() => moveItem(s.lessons, li, 1, `/studio/courses/${course.id}/sections/${s.id}/lessons/reorder`)}>Bài xuống ↓</button>
           <label>Chuyển sang section<select disabled={busy} defaultValue="" onChange={e => { if (e.target.value) mutate(`/studio/courses/${course.id}/lessons/${l.id}/move`, { revision: course.revision, sectionId: e.target.value }); }}><option value="">Chọn section…</option>{course.sections.filter(o => o.id !== s.id).map(o => <option key={o.id} value={o.id}>{o.title}</option>)}</select></label>
         </div>}
-        {editable && <form onSubmit={e => { e.preventDefault(); const f = new FormData(e.currentTarget); mutate(`/studio/courses/${course.id}/lessons/${l.id}/edit`, { revision: course.revision, title: f.get('title'), instruction: f.get('instruction') }); }}><label>Tên bài<input name="title" required maxLength={160} defaultValue={l.title} /></label><label>Nội dung<textarea name="instruction" required maxLength={4000} defaultValue={l.instruction} /></label><button disabled={busy}>Lưu bài</button></form>}
+        {editable && <form onSubmit={e => { e.preventDefault(); const f = new FormData(e.currentTarget); mutate(`/studio/courses/${course.id}/lessons/${l.id}/edit`, { revision: course.revision, title: f.get('title'), instruction: f.get('instruction') }); }}><label>Tên bài<input name="title" required maxLength={160} defaultValue={l.title} /></label><label>Nội dung<textarea name="instruction" required maxLength={4000} defaultValue={lessonInstruction(l)} /></label><button disabled={busy}>Lưu bài</button></form>}
       </li>)}</ol>
       {editable && <>
         <form onSubmit={e => { e.preventDefault(); const f = new FormData(e.currentTarget); mutate(`/studio/courses/${course.id}/lessons`, { revision: course.revision, title: f.get('title'), instruction: f.get('instruction'), sectionId: s.id }); }}><label>Tên bài<input name="title" required maxLength={160} /></label><label>Nội dung<textarea name="instruction" required maxLength={4000} /></label><button disabled={busy}>Thêm bài vào section này</button></form>

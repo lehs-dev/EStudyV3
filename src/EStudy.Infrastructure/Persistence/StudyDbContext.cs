@@ -13,6 +13,8 @@ public sealed class StudyDbContext(DbContextOptions<StudyDbContext> options)
     public DbSet<AccountState> AccountStates => Set<AccountState>();
     public DbSet<CourseVersion> CourseVersions => Set<CourseVersion>();
     public DbSet<Section> Sections => Set<Section>();
+    public DbSet<ContentBlock> ContentBlocks => Set<ContentBlock>();
+    public DbSet<Exercise> Exercises => Set<Exercise>();
     public DbSet<Topic> Topics => Set<Topic>();
     public DbSet<Enrollment> Enrollments => Set<Enrollment>();
     protected override void OnModelCreating(ModelBuilder builder)
@@ -117,8 +119,33 @@ public sealed class StudyDbContext(DbContextOptions<StudyDbContext> options)
         {
             b.ToTable("Lessons", "content", t => t.HasCheckConstraint("CK_Lessons_Position", "[Position] >= 1")); b.HasKey(l => l.Id); b.Property(l => l.Id).ValueGeneratedNever();
             b.Property(l => l.Title).HasMaxLength(160).IsRequired();
-            b.Property(l => l.Instruction).HasMaxLength(4000).IsRequired();
             b.HasIndex(nameof(Lesson.SectionId), nameof(Lesson.Position)).IsUnique();
+            // A lesson is an ordered list of blocks; the legacy single
+            // Instruction column was replaced by instruction blocks (UC-20).
+            b.HasMany(l => l.Blocks).WithOne().HasForeignKey(x => x.LessonId).IsRequired().OnDelete(DeleteBehavior.Cascade);
+            b.Navigation(l => l.Blocks).HasField("_blocks").UsePropertyAccessMode(PropertyAccessMode.Field);
+        });
+        builder.Entity<ContentBlock>(b =>
+        {
+            b.ToTable("ContentBlocks", "content", t => t.HasCheckConstraint("CK_ContentBlocks_Position", "[Position] >= 1")); b.HasKey(x => x.Id); b.Property(x => x.Id).ValueGeneratedNever();
+            b.Property(x => x.Type).HasConversion<string>().HasMaxLength(32).IsRequired();
+            b.Property(x => x.Payload).IsRequired();
+            b.Property(x => x.SchemaVersion).HasMaxLength(32).IsRequired();
+            b.HasIndex(nameof(ContentBlock.LessonId), nameof(ContentBlock.Position)).IsUnique();
+            // One exercise per block at most (instruction blocks have none);
+            // the Exercise row is the dependent and cascades with its block.
+            b.HasOne(x => x.Exercise).WithOne().HasForeignKey<Exercise>(e => e.BlockId).OnDelete(DeleteBehavior.Cascade);
+            b.Navigation(x => x.Exercise);
+        });
+        builder.Entity<Exercise>(b =>
+        {
+            b.ToTable("Exercises", "content", t => t.HasCheckConstraint("CK_Exercises_MaxPoints", "[MaxPoints] BETWEEN 1 AND 100")); b.HasKey(e => e.Id); b.Property(e => e.Id).ValueGeneratedNever();
+            b.Property(e => e.EvaluatorVersion).HasMaxLength(32).IsRequired();
+            b.Property(e => e.AnswerJson).IsRequired();
+            b.Property(e => e.Feedback).HasMaxLength(2000);
+            b.Property(e => e.Required).IsRequired();
+            b.Property(e => e.MaxPoints).IsRequired();
+            b.HasIndex(e => e.BlockId).IsUnique();
         });
         // PR #3 dictionary: learning.Enrollments, UQ UserId+CourseVersionId.
         // FKs to the version and the Identity user match the target design.

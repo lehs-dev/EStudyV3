@@ -315,6 +315,42 @@ def verify_workflow(url, env, sql_container, database):
     course = creator.post(edit + "/sections/reorder", {"revision": course["revision"], "ids": [default["id"], basics["id"]]})
     assert [lesson["title"] for lesson in course["lessons"]] == ["Greetings", "Farewells"]
     print("PASS: UC-19 sections — default section, move, rename, reorder", flush=True)
+    # UC-20: blocks and exercises — the lesson's instruction is its first block.
+    greetings = course["sections"][0]["lessons"][0]
+    assert len(greetings["blocks"]) == 1 and greetings["blocks"][0]["type"] == "Instruction"
+    assert greetings["blocks"][0]["payload"]["text"] == "Say hello."
+    course = creator.post(edit + f"/lessons/{greetings['id']}/exercises", {
+        "revision": course["revision"], "type": "mcq",
+        "prompt": {"prompt": "What is 2 + 2?", "options": [{"id": "a", "text": "3"}, {"id": "b", "text": "4"}]},
+        "answer": {"correctOptionIds": ["b"]}, "feedback": "Well done.", "maxPoints": 5, "required": True,
+    })
+    greetings = course["sections"][0]["lessons"][0]
+    assert len(greetings["blocks"]) == 2
+    exercise_block = greetings["blocks"][1]
+    assert exercise_block["type"] == "Exercise" and exercise_block["schemaVersion"] == "mcq/1"
+    assert exercise_block["exercise"]["maxPoints"] == 5 and exercise_block["exercise"]["required"] is True
+    course = creator.post(edit + f"/lessons/{greetings['id']}/instruction-blocks", {
+        "revision": course["revision"], "text": "Read again.",
+    })
+    assert len(course["sections"][0]["lessons"][0]["blocks"]) == 3
+    creator.post(edit + f"/lessons/{greetings['id']}/exercises", {
+        "revision": course["revision"], "type": "mcq",
+        "prompt": {"prompt": "Pick one.", "options": [{"id": "a", "text": "Only"}]},
+        "answer": {"correctOptionIds": ["a"]},
+    }, HTTPStatus.BAD_REQUEST, "content.invalid_exercise")
+    creator.post(edit + f"/lessons/{greetings['id']}/exercises", {
+        "revision": course["revision"], "type": "ordering",
+        "prompt": {"prompt": "Order them."}, "answer": {"order": ["a"]},
+    }, HTTPStatus.BAD_REQUEST, "content.invalid_exercise")
+    assert len(creator.request(STUDIO)[0]["sections"][0]["lessons"][0]["blocks"]) == 3
+    farewells = course["sections"][1]["lessons"][0]
+    course = creator.post(edit + f"/lessons/{farewells['id']}/exercises", {
+        "revision": course["revision"], "type": "typing",
+        "prompt": {"prompt": "Say goodbye in Vietnamese."}, "answer": {"expected": "Tạm biệt."},
+    })
+    assert len(course["sections"][1]["lessons"][0]["blocks"]) == 2
+    assert course["sections"][1]["lessons"][0]["blocks"][1]["exercise"]["maxPoints"] == 1
+    print("PASS: UC-20 blocks and exercises — instruction block, MCQ, typing, invalid schema rejected", flush=True)
     course = creator.post(edit + "/submit", {"revision": course["revision"]})
     assert course["status"] == "InReview" and course["reviewNote"] is None
     assert [lesson["title"] for lesson in course["lessons"]] == ["Greetings", "Farewells"]

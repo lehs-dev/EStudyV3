@@ -1,4 +1,5 @@
 using System.Security.Claims;
+using System.Text.Json;
 using System.Threading.RateLimiting;
 using EStudy.Application.Common;
 using EStudy.Application.Content;
@@ -153,6 +154,10 @@ studio.MapPost("/{id:guid}/lessons/{lessonId:guid}/edit", async (Guid id, Guid l
     await useCases.EditLessonAsync(await GetActor(user, identity, ct), id, lessonId, input.Revision, input.Title, input.Instruction, ct));
 studio.MapPost("/{id:guid}/lessons/{lessonId:guid}/move", async (Guid id, Guid lessonId, MoveLesson input, ClaimsPrincipal user, IIdentityAccess identity, CourseUseCases useCases, CancellationToken ct) =>
     await useCases.MoveLessonAsync(await GetActor(user, identity, ct), id, lessonId, input.Revision, input.SectionId, input.Position, ct));
+studio.MapPost("/{id:guid}/lessons/{lessonId:guid}/instruction-blocks", async (Guid id, Guid lessonId, AddInstructionBlock input, ClaimsPrincipal user, IIdentityAccess identity, CourseUseCases useCases, CancellationToken ct) =>
+    await useCases.AddInstructionBlockAsync(await GetActor(user, identity, ct), id, lessonId, input.Revision, input.Text, ct));
+studio.MapPost("/{id:guid}/lessons/{lessonId:guid}/exercises", async (Guid id, Guid lessonId, AddExercise input, ClaimsPrincipal user, IIdentityAccess identity, CourseUseCases useCases, CancellationToken ct) =>
+    await useCases.AddExerciseAsync(await GetActor(user, identity, ct), id, lessonId, input.Revision, input.Type, input.Prompt.GetRawText(), input.Answer.GetRawText(), input.Feedback, input.MaxPoints, input.Required, ct));
 studio.MapPost("/{id:guid}/submit", async (Guid id, RevisionInput input, ClaimsPrincipal user, IIdentityAccess identity, CourseUseCases useCases, CancellationToken ct) =>
     await useCases.SubmitAsync(await GetActor(user, identity, ct), id, input.Revision, ct));
 var admin = api.MapGroup("/admin/courses").RequireAuthorization();
@@ -181,6 +186,8 @@ record AddLesson(Guid Revision, string Title, string Instruction, Guid? SectionI
 record AddSection(Guid Revision, string Title, string? Objective = null);
 record RenameSection(Guid Revision, string Title, string? Objective = null);
 record EditLesson(Guid Revision, string Title, string Instruction);
+record AddInstructionBlock(Guid Revision, string Text);
+record AddExercise(Guid Revision, string Type, JsonElement Prompt, JsonElement Answer, string? Feedback = null, int? MaxPoints = null, bool? Required = null);
 record ReorderInput(Guid Revision, IReadOnlyList<Guid> Ids);
 record MoveLesson(Guid Revision, Guid SectionId, int? Position = null);
 record RevisionInput(Guid Revision);
