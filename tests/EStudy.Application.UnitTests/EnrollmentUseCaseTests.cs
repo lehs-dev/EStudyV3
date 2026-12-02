@@ -1,0 +1,123 @@
+using EStudy.Application.Common;
+using EStudy.Application.Content;
+using EStudy.Application.Identity;
+using EStudy.Application.Learning;
+using EStudy.Domain.Content;
+using EStudy.Domain.Learning;
+
+namespace EStudy.Application.UnitTests;
+
+public sealed class EnrollmentUseCaseTests
+{
+    [Fact]
+    public async Task EnrollMissingVersionReturns404()
+    {
+        var store = new Store();
+        var ex = await Assert.ThrowsAsync<UseCaseException>(() =>
+            Service(store).EnrollAsync(Learner(), Guid.NewGuid(), default));
+        Assert.Equal(404, ex.Status);
+        Assert.Equal("content.not_found", ex.Code);
+        Assert.Equal(0, store.Commits);
+    }
+
+    [Fact]
+    public async Task EnrollEmptyIdReturns404()
+    {
+        var store = new Store();
+        var ex = await Assert.ThrowsAsync<UseCaseException>(() =>
+            Service(store).EnrollAsync(Learner(), Guid.Empty, default));
+        Assert.Equal(404, ex.Status);
+        Assert.Equal(0, store.Commits);
+    }
+
+    [Fact]
+    public async Task EnrollUnpublishedVersionReturns404()
+    {
+        var store = new Store();
+        store.Course = CourseVersion.Create(Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid(), "Travel", ProficiencyLevel.A1, Guid.NewGuid());
+        var ex = await Assert.ThrowsAsync<UseCaseException>(() =>
+            Service(store).EnrollAsync(Learner(), store.Course.Id, default));
+        Assert.Equal(404, ex.Status);
+        Assert.Empty(store.Enrollments);
+    }
+
+    [Fact]
+    public async Task EnrollCreatesActiveEnrollmentPinnedToVersion()
+    {
+        var store = new Store();
+        store.Course = PublishedCourse();
+        var actor = Learner();
+        var dto = await Service(store).EnrollAsync(actor, store.Course.Id, default);
+        Assert.Equal(store.Course.Id, dto.CourseVersionId);
+        Assert.Equal(store.Course.CourseId, dto.CourseId);
+        Assert.Equal("Travel", dto.Title);
+        Assert.Equal("A1", dto.Level);
+        Assert.Equal("Active", dto.Status);
+        Assert.Single(store.Enrollments);
+        Assert.Equal(1, store.Commits);
+        Assert.Equal(actor.Id, store.Enrollments[0].UserId);
+    }
+
+    [Fact]
+    public async Task EnrollTwiceReturnsSameEnrollmentWithoutSecondCommit()
+    {
+        var store = new Store();
+        store.Course = PublishedCourse();
+        var service = Service(store);
+        var actor = Learner();
+        var first = await service.EnrollAsync(actor, store.Course.Id, default);
+        var second = await service.EnrollAsync(actor, store.Course.Id, default);
+        Assert.Equal(first.Id, second.Id);
+        Assert.Single(store.Enrollments);
+        Assert.Equal(1, store.Commits);
+    }
+
+    [Fact]
+    public async Task ListReturnsEnrollments()
+    {
+        var store = new Store();
+        var expected = new[]
+        {
+            new EnrollmentDto(Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid(), "Travel", "A1", "Active", DateTimeOffset.UnixEpoch),
+        };
+        store.Listed = expected;
+        var result = await Service(store).ListAsync(Learner(), default);
+        Assert.Same(expected, result);
+    }
+
+    private static Actor Learner() => new(Guid.NewGuid(), new HashSet<string>());
+
+    private static CourseVersion PublishedCourse()
+    {
+        var course = CourseVersion.Create(Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid(), "Travel", ProficiencyLevel.A1, Guid.NewGuid());
+        course.AddLesson(Guid.NewGuid(), "Hello", "Say hello", Guid.NewGuid());
+        course.SubmitForReview(Guid.NewGuid());
+        course.Approve(Guid.NewGuid(), Guid.NewGuid());
+        course.Publish(DateTimeOffset.UnixEpoch, Guid.NewGuid());
+        return course;
+    }
+
+    private static EnrollmentUseCases Service(Store store) => new(store, store, store, store, TimeProvider.System);
+
+    private sealed class Store : IEnrollmentRepository, IEnrollmentQueries, ICourseRepository, IUnitOfWork
+    {
+        public CourseVersion? Course { get; set; }
+        public List<Enrollment> Enrollments { get; } = [];
+        public IReadOnlyList<EnrollmentDto> Listed { get; set; } = [];
+        public int Commits { get; private set; }
+
+        public void Add(CourseVersion version) => Course = version;
+        public Task<CourseVersion?> FindAsync(Guid id, CancellationToken ct) =>
+            Task.FromResult(Course?.Id == id ? Course : null);
+        public Task CommitAsync(CancellationToken ct)
+        {
+            Commits++;
+            return Task.CompletedTask;
+        }
+
+        Task<Enrollment?> IEnrollmentRepository.FindAsync(Guid userId, Guid courseVersionId, CancellationToken ct) =>
+            Task.FromResult(Enrollments.SingleOrDefault(e => e.UserId == userId && e.CourseVersionId == courseVersionId));
+        public void Add(Enrollment enrollment) => Enrollments.Add(enrollment);
+        public Task<IReadOnlyList<EnrollmentDto>> ListAsync(Guid userId, CancellationToken ct) => Task.FromResult(Listed);
+    }
+}

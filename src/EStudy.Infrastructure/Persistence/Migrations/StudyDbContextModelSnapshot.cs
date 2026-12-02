@@ -106,6 +106,44 @@ namespace EStudy.Infrastructure.Persistence.Migrations
                     b.ToTable("Lessons", "content");
                 });
 
+            modelBuilder.Entity("EStudy.Domain.Learning.Enrollment", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<Guid>("CourseVersionId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<DateTimeOffset?>("EndedAt")
+                        .HasColumnType("datetimeoffset");
+
+                    b.Property<DateTimeOffset>("EnrolledAt")
+                        .HasColumnType("datetimeoffset");
+
+                    b.Property<Guid>("Revision")
+                        .IsConcurrencyToken()
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<string>("Status")
+                        .IsRequired()
+                        .HasMaxLength(32)
+                        .HasColumnType("nvarchar(32)");
+
+                    b.Property<Guid>("UserId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("CourseVersionId");
+
+                    b.HasIndex("UserId", "CourseVersionId")
+                        .IsUnique();
+
+                    b.HasIndex("UserId", "Status", "EnrolledAt");
+
+                    b.ToTable("Enrollments", "learning");
+                });
+
             modelBuilder.Entity("EStudy.Infrastructure.Identity.AccountState", b =>
                 {
                     b.Property<Guid>("UserId")
@@ -371,6 +409,21 @@ namespace EStudy.Infrastructure.Persistence.Migrations
                         .WithMany("Lessons")
                         .HasForeignKey("CourseVersionId")
                         .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("EStudy.Domain.Learning.Enrollment", b =>
+                {
+                    b.HasOne("EStudy.Domain.Content.CourseVersion", null)
+                        .WithMany()
+                        .HasForeignKey("CourseVersionId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("Microsoft.AspNetCore.Identity.IdentityUser<System.Guid>", null)
+                        .WithMany()
+                        .HasForeignKey("UserId")
+                        .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired();
                 });
 

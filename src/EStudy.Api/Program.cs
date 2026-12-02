@@ -3,6 +3,7 @@ using System.Threading.RateLimiting;
 using EStudy.Application.Common;
 using EStudy.Application.Content;
 using EStudy.Application.Identity;
+using EStudy.Application.Learning;
 using EStudy.Infrastructure;
 using EStudy.Infrastructure.Identity;
 using Microsoft.AspNetCore.Antiforgery;
@@ -105,6 +106,11 @@ api.MapGet("/auth/me", async (ClaimsPrincipal principal, IIdentityAccess identit
 }).RequireAuthorization();
 api.MapGet("/catalog", (string? level, string? q, int? page, CourseUseCases useCases, CancellationToken ct) => useCases.CatalogAsync(level, q, page ?? 1, ct));
 api.MapGet("/catalog/{id:guid}", (Guid id, CourseUseCases useCases, CancellationToken ct) => useCases.PreviewAsync(id, ct));
+var enrollments = api.MapGroup("/enrollments").RequireAuthorization();
+enrollments.MapPost("", async (EnrollInput input, ClaimsPrincipal user, IIdentityAccess identity, EnrollmentUseCases useCases, CancellationToken ct) =>
+    Results.Ok(await useCases.EnrollAsync(await GetActor(user, identity, ct), input.CourseVersionId, ct)));
+enrollments.MapGet("", async (ClaimsPrincipal user, IIdentityAccess identity, EnrollmentUseCases useCases, CancellationToken ct) =>
+    await useCases.ListAsync(await GetActor(user, identity, ct), ct));
 var studio = api.MapGroup("/studio/courses").RequireAuthorization();
 studio.MapGet("", async (ClaimsPrincipal user, IIdentityAccess identity, CourseUseCases useCases, CancellationToken ct) => await useCases.OwnAsync(await GetActor(user, identity, ct), ct));
 studio.MapPost("", async (CreateCourse input, ClaimsPrincipal user, IIdentityAccess identity, CourseUseCases useCases, CancellationToken ct) =>
@@ -130,6 +136,7 @@ static async Task<Actor> GetActor(ClaimsPrincipal principal, IIdentityAccess ide
     throw new UseCaseException(401, "identity.invalid_session", "Sign in again.");
 }
 record Credentials(string Email, string Password);
+record EnrollInput(Guid CourseVersionId);
 record ConfirmEmailInput(Guid UserId, string? Token);
 record ResendConfirmationInput(string? Email);
 record CreateCourse(string Title, string Level);

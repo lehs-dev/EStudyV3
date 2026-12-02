@@ -331,6 +331,16 @@ def verify_workflow(url, env, sql_container, database):
     preview = guest.request(f"{CATALOG}/{course_id}")
     assert [lesson["title"] for lesson in preview["lessons"]] == ["Greetings", "Farewells"]
     assert "instruction" not in json.dumps(preview)
+    guest.post("/enrollments", {"courseVersionId": course_id}, HTTPStatus.UNAUTHORIZED)
+    enrollment = other.post("/enrollments", {"courseVersionId": course_id})
+    assert enrollment["courseVersionId"] == course_id and enrollment["status"] == "Active"
+    assert enrollment["title"] == course_body["title"] and enrollment["level"] == course_body["level"]
+    assert other.post("/enrollments", {"courseVersionId": course_id})["id"] == enrollment["id"]
+    mine = other.request("/enrollments")
+    assert len(mine) == 1 and mine[0]["id"] == enrollment["id"]
+    other.post("/enrollments", {"courseVersionId": str(uuid4())}, HTTPStatus.NOT_FOUND, "content.not_found")
+    creator.post("/enrollments", {"courseVersionId": course_id})
+    print("PASS: enroll pins the published version, retry returns the same enrollment, guest denied", flush=True)
     other.request("/auth/logout", HTTPStatus.BAD_REQUEST, {})
     assert other.request("/auth/me")["id"] == other_id
     other.post("/auth/logout", {}, HTTPStatus.NO_CONTENT)
@@ -398,6 +408,8 @@ def main():
         creator = Session(url)
         creator.post("/auth/login", creator_login, HTTPStatus.NO_CONTENT)
         assert creator.request(STUDIO) == [course]
+        mine = creator.request("/enrollments")
+        assert len(mine) == 1 and mine[0]["courseVersionId"] == course["id"]
     print("PASS: SQL Server preserved the published catalog and ordered lessons after API restart")
 
 
