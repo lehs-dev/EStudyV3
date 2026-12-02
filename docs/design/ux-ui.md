@@ -43,3 +43,7 @@ Admin: `[nav] [filters / queue] [selected snapshot] [reason / decision]`.
 
 ## Assets inventory
 Original logo/wordmark/favicon SVG; original mascot and module/topic illustration optional SVG/WebP; icon set consistent license; backgrounds CSS/paper texture; pronunciation audio MP3/Opus per accent and source; video captions WebVTT; gamification icons; sound effects optional/mute. Record license/author/checksum/source per media. No AIO assets copied; starter no external artwork, uses text and CSS. Media uploader target checks MIME/bytes/quarantine; no executable HTML, safe rich text sanitizer.
+
+### UC-01/02 Auth Modal
+
+Đăng nhập/Đăng ký dùng chung native dialog (overlay catalog/workspace), tab switch, X/Escape, focus trap và focus restore, responsive đến 320px, modal scroll khi thiếu chiều cao. Khi mở trong catalog không reset filter/preview; login refresh actor. Forgot Password và Resend Confirmation là mode trong cùng modal. Direct /login, /register, /forgot-password, /resend-confirmation mở modal trên workspace; /confirm-email và /reset-password là standalone route từ email, token đọc từ fragment rồi xóa khỏi URL, không persistent storage. Password visibility, password rule feedback, Remember Me default off, status/error accessible. Không fake Google/Apple/Turnstile/legal links; không copy AIO branding/assets.

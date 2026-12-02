@@ -29,3 +29,5 @@ Nguồn: các quyết định của cuộc trao đổi về AIO English (video, 
 **Quy tắc:** tài liệu mô tả target trừ khi ghi rõ starter. BR/AUTH và ADR là nguồn chuẩn; nếu mâu thuẫn, tạo issue/ADR trước khi đổi hành vi. Không suy luận UI screenshot thành business rule. Các ngưỡng XP, 80% và lịch SRS là giả định cần chủ dự án duyệt.
 
 - [UC-01 registration and verification](delivery/uc01-registration.md) — M1 implementation notes and test scope.
+
+- [UC-02 đăng nhập và khôi phục mật khẩu](delivery/uc02-authentication.md) — Contract, policy, test commands và verification.
