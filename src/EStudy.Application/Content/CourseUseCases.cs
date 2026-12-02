@@ -34,7 +34,7 @@ public sealed class CourseUseCases(ICourseRepository repository, ICourseQueries 
         ProficiencyLevel? parsedLevel = null;
         if (!string.IsNullOrWhiteSpace(level))
         {
-            if (!Enum.TryParse<ProficiencyLevel>(level.Trim(), true, out var parsed) || !Enum.IsDefined(parsed))
+            if (!TryParseLevel(level, out var parsed))
                 throw new UseCaseException(400, "content.invalid_level", "Choose A1–C2.");
             parsedLevel = parsed;
         }
@@ -42,6 +42,18 @@ public sealed class CourseUseCases(ICourseRepository repository, ICourseQueries 
         if (query is { Length: > 160 })
             throw new UseCaseException(400, "content.invalid_search", "Search must contain 1 to 160 characters.");
         return await queries.CatalogAsync(new CatalogFilter(parsedLevel, query, Math.Clamp(page, 1, 1000)), ct);
+    }
+    // Level must be exactly one of the six CEFR codes (case-insensitive).
+    // Enum.TryParse alone also accepts numbers ("0" -> A1) and, for
+    // comma-joined names, values outside the contract, so the name list
+    // is checked first.
+    private static bool TryParseLevel(string? level, out ProficiencyLevel parsed)
+    {
+        parsed = default;
+        if (string.IsNullOrWhiteSpace(level)) return false;
+        var trimmed = level.Trim();
+        if (!Enum.GetNames<ProficiencyLevel>().Contains(trimmed, StringComparer.OrdinalIgnoreCase)) return false;
+        return Enum.TryParse(trimmed, true, out parsed);
     }
     // UC-04 preview: Published only. Lesson titles only — no instruction,
     // exercise content or answers. Unpublished/missing ids return 404 so
@@ -59,7 +71,7 @@ public sealed class CourseUseCases(ICourseRepository repository, ICourseQueries 
     public async Task<CourseDto> CreateAsync(Actor actor, string title, string level, CancellationToken ct)
     {
         Require(actor, Permissions.Create);
-        if (!Enum.TryParse<ProficiencyLevel>(level, true, out var parsed) || !Enum.IsDefined(parsed) || !Enum.GetNames<ProficiencyLevel>().Contains(level, StringComparer.OrdinalIgnoreCase))
+        if (!TryParseLevel(level, out var parsed))
             throw new UseCaseException(400, "content.invalid_level", "Choose A1–C2.");
         CourseVersion course;
         try { course = CourseVersion.Create(Guid.NewGuid(), Guid.NewGuid(), actor.Id, title, parsed, Guid.NewGuid()); }

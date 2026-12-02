@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import type { FormEvent } from 'react';
 import { api, ApiError } from '../shared/api';
 import type { Actor, Course, CatalogItem, CatalogPage, CoursePreview } from '../shared/api';
@@ -19,6 +19,11 @@ export function App() {
   const [courses, setCourses] = useState<Course[]>([]);
   const [error, setError] = useState(''); const [notice, setNotice] = useState('');
   const [busy, setBusy] = useState(false); const [loading, setLoading] = useState(false);
+  // Chỉ request catalog mới nhất được cập nhật state: đổi Level nhanh sẽ
+  // hủy request cũ (AbortController) và request cũ về sau cũng bị bỏ qua.
+  const latestCatalog = useRef(0);
+  const catalogAbort = useRef<AbortController | null>(null);
+  const latestRefresh = useRef(0);
   const has = (p: string) => actor?.permissions.includes(p) ?? false;
   const refreshActor = useCallback(async () => {
     try { setActor(await api<Actor>('/auth/me')); }
@@ -26,16 +31,30 @@ export function App() {
   }, []);
   useEffect(() => { void refreshActor(); }, [refreshActor]);
   const refreshCatalog = useCallback(async () => {
+    const id = ++latestCatalog.current;
+    catalogAbort.current?.abort();
+    const controller = new AbortController();
+    catalogAbort.current = controller;
     const params = new URLSearchParams({ page: String(catalogPage) });
     if (levelFilter) params.set('level', levelFilter);
     if (search) params.set('q', search);
-    const result = await api<CatalogPage>(`/catalog?${params}`);
-    setCatalog(result.items); setCatalogTotal(result.total); setCatalogPages(result.totalPages); setPreview(null);
+    try {
+      const result = await api<CatalogPage>(`/catalog?${params}`, undefined, controller.signal);
+      if (id !== latestCatalog.current) return;
+      setCatalog(result.items); setCatalogTotal(result.total); setCatalogPages(result.totalPages); setPreview(null);
+    } catch (e) {
+      if (controller.signal.aborted || id !== latestCatalog.current) return;
+      throw e;
+    }
   }, [catalogPage, levelFilter, search]);
   const refresh = useCallback(async () => {
+    const id = ++latestRefresh.current;
     setLoading(true);
-    try { if (space === 'learn') await refreshCatalog(); else setCourses(await api<Course[]>(`/${space}/courses`)); }
-    catch (e) { setError(message(e)); } finally { setLoading(false); }
+    try {
+      if (space === 'learn') await refreshCatalog(); else setCourses(await api<Course[]>(`/${space}/courses`));
+      if (id === latestRefresh.current) setError('');
+    }
+    catch (e) { if (id === latestRefresh.current) setError(message(e)); } finally { if (id === latestRefresh.current) setLoading(false); }
   }, [space, refreshCatalog]);
   useEffect(() => { setCourses([]); setCatalog([]); setError(''); void refresh(); }, [refresh, actor?.id]);
   const run = async (fn: () => Promise<void>) => {
@@ -69,7 +88,7 @@ export function App() {
         <form className="panel" onSubmit={applySearch}><label>Tìm khóa học<input type="search" value={searchInput} onChange={e => setSearchInput(e.target.value)} maxLength={160} placeholder="Tìm theo tên khóa học" aria-label="Tìm khóa học theo tên" /></label><label>Trình độ<select value={levelFilter} onChange={e => { setLevelFilter(e.target.value); setCatalogPage(1); }} aria-label="Lọc theo trình độ"><option value="">Tất cả trình độ</option>{['A1', 'A2', 'B1', 'B2', 'C1', 'C2'].map(l => <option key={l} value={l}>{l}</option>)}</select></label><div className="actions"><button disabled={busy || loading}>Tìm</button>{(levelFilter || search) && <button type="button" className="secondary" disabled={busy || loading} onClick={() => { setLevelFilter(''); setSearchInput(''); setSearch(''); setCatalogPage(1); }}>Xóa bộ lọc</button>}</div></form>
         {preview ? <article className="panel"><button className="secondary" disabled={busy} onClick={() => setPreview(null)}>← Quay lại catalog</button><span className="tag">{preview.level}</span><h3>{preview.title}</h3><p className="muted">{preview.lessons.length} bài học · Đã xuất bản</p><ol>{preview.lessons.map(l => <li key={l.id}>{l.title}</li>)}</ol><p className="muted">Đăng ký học (enroll) sẽ được triển khai ở UC-05.</p></article> : <>
           <div className="grid">{catalog.map(c => <article className="panel course" key={c.id}><span className="tag">{c.level}</span><h3>{c.title}</h3><small>Đã xuất bản</small><div className="actions"><button className="secondary" disabled={busy} onClick={() => openPreview(c.id)}>Xem trước</button></div></article>)}</div>
-          {!loading && catalog.length === 0 && <p className="empty">{levelFilter || search ? 'Không tìm thấy khóa học phù hợp với bộ lọc.' : 'Chưa có khóa học công khai.'}</p>}
+          {!loading && !error && catalog.length === 0 && <p className="empty">{levelFilter || search ? 'Không tìm thấy khóa học phù hợp với bộ lọc.' : 'Chưa có khóa học công khai.'}</p>}
           {catalogPages > 0 && <div className="actions"><button className="secondary" disabled={busy || loading || catalogPage <= 1} onClick={() => setCatalogPage(p => Math.max(1, p - 1))}>← Trang trước</button><span>Trang {catalogPage} / {catalogPages} · Tổng {catalogTotal} khóa</span><button className="secondary" disabled={busy || loading || catalogPage >= catalogPages} onClick={() => setCatalogPage(p => Math.min(catalogPages, p + 1))}>Trang sau →</button></div>}
         </>}
         <p className="muted">Luồng học và lưu tiến độ sẽ được triển khai ở milestone tiếp theo.</p></section>}
