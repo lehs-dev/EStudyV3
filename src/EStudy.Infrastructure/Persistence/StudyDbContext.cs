@@ -20,11 +20,6 @@ public sealed class StudyDbContext(DbContextOptions<StudyDbContext> options)
             .IsUnique()
             .HasFilter("[NormalizedEmail] IS NOT NULL");
 
-        builder.Entity<IdentityRole<Guid>>().HasData(new IdentityRole<Guid>
-        {
-            Id = RegistrationAccess.LearnerRoleId, Name = "Learner", NormalizedName = "LEARNER",
-            ConcurrencyStamp = "learner-role-v1"
-        });
         builder.Entity<AccountState>(b =>
         {
             b.ToTable("AccountStates", "identity", t =>

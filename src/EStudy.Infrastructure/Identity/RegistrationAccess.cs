@@ -12,8 +12,6 @@ namespace EStudy.Infrastructure.Identity;
 internal sealed class RegistrationAccess(StudyDbContext db, UserManager<IdentityUser<Guid>> users,
     RoleManager<IdentityRole<Guid>> roles, TimeProvider clock) : IRegistrationAccess
 {
-    // Seeded by the reviewed EF migration; never create privileged roles from a public endpoint.
-    internal static readonly Guid LearnerRoleId = new("98dcb3d3-50ee-418c-9df0-14089d7f539d");
     public async Task<EmailConfirmation?> RegisterLearnerAsync(LearnerRegistration input, CancellationToken ct)
     {
         ct.ThrowIfCancellationRequested();
@@ -22,7 +20,7 @@ internal sealed class RegistrationAccess(StudyDbContext db, UserManager<Identity
         {
             await using var tx = await db.Database.BeginTransactionAsync(ct);
             var learnerRole = await roles.FindByNameAsync("Learner");
-            if (learnerRole is null || learnerRole.Id != LearnerRoleId ||
+            if (learnerRole is null ||
                 (await roles.GetClaimsAsync(learnerRole)).Count != 0)
                 throw new InvalidOperationException("Learner role is not safely initialized.");
 

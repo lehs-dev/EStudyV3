@@ -4,6 +4,8 @@ using EStudy.Application.Identity;
 using EStudy.Infrastructure.Identity;
 using EStudy.Infrastructure.Persistence;
 using Microsoft.AspNetCore.Identity;
+using Microsoft.AspNetCore.DataProtection;
+using Microsoft.Extensions.Hosting;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
@@ -12,7 +14,7 @@ namespace EStudy.Infrastructure;
 
 public static class DependencyInjection
 {
-    public static IServiceCollection AddInfrastructure(this IServiceCollection services, IConfiguration config)
+    public static IServiceCollection AddInfrastructure(this IServiceCollection services, IConfiguration config, IHostEnvironment environment)
     {
         // Placeholder allows EF design-time model creation; real DB commands require explicit configuration.
         var connection = config.GetConnectionString("StudyDb") ?? throw new InvalidOperationException("Configure ConnectionStrings:StudyDb.");
@@ -30,6 +32,22 @@ public static class DependencyInjection
             // Teacher username activation is a later use case; current email accounts must confirm.
             o.SignIn.RequireConfirmedEmail = true;
         }).AddEntityFrameworkStores<StudyDbContext>().AddDefaultTokenProviders();
+        // Stable across process restarts. Cloud must mount a durable, private directory.
+        var keysPath = config["DataProtection:KeysPath"];
+        if (string.IsNullOrWhiteSpace(keysPath))
+        {
+            if (!environment.IsDevelopment())
+                throw new InvalidOperationException("Configure DataProtection:KeysPath.");
+            keysPath = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
+                "EStudy", "DataProtectionKeys");
+        }
+        if (!Path.IsPathFullyQualified(keysPath))
+            throw new InvalidOperationException("DataProtection:KeysPath must be an absolute path.");
+        var directory = Directory.CreateDirectory(keysPath);
+        if (!OperatingSystem.IsWindows())
+            File.SetUnixFileMode(directory.FullName, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
+        services.AddDataProtection().SetApplicationName("EStudy.V3").PersistKeysToFileSystem(directory);
+        services.AddSingleton(_ => SmtpSettings.Read(config, environment));
         services.Configure<DataProtectionTokenProviderOptions>(o => o.TokenLifespan = TimeSpan.FromHours(24));
         services.AddScoped<IRegistrationAccess, RegistrationAccess>();
         services.AddScoped<IConfirmationDelivery, SmtpConfirmationDelivery>();

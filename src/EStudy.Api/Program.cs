@@ -10,7 +10,7 @@ using Microsoft.AspNetCore.Diagnostics;
 using Microsoft.AspNetCore.RateLimiting;
 
 var builder = WebApplication.CreateBuilder(args.Where(a => a != "--seed-local").ToArray());
-builder.Services.AddInfrastructure(builder.Configuration);
+builder.Services.AddInfrastructure(builder.Configuration, builder.Environment);
 builder.Services.AddAuthorization();
 builder.Services.AddProblemDetails();
 builder.Services.AddOpenApi();
@@ -46,6 +46,7 @@ if (args.Contains("--seed-local"))
 }
 // This starter is local-only until identity recovery, verification, audit and deployment controls ship.
 if (!app.Environment.IsDevelopment()) throw new InvalidOperationException("Production deployment is not enabled in this starter.");
+app.Services.ValidateIdentityStartup();
 app.UseExceptionHandler(error => error.Run(async ctx =>
 {
     var exception = ctx.Features.Get<IExceptionHandlerFeature>()?.Error;

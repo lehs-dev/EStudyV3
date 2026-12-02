@@ -10,6 +10,8 @@ import os
 import secrets
 import socket
 import subprocess
+import tempfile
+from m0_workflow import API_DLL, API_PROJECT
 from uuid import uuid4
 
 from m0_workflow import Session, confirm_registration, require_isolated_db, run_api
@@ -72,6 +74,31 @@ def main():
         address.bind(("127.0.0.1", 0))
         url = f"http://127.0.0.1:{address.getsockname()[1]}"
 
+    # Explicit isolated key ring shared by both processes.
+    with tempfile.TemporaryDirectory() as keys:
+        env = env | {"DataProtection__KeysPath": keys}
+        restart = credentials()
+        with run_api(url, env):
+            register(Session(url), restart)
+            link = confirm_registration(Session(url), restart)
+        with run_api(url, env):
+            session = Session(url)
+            session.post("/auth/confirm-email", link, HTTPStatus.NO_CONTENT)
+            session.post("/auth/login", restart, HTTPStatus.NO_CONTENT)
+        print("PASS: confirmation survives API restart using persistent key ring")
+
+        for overrides in (
+            {"Email__PublicOrigin": "http://localhost:5173/not-an-origin"},
+            {"Email__Port": "0"},
+            {"Email__From": "invalid"},
+            {"Email__Host": ""},
+        ):
+            result = subprocess.run(["dotnet", API_DLL, "--urls", url], cwd=API_PROJECT,
+                env=env | overrides, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, timeout=15)
+            assert result.returncode != 0 and b"Email:" in result.stdout, "Invalid email config must fail startup"
+        print("PASS: invalid email settings prevent startup")
+    # Remaining smoke checks use the regular development key ring.
+    env.pop("DataProtection__KeysPath", None)
     with run_api(url, env):
         one, two = credentials(), credentials()
         guest = Session(url)
