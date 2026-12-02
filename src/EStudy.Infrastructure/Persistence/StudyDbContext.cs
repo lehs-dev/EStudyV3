@@ -1,4 +1,5 @@
 using EStudy.Domain.Content;
+using EStudy.Infrastructure.Identity;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.Identity.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore;
@@ -8,6 +9,7 @@ namespace EStudy.Infrastructure.Persistence;
 public sealed class StudyDbContext(DbContextOptions<StudyDbContext> options)
     : IdentityDbContext<IdentityUser<Guid>, IdentityRole<Guid>, Guid>(options)
 {
+    public DbSet<AccountState> AccountStates => Set<AccountState>();
     public DbSet<CourseVersion> CourseVersions => Set<CourseVersion>();
     protected override void OnModelCreating(ModelBuilder builder)
     {
@@ -17,6 +19,30 @@ public sealed class StudyDbContext(DbContextOptions<StudyDbContext> options)
             .HasIndex(user => user.NormalizedEmail)
             .IsUnique()
             .HasFilter("[NormalizedEmail] IS NOT NULL");
+
+        builder.Entity<IdentityRole<Guid>>().HasData(new IdentityRole<Guid>
+        {
+            Id = RegistrationAccess.LearnerRoleId, Name = "Learner", NormalizedName = "LEARNER",
+            ConcurrencyStamp = "learner-role-v1"
+        });
+        builder.Entity<AccountState>(b =>
+        {
+            b.ToTable("AccountStates", "identity", t =>
+            {
+                t.HasCheckConstraint("CK_AccountStates_Kind", "[AccountKind] IN ('Learner','Teacher','Admin')");
+                t.HasCheckConstraint("CK_AccountStates_Activation", "([ActivationState] = 'Active' AND [ActivatedAt] IS NOT NULL) OR ([ActivationState] = 'PendingActivation' AND [ActivatedAt] IS NULL)");
+                t.HasCheckConstraint("CK_AccountStates_Suspension", "[IsSuspended] = 0 OR ([SuspendedAt] IS NOT NULL AND [Reason] IS NOT NULL)");
+            });
+            b.HasKey(s => s.UserId);
+            b.Property(s => s.UserId).ValueGeneratedNever();
+            b.Property(s => s.AccountKind).HasMaxLength(16).IsRequired();
+            b.Property(s => s.ActivationState).HasMaxLength(24).IsRequired();
+            b.Property(s => s.DisplayName).HasMaxLength(40);
+            b.Property(s => s.Reason).HasMaxLength(1000);
+            b.Property(s => s.Rev).IsConcurrencyToken();
+            b.HasOne<IdentityUser<Guid>>().WithOne().HasForeignKey<AccountState>(s => s.UserId).OnDelete(DeleteBehavior.NoAction);
+            b.HasOne<IdentityUser<Guid>>().WithMany().HasForeignKey(s => s.SuspendedBy).OnDelete(DeleteBehavior.NoAction);
+        });
 
         // Use Identity's 128-character key limit to stay within SQL Server's clustered key limit.
         builder.Entity<IdentityUserLogin<Guid>>(b =>
