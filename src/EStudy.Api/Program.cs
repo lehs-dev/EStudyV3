@@ -131,7 +131,11 @@ api.MapGet("/auth/me", async (ClaimsPrincipal principal, IIdentityAccess identit
 api.MapGet("/catalog", (string? level, string? q, int? page, CourseUseCases useCases, CancellationToken ct) => useCases.CatalogAsync(level, q, page ?? 1, ct));
 api.MapGet("/catalog/{id:guid}", (Guid id, CourseUseCases useCases, CancellationToken ct) => useCases.PreviewAsync(id, ct));
 var profile = api.MapGroup("/profile").RequireAuthorization();
-profile.MapGet("/options", (LearningProfileUseCases useCases) => useCases.Options());
+profile.MapGet("/options", async (HttpContext context, ClaimsPrincipal principal, IIdentityAccess identity, LearningProfileUseCases useCases, CancellationToken ct) =>
+{
+    context.Response.Headers.CacheControl = "no-store";
+    return Results.Ok(await useCases.OptionsAsync(await GetActor(principal, identity, ct), ct));
+});
 profile.MapGet("/me", async (HttpContext context, ClaimsPrincipal principal, IIdentityAccess identity, LearningProfileUseCases useCases, CancellationToken ct) =>
 {
     context.Response.Headers.CacheControl = "no-store";

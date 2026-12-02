@@ -47,7 +47,11 @@ public sealed class LearnerOnboarding(ILearningProfileRepository repository)
 public sealed class LearningProfileUseCases(ILearningProfileRepository repository, LearnerOnboarding onboarding,
     ITimeZoneCatalogue timeZones, IUnitOfWork unitOfWork, TimeProvider clock)
 {
-    public ProfileOptions Options() => new(Enum.GetNames<ProficiencyLevel>(), ["US", "UK"], timeZones.Ids, false);
+    public async Task<ProfileOptions> OptionsAsync(Actor actor, CancellationToken ct)
+    {
+        await onboarding.RequireEligibleAsync(actor, ct);
+        return new(Enum.GetNames<ProficiencyLevel>(), ["US", "UK"], timeZones.Ids, false);
+    }
 
     public async Task<ProfileView> GetAsync(Actor actor, CancellationToken ct)
     {

@@ -11,6 +11,29 @@ const goals = ['Giao tiếp hằng ngày', 'Công việc và sự nghiệp', 'Du
 const levels: Record<string, string> = { A1: 'Mới bắt đầu', A2: 'Sơ cấp', B1: 'Trung cấp', B2: 'Trung cấp cao', C1: 'Nâng cao', C2: 'Thành thạo' };
 const steps = ['Trình độ', 'Mục tiêu', 'Giọng Anh', 'Thời gian', 'Quyền riêng tư', 'Xác nhận'];
 
+function browserZone(): string {
+  try { return Intl.DateTimeFormat().resolvedOptions().timeZone ?? ''; }
+  catch { return ''; }
+}
+
+function intlZone(id: string): string | null {
+  if (!id) return null;
+  try { return new Intl.DateTimeFormat('en', { timeZone: id }).resolvedOptions().timeZone ?? null; }
+  catch { return null; }
+}
+
+// Compare both sides in the same Intl runtime: Chromium may canonicalize
+// Asia/Kolkata to Asia/Calcutta (and Asia/Ho_Chi_Minh to Asia/Saigon).
+// Do not guess from UTC offset: unrelated regions can share the same offset.
+// If the browser cannot resolve a unique supported ID, require a choice.
+function supportedZone(id: string, available: string[]): string {
+  if (available.includes(id)) return id;
+  const normalized = intlZone(id);
+  if (!normalized) return '';
+  const matches = available.filter(candidate => intlZone(candidate) === normalized);
+  return matches.length === 1 ? matches[0] : '';
+}
+
 export function LearningProfilePage({ view, onSaved, onUnauthorized, onReload }: {
   view: ProfileView; onSaved: (value: ProfileView) => void; onUnauthorized: () => void; onReload: () => void;
 }) {
@@ -24,7 +47,7 @@ export function LearningProfilePage({ view, onSaved, onUnauthorized, onReload }:
   const [custom, setCustom] = useState(!!existing && !goals.includes(existing.goal));
   const [accent, setAccent] = useState(existing?.accent ?? '');
   const [minutes, setMinutes] = useState(String(existing?.dailyMinutes ?? 15));
-  const [zone, setZone] = useState(existing?.timeZoneId ?? Intl.DateTimeFormat().resolvedOptions().timeZone ?? 'Asia/Ho_Chi_Minh');
+  const [zone, setZone] = useState(() => existing?.timeZoneId ?? browserZone());
   const [mode, setMode] = useState(existing?.leaderboardDisplayMode ?? 'ShowName');
   const [alias, setAlias] = useState(existing?.leaderboardDisplayName ?? '');
   const [busy, setBusy] = useState(false);
@@ -37,11 +60,14 @@ export function LearningProfilePage({ view, onSaved, onUnauthorized, onReload }:
     api<Options>('/profile/options').then(value => {
       if (!active) return;
       setOptions(value);
-      setZone(current => value.timeZones.includes(current) ? current :
-        (existing && current === existing.timeZoneId ? current : 'Asia/Ho_Chi_Minh'));
-    }).catch(e => { if (active) setLoadError(e instanceof Error ? e.message : 'Không tải được lựa chọn.'); });
+      setZone(current => supportedZone(current, value.timeZones));
+    }).catch(e => {
+      if (!active) return;
+      if (e instanceof ApiError && e.status === 401) onUnauthorized();
+      else setLoadError(e instanceof Error ? e.message : 'Không tải được lựa chọn.');
+    });
     return () => { active = false; };
-  }, [attempt, existing]);
+  }, [attempt, existing, onUnauthorized]);
   const valid = [!!level && !!options?.levels.includes(level), !!goal.trim() && goal.trim().length <= 500,
     accent === '' || !!options?.accents.includes(accent), Number.isInteger(Number(minutes)) && Number(minutes) >= 5 &&
     Number(minutes) <= 180 && !!options?.timeZones.includes(zone), ['ShowName', 'Anonymous'].includes(mode) && alias.trim().length <= 40];
@@ -77,9 +103,10 @@ export function LearningProfilePage({ view, onSaved, onUnauthorized, onReload }:
     <fieldset key="time"><legend>Thời gian học</legend>
       <label>Số phút mỗi ngày<input type="number" min={5} max={180} step={1} value={minutes} onChange={e => setMinutes(e.target.value)} /></label>
       <label>Múi giờ<select value={zone} onChange={e => setZone(e.target.value)}>
-        {!options?.timeZones.includes(zone) && <option value={zone}>{zone} (chọn múi giờ hợp lệ)</option>}
+        <option value="" disabled>Chọn múi giờ</option>
         {options?.timeZones.map(z => <option key={z} value={z}>{z}</option>)}
       </select></label>
+      {!zone && <p className="muted" role="status">Không xác định được múi giờ phù hợp. Vui lòng chọn múi giờ của bạn.</p>}
     </fieldset>,
     <fieldset key="privacy"><legend>Quyền riêng tư bảng xếp hạng</legend>
       <label className="profile-choice"><input type="radio" name="privacy" checked={mode === 'ShowName'} onChange={() => setMode('ShowName')} /> Hiển thị tên</label>

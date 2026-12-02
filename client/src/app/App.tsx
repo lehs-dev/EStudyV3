@@ -77,6 +77,7 @@ function Workspace() {
   const [profile, setProfile] = useState<ProfileView | null>(null);
   const [profileError, setProfileError] = useState('');
   const [settings, setSettings] = useState(false);
+  const [browseAccount, setBrowseAccount] = useState<string | null>(null);
   const profileGeneration = useRef(0);
   const [profileEpoch, setProfileEpoch] = useState(0);
   const [space, setSpace] = useState<Space>('learn');
@@ -108,6 +109,8 @@ function Workspace() {
   const actorId = actor?.id;
   const currentProfile = profile?.accountId === actorId ? profile : null;
   const profileReady = !!currentProfile?.profile;
+  // First login suggests onboarding; explicit catalog navigation remains available.
+  const showProfile = space === 'learn' && !!actor && (settings || (!profileReady && browseAccount !== actorId));
   useEffect(() => { setSelectedTopics([]); }, [actorId]);
   // Cùng nguyên tắc cho danh sách đã đăng ký: một GET về muộn sau khi
   // POST ghi danh thành công không được ghi đè danh sách mới hơn.
@@ -117,7 +120,7 @@ function Workspace() {
     // Invalidate outstanding private reads before clearing their results.
     latestActor.current++;
     profileGeneration.current++;
-    setProfile(null); setProfileError(''); setSettings(false); setProfileEpoch(v => v + 1);
+    setProfile(null); setProfileError(''); setSettings(false); setBrowseAccount(null); setProfileEpoch(v => v + 1);
     latestRefresh.current++;
     latestEnrollments.current++;
     setActor(null); setCourses([]); setEnrollments([]); setSelectedTopics([]);
@@ -154,6 +157,9 @@ function Workspace() {
   }, [actorId, clearSession]);
   useEffect(() => { void refreshProfile(); return () => { profileGeneration.current++; }; }, [refreshProfile, profileEpoch]);
   const saveGeneration = profileGeneration.current;
+  const profileUnauthorized = useCallback(() => {
+    if (profileGeneration.current === saveGeneration) clearSession();
+  }, [clearSession, saveGeneration]);
   const login = async (input: LoginInput) => {
     // The ref is synchronous: two submits in the same render cannot both start.
     if (loginInFlight.current) return;
@@ -235,20 +241,23 @@ function Workspace() {
   });
   const mutate = (path: string, body: object) => void run(async () => { await api(path, body); await refresh(); setNotice('Đã lưu thay đổi.'); });
   const openPreview = (id: string) => void run(async () => { setPreview(await api<CoursePreview>(`/catalog/${id}`)); });
-  const enroll = (courseVersionId: string) => void run(async () => {
+  const enroll = (courseVersionId: string) => {
+    if (!profileReady) { setSettings(true); setNotice(''); return; }
+    void run(async () => {
     const enrollment = await api<Enrollment>('/enrollments', { courseVersionId });
     // Đánh dấu danh sách đã mới hơn mọi GET đang bay, để GET cũ về sau
     // không ghi đè kết quả ghi danh thành công.
     latestEnrollments.current++;
     setEnrollments(prev => prev.some(e => e.id === enrollment.id) ? prev : [enrollment, ...prev]);
     setNotice('Đã đăng ký học.');
-  });
+    });
+  };
   const applySearch = (event: FormEvent<HTMLFormElement>) => { event.preventDefault(); setCatalogPage(1); setSearch(searchInput.trim()); };
   const create = (event: FormEvent<HTMLFormElement>) => { event.preventDefault(); const form = new FormData(event.currentTarget); mutate('/studio/courses', { title: form.get('title'), level: form.get('level'), summary: form.get('summary') || null, objective: form.get('objective') || null, topics: selectedTopics }); };
-  const select = (s: Space) => { setSpace(s); setSettings(false); setNotice(''); };
+  const select = (s: Space) => { setSpace(s); setSettings(false); setNotice(''); if (s === 'learn') setBrowseAccount(actorId ?? null); };
   return <><div className="layout">
     <aside className="sidebar"><div className="brand"><span className="logo">E</span><div>EStudy<small>Learning platform</small></div></div><nav aria-label="Không gian làm việc">
-      <button className={space === 'learn' ? 'active' : ''} onClick={() => select('learn')}>Khám phá học liệu</button>
+      <button className={space === 'learn' && !showProfile ? 'active' : ''} onClick={() => select('learn')}>Khám phá học liệu</button>
       {actor && <button onClick={() => { select('learn'); setSettings(true); }}>Cài đặt</button>}
       {has('content.create') && <button className={space === 'studio' ? 'active' : ''} onClick={() => select('studio')}>Creator Studio</button>}
       {has('admin.access') && has('content.review') && <button className={space === 'admin' ? 'active' : ''} onClick={() => select('admin')}>Admin · Kiểm duyệt</button>}
@@ -260,15 +269,16 @@ function Workspace() {
       {!authMode && loginError && <p role="alert" className="error">{loginError}</p>}
       {!actor ? <section className="panel"><h2>Tài khoản</h2><p>Đăng ký để bắt đầu học và lưu tiến độ.</p><div className="actions"><button type="button" onClick={() => setAuthMode('register')}>Đăng ký</button><button type="button" className="secondary" onClick={() => setAuthMode('login')}>Đăng nhập</button></div></section> : <div className="session"><span>Đã đăng nhập · {actor.permissions.length ? 'Có quyền bổ sung' : 'Learner'}</span><button className="secondary" disabled={busy || loginPending} onClick={logout}>Đăng xuất</button></div>}
       {loading && <p role="status">Đang tải dữ liệu…</p>}
-      {space === 'learn' && actor && !currentProfile && <section className="panel">
+      {showProfile && !currentProfile && <section className="panel">
         {profileError ? <><p role="alert">{profileError}</p><button onClick={() => void refreshProfile()}>Tải lại hồ sơ</button></> : <p role="status">Đang tải hồ sơ học tập…</p>}
       </section>}
-      {space === 'learn' && currentProfile && (!profileReady || settings) && <LearningProfilePage
+      {showProfile && currentProfile && <LearningProfilePage
         key={currentProfile.accountId + ':' + (currentProfile.profile?.revision ?? 'new')} view={currentProfile}
         onSaved={value => { if (profileGeneration.current === saveGeneration && value.accountId === actorId) { setProfile(value); setSettings(false); setNotice('Đã lưu hồ sơ học tập.'); } }}
-        onUnauthorized={() => { if (profileGeneration.current === saveGeneration) clearSession(); }}
+        onUnauthorized={profileUnauthorized}
         onReload={() => void refreshProfile()} />}
-      {space === 'learn' && (!actor || (profileReady && !settings)) && <section><h2>Catalog</h2>
+      {space === 'learn' && !showProfile && <section><h2>Catalog</h2>
+        {actor && !profileReady && <p className="notice">Bạn có thể khám phá và xem trước khóa học. Hoàn thành hồ sơ học tập trước khi đăng ký học.</p>}
         <form className="panel" onSubmit={applySearch}><label>Tìm khóa học<input type="search" value={searchInput} onChange={e => setSearchInput(e.target.value)} maxLength={160} placeholder="Tìm theo tên khóa học" aria-label="Tìm khóa học theo tên" /></label><label>Trình độ<select value={levelFilter} onChange={e => { setLevelFilter(e.target.value); setCatalogPage(1); }} aria-label="Lọc theo trình độ"><option value="">Tất cả trình độ</option>{['A1', 'A2', 'B1', 'B2', 'C1', 'C2'].map(l => <option key={l} value={l}>{l}</option>)}</select></label><div className="actions"><button disabled={busy || loading}>Tìm</button>{(levelFilter || search) && <button type="button" className="secondary" disabled={busy || loading} onClick={() => { setLevelFilter(''); setSearchInput(''); setSearch(''); setCatalogPage(1); }}>Xóa bộ lọc</button>}</div></form>
         {preview ? <article className="panel"><button className="secondary" disabled={busy} onClick={() => setPreview(null)}>← Quay lại catalog</button><span className="tag">{preview.level}</span><h3>{preview.title}</h3><p className="muted">{preview.lessons.length} bài học · Đã xuất bản</p><ol>{preview.lessons.map(l => <li key={l.id}>{l.title}</li>)}</ol>{actor ? (enrollments.some(e => e.courseVersionId === preview.id) ? <p className="muted">Đã đăng ký khóa học này.</p> : <div className="actions"><button disabled={busy} onClick={() => enroll(preview.id)}>Đăng ký học</button></div>) : <p className="muted">Đăng nhập để đăng ký học.</p>}</article> : <>
           <div className="grid">{catalog.map(c => <article className="panel course" key={c.id}><span className="tag">{c.level}</span><h3>{c.title}</h3><small>Đã xuất bản</small><div className="actions"><button className="secondary" disabled={busy} onClick={() => openPreview(c.id)}>Xem trước</button></div></article>)}</div>
@@ -276,7 +286,7 @@ function Workspace() {
           {catalogPages > 0 && <div className="actions"><button className="secondary" disabled={busy || loading || catalogPage <= 1} onClick={() => setCatalogPage(p => Math.max(1, p - 1))}>← Trang trước</button><span>Trang {catalogPage} / {catalogPages} · Tổng {catalogTotal} khóa</span><button className="secondary" disabled={busy || loading || catalogPage >= catalogPages} onClick={() => setCatalogPage(p => Math.min(catalogPages, p + 1))}>Trang sau →</button></div>}
         </>}
         <p className="muted">Luồng học và lưu tiến độ sẽ được triển khai ở milestone tiếp theo.</p></section>}
-      {space === 'learn' && actor && profileReady && !settings && <section><h2>Khóa học của tôi</h2>{enrollmentsLoading ? <p className="muted">Đang tải danh sách...</p> : enrollmentsError ? <p className="error" role="alert">Không tải được danh sách khóa học đã đăng ký: {enrollmentsError}</p> : enrollments.length === 0 ? <p className="empty">Chưa đăng ký khóa học nào.</p> : <div className="grid">{enrollments.map(e => <article className="panel course" key={e.id}><span className="tag">{e.level}</span><h3>{e.title}</h3><small>Đã đăng ký · {new Date(e.enrolledAt).toLocaleDateString('vi-VN')}</small></article>)}</div>}</section>}
+      {space === 'learn' && actor && profileReady && !showProfile && <section><h2>Khóa học của tôi</h2>{enrollmentsLoading ? <p className="muted">Đang tải danh sách...</p> : enrollmentsError ? <p className="error" role="alert">Không tải được danh sách khóa học đã đăng ký: {enrollmentsError}</p> : enrollments.length === 0 ? <p className="empty">Chưa đăng ký khóa học nào.</p> : <div className="grid">{enrollments.map(e => <article className="panel course" key={e.id}><span className="tag">{e.level}</span><h3>{e.title}</h3><small>Đã đăng ký · {new Date(e.enrolledAt).toLocaleDateString('vi-VN')}</small></article>)}</div>}</section>}
       {space === 'studio' && actor && <section><h2>Khóa học của tôi</h2><form className="panel" onSubmit={create}><label>Tiêu đề<input name="title" required maxLength={160} /></label><label>Trình độ<select name="level">{['A1','A2','B1','B2','C1','C2'].map(l => <option key={l}>{l}</option>)}</select></label><label>Mô tả ngắn<textarea name="summary" maxLength={2000} /></label><label>Mục tiêu<textarea name="objective" maxLength={1000} /></label><fieldset><legend>Chủ đề (tối đa 3)</legend>{topics.map(t => <label key={t.slug}><input type="checkbox" checked={selectedTopics.includes(t.slug)} disabled={!selectedTopics.includes(t.slug) && selectedTopics.length >= 3} onChange={() => toggleTopic(t.slug)} /> {t.name}</label>)}</fieldset><button disabled={busy}>Tạo bản nháp</button></form></section>}
       {actor && space !== 'learn' && courses.map(c => <article className="panel" key={c.id}><span className="tag">{c.level} · {statuses[c.status] ?? c.status}</span><h3>{c.title}</h3>{c.summary && <p className="breakable">{c.summary}</p>}{c.objective && <p className="breakable">Mục tiêu: {c.objective}</p>}{c.topics?.length > 0 && <p>{c.topics.map(t => t.name).join(' · ')}</p>}{c.reviewNote && <p>Lý do trả lại: {c.reviewNote}</p>}<CourseSections course={c} busy={busy} mutate={mutate} />
         {space === 'studio' && ['Draft','ChangesRequested'].includes(c.status) && <button className="secondary" disabled={busy || !c.lessons.length} onClick={() => mutate(`/studio/courses/${c.id}/submit`, { revision: c.revision })}>Gửi duyệt</button>}
