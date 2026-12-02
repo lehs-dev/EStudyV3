@@ -1,6 +1,6 @@
 # ERD — SQL Server target M0–M7
 
-Proposed, not implemented. Diagrams show logical cardinality; exact physical column types, composite keys, optional FKs and index constraints in [dictionary](dictionary.md). Teacher is a separate actor using existing Identity grants; Teacher course assignment is proposed, not an approved permission model. Roles are Identity roles, Admin review is a responsibility, not a Reviewer actor. Edges depict references, not permission to mutate another context. Optional modules appear only when milestone implemented.
+Proposed, not implemented. Diagrams show logical cardinality; exact physical column types, composite keys, optional FKs and index constraints in [dictionary](dictionary.md). Teacher is a separate end-user role using existing Identity; Teacher ownership and Admin course assignment approved; exact application workflow proposed. Roles are Identity roles, Admin review is a responsibility, not a Reviewer actor. Edges depict references, not permission to mutate another context. Optional modules appear only when milestone implemented.
 
 ## 1. Overall context relationships
 
@@ -301,12 +301,16 @@ erDiagram
 
 AcceptedSubmissionId/latest attempt is approved and belongs to M3; acknowledgment and emergency access still conditional; stable logical section supports approved XP but mapping policy remains pending. Physical keys in dictionary sections D and K.
 
-## 8. Teacher course scope (proposal; exact assignment policy pending)
+## 8. Teacher partnership and course scope (role/ownership approved; form and review details proposed)
 
 ```mermaid
 erDiagram
+  USER ||--o{ TEACHER_APPLICATIONS : applies
+  USER ||--o| TEACHER_PROFILES : partner_profile
+  TEACHER_APPLICATIONS ||--o| TEACHER_PROFILES : approved_from
+  USER ||--o{ COURSES : owns
   USER ||--o{ COURSE_TEACHERS : assigned_teacher
   COURSES ||--o{ COURSE_TEACHERS : scoped_scoring
 ```
 
-Teacher is a distinct actor, not a second account or synonym for Creator. Proposed join table only if assignment model accepted; see dictionary M. Course/lesson threshold overrides and session effective threshold pin remain approved.
+Teacher is a distinct role, not a second account. Admin assigns Teacher; Teachers may own courses. Application/profile design proposed, review criteria and exact grants pending; see dictionary M. Course/lesson threshold and session effective threshold pin approved.
