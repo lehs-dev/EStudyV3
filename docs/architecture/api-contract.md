@@ -13,6 +13,9 @@ Base `/api/v1`. JSON camelCase, GUID ids, UTC ISO timestamps, status strings. Er
 | POST /auth/reset-password | userId,token,newPassword,confirmPassword | public; 204 password changed/no auto-login; 400 invalid_reset/invalid_password/password_mismatch; 429 IP-limited |
 | POST /auth/logout | {} | authenticated; 204 |
 | GET /auth/me | — | authenticated; id,permissions[] |
+| GET /profile/options | — | authenticated; levels, accents, timeZones, placementTestAvailable=false |
+| GET /profile/me | — | eligible own account; 200 {accountId,profile:null or DTO}, no-store |
+| POST /profile/me | expectedAccountId,level,goal,accent?,dailyMinutes,timeZoneId,leaderboardDisplayMode,leaderboardDisplayName?,revision? | own account, CSRF; 200 envelope, 400 invalid, 403 ineligible, 409 stale account/revision/create conflict |
 | GET /catalog?level=&q=&page=1 | level A1–C2 (invalid → 400), q title search 1–160 chars, page 1–1000 | public; Published only, 30/page, `{items,total,page,pageSize,totalPages}` |
 | GET /catalog/{id} | — | public; Published only, 404 otherwise; `{id,courseId,title,level,publishedAt,lessons:[{id,title,position}]}` (lesson titles only, no instruction/answers) |
 | POST /enrollments | courseVersionId | authenticated; Published version only, 404 otherwise; retry (sequential or concurrent) returns the same enrollment; `EnrollmentDto` |
@@ -34,3 +37,5 @@ CourseDto: id, courseId, title, level, status, revision, reviewNote, lessons [{i
 UC-01: verification link valid 24h, confirm before login; optional display name max 40, password 8–128 with uppercase/lowercase/digit/special character, confirmation must match; no auto-login. See [UC-01 implementation notes](../delivery/uc01-registration.md). Implemented on UC-01 feature branch; release requires PR review and verification.
 
 UC-02: cookie ticket fixed 8h (session) or 30d (persistent Remember Me); no sliding renewal; validate SecurityStamp and account eligibility every authenticated request. Reset link lifetime 30m (distinct Identity provider from 24h confirmation), token in URL fragment, POST body only, no token returned by endpoint. Single successful reset revokes all existing tickets at next request; logout clears current browser ticket. Generic forgot response for valid emails; no guarantee of identical SMTP/network timing. Account throttle in process, IP limits unchanged for UC-01. See [UC-02 implementation notes](../delivery/uc02-authentication.md). Teacher authentication deferred.
+
+UC-03 DTO: level, goal, accent (US/UK/null), dailyMinutes, timeZoneId, leaderboardDisplayMode (ShowName/Anonymous), leaderboardDisplayName, revision, updatedAt. expectedAccountId only precondition; server principal owns resource. GET/POST enrollments require completed profile (403 profile.onboarding_required). Public catalog unchanged. See [UC-03](../delivery/uc03-learning-profile.md).
