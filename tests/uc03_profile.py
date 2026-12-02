@@ -96,6 +96,31 @@ def main():
                 IF (SELECT COUNT(*) FROM dbo.AspNetUserRoles WHERE UserId='{account}') <> 1
                     THROW 51001, 'Role changed.', 1;
             """)
+            # Standalone UC06 regression: published fixture avoids the unrelated
+            # UC19 reorder blocker without weakening the full M0 smoke test.
+            course, version, section, lesson, revision = [str(uuid4()) for _ in range(5)]
+            sql(opts.sql_container, opts.database, f"""
+                INSERT content.CourseVersions (Id,CourseId,AuthorId,Number,Title,Level,Status,PublishedAt,Revision)
+                VALUES ('{version}','{course}','{account}',1,'UC06 fixture','A1','Published',SYSDATETIMEOFFSET(),'{revision}');
+                INSERT content.Sections (Id,Title,Position,IsDefault,CourseVersionId)
+                VALUES ('{section}','Fixture section',1,1,'{version}');
+                INSERT content.Lessons (Id,Title,Instruction,Position,CourseVersionId,SectionId)
+                VALUES ('{lesson}','Fixture lesson','Say hello.',1,'{version}','{section}');
+            """)
+            assert b.request("/catalog/" + version)["lessons"][0]["id"] == lesson
+            enrollment = a.post("/enrollments", {"courseVersionId": version})
+            start = {"enrollmentId": enrollment["id"], "lessonId": lesson, "mode": "Study",
+                     "requestKey": str(uuid4()), "forceNew": False}
+            session = a.post("/sessions", start)
+            assert session["lessonInstruction"] == "Say hello." and session["status"] == "Active"
+            assert a.post("/sessions", start)["id"] == session["id"]
+            assert a.request("/sessions/" + session["id"])["id"] == session["id"]
+            b.request("/sessions/" + session["id"], HTTPStatus.FORBIDDEN, code="profile.onboarding_required")
+            b.post("/sessions", start, HTTPStatus.FORBIDDEN, "profile.onboarding_required")
+            b.post("/profile/me", profile_input(b))
+            b.request("/sessions/" + session["id"], HTTPStatus.NOT_FOUND, code="content.not_found")
+            b.post("/sessions", start, HTTPStatus.NOT_FOUND, "content.not_found")
+            print("PASS: completed profile permits UC06 start/read/replay, incomplete denied, foreign session hidden")
             a.post("/auth/logout", {}, HTTPStatus.NO_CONTENT)
             a.request("/profile/me", HTTPStatus.UNAUTHORIZED)
             a.request("/profile/options", HTTPStatus.UNAUTHORIZED)
