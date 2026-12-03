@@ -40,7 +40,7 @@ public sealed class EnrollmentUseCases(
         var version = courseVersionId == Guid.Empty
             ? null
             : await courses.FindAsync(courseVersionId, ct);
-        if (version is null || version.Status != PublicationStatus.Published)
+        if (version is null || version.Status != PublicationStatus.Published || version.PublishedAt is null || !version.HasIndependentApproval())
             throw new UseCaseException(404, "content.not_found", "Course not found.");
         var existing = await repository.FindAsync(actor.Id, courseVersionId, ct);
         if (existing is not null) return ToDto(existing, version);

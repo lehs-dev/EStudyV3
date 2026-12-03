@@ -276,7 +276,12 @@ function Workspace() {
       }
       if (id === latestRefresh.current) setError('');
     }
-    catch (e) { if (id === latestRefresh.current) setError(message(e)); } finally { if (id === latestRefresh.current) setLoading(false); }
+    catch (e) {
+      if (id === latestRefresh.current) {
+        if (e instanceof ApiError && (e.status === 401 || e.status === 403)) setCourses([]);
+        setError(message(e));
+      }
+    } finally { if (id === latestRefresh.current) setLoading(false); }
   }, [space, refreshCatalog]);
   const refreshEnrollments = useCallback(async () => {
     const id = ++latestEnrollments.current;
@@ -310,6 +315,18 @@ function Workspace() {
     setLoginError('');
   });
   const mutate = (path: string, body: object) => void run(async () => { await api(path, body); await refresh(); setNotice('Đã lưu thay đổi.'); });
+  // Never retry a review decision silently on a different revision.
+  const decide = (path: string, body: object) => void run(async () => {
+    try {
+      await api(path, body); await refresh(); setNotice('Đã lưu quyết định.');
+    } catch (e) {
+      if (e instanceof ApiError && (e.status === 401 || e.status === 403 || e.status === 409)) {
+        await refreshActor();
+        await refresh();
+      }
+      throw e;
+    }
+  });
   const openPreview = (id: string) => void run(async () => { setPreview(await api<CoursePreview>(`/catalog/${id}`)); });
   const enroll = (courseVersionId: string) => {
     if (!profileReady) { setSettings(true); setNotice(''); return; }
@@ -391,8 +408,16 @@ function Workspace() {
       {space === 'studio' && actor && <section><h2>Khóa học của tôi</h2><form className="panel" onSubmit={create}><label>Tiêu đề<input name="title" required maxLength={160} /></label><label>Trình độ<select name="level">{['A1','A2','B1','B2','C1','C2'].map(l => <option key={l}>{l}</option>)}</select></label><label>Mô tả ngắn<textarea name="summary" maxLength={2000} /></label><label>Mục tiêu<textarea name="objective" maxLength={1000} /></label><fieldset><legend>Chủ đề (tối đa 3)</legend>{topics.map(t => <label key={t.slug}><input type="checkbox" checked={selectedTopics.includes(t.slug)} disabled={!selectedTopics.includes(t.slug) && selectedTopics.length >= 3} onChange={() => toggleTopic(t.slug)} /> {t.name}</label>)}</fieldset><button disabled={busy}>Tạo bản nháp</button></form></section>}
       {actor && space !== 'learn' && courses.map(c => <article className="panel" key={c.id}><span className="tag">{c.level} · {statuses[c.status] ?? c.status}</span><h3>{c.title}</h3>{c.summary && <p className="breakable">{c.summary}</p>}{c.objective && <p className="breakable">Mục tiêu: {c.objective}</p>}{c.topics?.length > 0 && <p>{c.topics.map(t => t.name).join(' · ')}</p>}{c.reviewNote && <p>Lý do trả lại: {c.reviewNote}</p>}<CourseSections course={c} busy={busy} mutate={mutate} />
         {space === 'studio' && ['Draft','ChangesRequested'].includes(c.status) && <button className="secondary" disabled={busy || !c.lessons.length} onClick={() => mutate(`/studio/courses/${c.id}/submit`, { revision: c.revision })}>Gửi duyệt</button>}
-        {space === 'admin' && c.status === 'InReview' && <><button disabled={busy || !has('content.approve')} onClick={() => mutate(`/admin/courses/${c.id}/approve`, { revision: c.revision })}>Phê duyệt</button><form onSubmit={e => { e.preventDefault(); const f = new FormData(e.currentTarget); mutate(`/admin/courses/${c.id}/return`, { revision: c.revision, note: f.get('note') }); }}><label>Lý do yêu cầu sửa<textarea name="note" required maxLength={2000} /></label><button className="secondary" disabled={busy}>Trả lại</button></form></>}
-        {space === 'admin' && c.status === 'Approved' && <button disabled={busy || !has('content.publish')} onClick={() => mutate(`/admin/courses/${c.id}/publish`, { revision: c.revision })}>Xuất bản</button>}
+        {space === 'admin' && c.status === 'InReview' && (c.authorId === actor.id ? <p className="muted">Không được tự duyệt hoặc trả lại học liệu do mình biên soạn.</p> : <>
+          <button disabled={busy || !has('content.approve')} onClick={() => decide(`/admin/courses/${c.id}/approve`, { revision: c.revision })}>Phê duyệt</button>
+          {has('content.review') && <form onSubmit={e => {
+            e.preventDefault();
+            const note = String(new FormData(e.currentTarget).get('note') ?? '').trim();
+            if (!note) { setError('Nhập lý do yêu cầu chỉnh sửa.'); return; }
+            decide(`/admin/courses/${c.id}/return`, { revision: c.revision, note });
+          }}><label>Lý do yêu cầu sửa<textarea name="note" required maxLength={2000} /></label><button className="secondary" disabled={busy}>Trả lại</button></form>}
+        </>)}
+        {space === 'admin' && c.status === 'Approved' && <button disabled={busy || !has('content.publish')} onClick={() => decide(`/admin/courses/${c.id}/publish`, { revision: c.revision })}>Xuất bản</button>}
       </article>)}
     </main></div>
     {authMode && <AuthModal mode={authMode} onNavigate={setAuthMode} onClose={closeAuth} loginState={{ pending: loginPending, error: loginError, submit: login }} />}

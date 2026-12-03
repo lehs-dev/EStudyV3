@@ -20,6 +20,28 @@ public sealed class CourseTests
     public void ReviewReturnNeedsReasonAndAllowsResubmission()
     { var c = Create(); c.AddLesson(Guid.NewGuid(), "Hello", "Say hello", Guid.NewGuid(), null, Guid.NewGuid(), Guid.NewGuid()); c.SubmitForReview(Guid.NewGuid()); var reviewer = Guid.NewGuid(); Assert.Throws<DomainException>(() => c.RequestChanges(reviewer, " ", Guid.NewGuid())); c.RequestChanges(reviewer, "Add another lesson", Guid.NewGuid()); c.AddLesson(Guid.NewGuid(), "Bye", "Say bye", Guid.NewGuid(), null, Guid.NewGuid(), Guid.NewGuid()); c.SubmitForReview(Guid.NewGuid()); Assert.Null(c.ReviewNote); Assert.Equal(2, c.Lessons.Count); }
     [Fact]
+    public void ReturnDoesNotConstituteApprovalAndResubmitClearsCurrentDecision()
+    {
+        var (course, _) = WithLesson();
+        course.SubmitForReview(Guid.NewGuid());
+        var reviewer = Guid.NewGuid();
+        course.RequestChanges(reviewer, "Revise", Guid.NewGuid());
+        Assert.False(course.HasIndependentApproval());
+        var returnedRevision = course.Revision;
+        Assert.Throws<DomainException>(() => course.Publish(DateTimeOffset.UnixEpoch, Guid.NewGuid()));
+        Assert.Equal(returnedRevision, course.Revision);
+        course.SubmitForReview(Guid.NewGuid());
+        Assert.Null(course.ReviewerId);
+        Assert.Null(course.ReviewNote);
+        Assert.False(course.HasIndependentApproval());
+        course.Approve(reviewer, Guid.NewGuid());
+        Assert.True(course.HasIndependentApproval());
+        course.Publish(DateTimeOffset.UnixEpoch, Guid.NewGuid());
+        Assert.True(course.HasIndependentApproval());
+        Assert.Equal(reviewer, course.ReviewerId);
+    }
+
+    [Fact]
     public void CreateWithSummaryObjectiveAndTopics()
     {
         var c = CourseVersion.Create(Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid(), "English for travel", ProficiencyLevel.A1, Guid.NewGuid(),

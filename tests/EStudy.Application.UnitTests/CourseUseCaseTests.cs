@@ -247,6 +247,62 @@ public sealed class CourseUseCaseTests
         Assert.Equal("Read again.", result.Lessons[0].Blocks[1].Payload.GetProperty("text").GetString());
         Assert.Equal(3, store.Commits);
     }
+    [Theory]
+    [InlineData("approve", Permissions.Review)]
+    [InlineData("return", Permissions.Approve)]
+    [InlineData("publish", Permissions.Approve)]
+    public async Task ReviewActionsRequireTheirOwnGrant(string action, string otherGrant)
+    {
+        var store = new Store();
+        var actor = new Actor(Guid.NewGuid(), new HashSet<string> { Permissions.AdminAccess, otherGrant });
+        var service = Service(store);
+        var ex = await Assert.ThrowsAsync<UseCaseException>(() => action switch
+        {
+            "approve" => service.ApproveAsync(actor, Guid.NewGuid(), Guid.NewGuid(), default),
+            "return" => service.ReturnAsync(actor, Guid.NewGuid(), Guid.NewGuid(), "reason", default),
+            _ => service.PublishAsync(actor, Guid.NewGuid(), Guid.NewGuid(), default)
+        });
+        Assert.Equal(403, ex.Status);
+        Assert.Equal(0, store.Commits);
+    }
+
+    [Fact]
+    public async Task ReviewReturnResubmitAndApprovalRequireFreshRevisionAndIndependentReviewer()
+    {
+        var store = new Store();
+        var service = Service(store);
+        var author = new Actor(Guid.NewGuid(), new HashSet<string> { Permissions.Create, Permissions.AdminAccess, Permissions.Approve, Permissions.Review, Permissions.Publish });
+        var admin = new Actor(Guid.NewGuid(), new HashSet<string> { Permissions.AdminAccess, Permissions.Approve, Permissions.Review });
+        var c = await service.CreateAsync(author, "Travel", "A1", default);
+        c = await service.AddLessonAsync(author, c.Id, c.Revision, "Hello", "Say hello", default);
+        c = await service.SubmitAsync(author, c.Id, c.Revision, default);
+        var submitted = c;
+        Assert.Equal(author.Id, c.AuthorId);
+        Assert.Equal("content.self_review", (await Assert.ThrowsAsync<UseCaseException>(() => service.ApproveAsync(author, c.Id, c.Revision, default))).Code);
+        Assert.Equal("content.self_review", (await Assert.ThrowsAsync<UseCaseException>(() => service.ReturnAsync(author, c.Id, c.Revision, "Self", default))).Code);
+        Assert.Equal("content.invalid_text", (await Assert.ThrowsAsync<UseCaseException>(() => service.ReturnAsync(admin, c.Id, c.Revision, " ", default))).Code);
+        Assert.Equal("content.invalid_transition", (await Assert.ThrowsAsync<UseCaseException>(() => service.PublishAsync(author, c.Id, c.Revision, default))).Code);
+        Assert.Equal(3, store.Commits);
+        Assert.Equal(submitted.Revision, store.Course!.Revision);
+        c = await service.ReturnAsync(admin, c.Id, c.Revision, "  Correct this  ", default);
+        Assert.Equal("Correct this", c.ReviewNote);
+        Assert.Equal("ChangesRequested", c.Status);
+        c = await service.SubmitAsync(author, c.Id, c.Revision, default);
+        Assert.Null(c.ReviewNote);
+        Assert.Null(store.Course!.ReviewerId);
+        Assert.Equal("content.stale_revision", (await Assert.ThrowsAsync<UseCaseException>(() => service.ApproveAsync(admin, c.Id, submitted.Revision, default))).Code);
+        var approved = await service.ApproveAsync(admin, c.Id, c.Revision, default);
+        Assert.True(store.Course!.HasIndependentApproval());
+        Assert.Equal("content.stale_revision", (await Assert.ThrowsAsync<UseCaseException>(() => service.ApproveAsync(admin, c.Id, c.Revision, default))).Code);
+        Assert.Equal("content.invalid_transition", (await Assert.ThrowsAsync<UseCaseException>(() => service.ReturnAsync(admin, approved.Id, approved.Revision, "late", default))).Code);
+        // Existing M0 contract: the independently approved author can publish
+        // with a separate grant. Do not silently change this pending policy.
+        var published = await service.PublishAsync(author, approved.Id, approved.Revision, default);
+        Assert.Equal("Published", published.Status);
+        Assert.Equal(admin.Id, store.Course!.ReviewerId);
+        Assert.Equal(7, store.Commits);
+    }
+
     private static Actor Creator() => new(Guid.NewGuid(), new HashSet<string> { Permissions.Create });
     private static CourseUseCases Service(Store store) => new(store, store, store, TimeProvider.System);
     private sealed class Store : ICourseRepository, ICourseQueries, IUnitOfWork

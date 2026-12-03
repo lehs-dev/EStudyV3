@@ -82,10 +82,17 @@ internal sealed class CourseStore(StudyDbContext db) : ICourseRepository, ICours
         ex.InnerException is SqlException sql
         && (sql.Number == 2601 || sql.Number == 2627)
         && sql.Message.Contains(indexName, StringComparison.Ordinal);
+    // BR-012: reject corrupt or incomplete legacy publication evidence on
+    // both public reads. UC-24 will replace this with the active publication
+    // pointer and UC-23/27 review-round evidence; do not invent legacy actors.
+    private IQueryable<CourseVersion> PublicVersions() => db.CourseVersions.AsNoTracking().Where(c =>
+        c.Status == PublicationStatus.Published && c.PublishedAt != null &&
+        c.ReviewerId != null && c.ReviewerId != Guid.Empty && c.ReviewerId != c.AuthorId && c.ReviewNote == null);
+
     public async Task<CatalogPage> CatalogAsync(CatalogFilter filter, CancellationToken ct)
     {
         const int pageSize = 30;
-        var query = db.CourseVersions.AsNoTracking().Where(c => c.Status == PublicationStatus.Published);
+        var query = PublicVersions();
         if (filter.Level.HasValue) query = query.Where(c => c.Level == filter.Level.Value);
         // SQL Server default collation is case-insensitive; Contains maps to
         // a parameterized LIKE, so search text cannot inject a pattern.
@@ -99,7 +106,7 @@ internal sealed class CourseStore(StudyDbContext db) : ICourseRepository, ICours
     }
     public async Task<CoursePreview?> PreviewAsync(Guid id, CancellationToken ct)
     {
-        var course = await db.CourseVersions.AsNoTracking().Where(c => c.Id == id && c.Status == PublicationStatus.Published)
+        var course = await PublicVersions().Where(c => c.Id == id)
             .Include(c => c.Sections).ThenInclude(s => s.Lessons).SingleOrDefaultAsync(ct);
         if (course is null) return null;
         // Lesson titles only: block payloads and exercise answers must

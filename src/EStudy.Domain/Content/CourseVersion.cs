@@ -243,7 +243,7 @@ public sealed class CourseVersion
     public void Approve(Guid reviewer, Guid revision)
     {
         RequireReview(reviewer); CheckRevision(revision);
-        Status = PublicationStatus.Approved; ReviewerId = reviewer; Revision = revision;
+        Status = PublicationStatus.Approved; ReviewerId = reviewer; ReviewNote = null; Revision = revision;
     }
 
     public void RequestChanges(Guid reviewer, string note, Guid revision)
@@ -252,9 +252,15 @@ public sealed class CourseVersion
         Status = PublicationStatus.ChangesRequested; ReviewNote = validated; ReviewerId = reviewer; Revision = revision;
     }
 
+    // M0 stores only the most recent reviewer, not a durable review round.
+    // Require actual independent approval evidence, not the status flag alone.
+    public bool HasIndependentApproval() =>
+        ReviewerId is { } reviewer && reviewer != Guid.Empty && reviewer != AuthorId && ReviewNote is null;
+
     public void Publish(DateTimeOffset now, Guid revision)
     {
-        if (Status != PublicationStatus.Approved) throw new DomainException("content.invalid_transition", "Approval is required before publication.");
+        if (Status != PublicationStatus.Approved || !HasIndependentApproval())
+            throw new DomainException("content.invalid_transition", "Independent approval is required before publication.");
         CheckRevision(revision);
         Status = PublicationStatus.Published; PublishedAt = now; Revision = revision;
     }
