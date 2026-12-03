@@ -28,12 +28,18 @@ internal sealed class CourseStore(StudyDbContext db) : ICourseRepository, ICours
             // ones; the request scope ends here on every other path.
             var profileConflict = ex is DbUpdateConcurrencyException &&
                 ex.Entries.Any(e => e.Entity is EStudy.Domain.Learning.LearningProfile);
+            var sessionConflict = ex is DbUpdateConcurrencyException &&
+                ex.Entries.Any(e => e.Entity is EStudy.Domain.Learning.Session);
             db.ChangeTracker.Clear();
+            if (sessionConflict)
+                throw new UseCaseException(409, "learning.session_concurrent_update", "Refresh the session and retry.");
             if (profileConflict || IsUniqueViolation(ex, "PK_LearningProfiles"))
                 throw new UseCaseException(409, "profile.concurrent_update", "Reload profile before saving.");
             if (ex is DbUpdateConcurrencyException) throw new UseCaseException(409, "content.concurrent_update", "Refresh the course and retry.");
             if (IsEnrollmentConflict(ex)) throw new UseCaseException(409, "learning.enrollment_exists", "Already enrolled.");
             if (IsOpenSessionConflict(ex)) throw new UseCaseException(409, "learning.session_exists", "A session is already open for this lesson.");
+            if (IsUniqueViolation(ex, "UX_AnswerSubmissions_Session_Key") || IsUniqueViolation(ex, "UX_AnswerSubmissions_Session_Exercise_Attempt"))
+                throw new UseCaseException(409, "learning.answer_concurrent_update", "An answer was accepted concurrently.");
             if (IsRequestKeyConflict(ex)) throw new UseCaseException(409, "learning.request_key_conflict", "The same request key was used concurrently.");
             throw;
         }
