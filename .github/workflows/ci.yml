@@ -74,6 +74,17 @@ jobs:
           done
           docker compose logs
           exit 1
+      - uses: actions/setup-node@v4
+        if: matrix.suite == 'uc04'
+        with:
+          node-version: '22'
+      - name: Prepare live UC04 browser test
+        if: matrix.suite == 'uc04'
+        run: |
+          npm --prefix client ci
+          python3 -m venv "$RUNNER_TEMP/uc04-live-browser"
+          "$RUNNER_TEMP/uc04-live-browser/bin/pip" install playwright==1.55.0
+          "$RUNNER_TEMP/uc04-live-browser/bin/python" -m playwright install --with-deps chromium
       - name: Run isolated acceptance suite
         env:
           SUITE: ${{ matrix.suite }}
@@ -94,10 +105,28 @@ jobs:
               uc01) python3 tests/uc01_registration.py --sql-container "$container" --database "$database" ;;
               uc02) python3 tests/uc02_authentication.py --sql-container "$container" --database "$database" ;;
               uc03) python3 tests/uc03_profile.py --sql-container "$container" --database "$database" ;;
-              uc04) python3 tests/uc04_catalog.py --sql-container "$container" --database "$database" ;;
+              uc04)
+                (cd client && exec node node_modules/vite/bin/vite.js --host 127.0.0.1 --strictPort) &
+                vite=$!
+                trap 'kill "$vite" 2>/dev/null || true' EXIT
+                for attempt in $(seq 1 30); do
+                  if curl -fsS http://127.0.0.1:5173/ >/dev/null; then break; fi
+                  sleep 1
+                done
+                curl -fsS http://127.0.0.1:5173/ >/dev/null
+                "$RUNNER_TEMP/uc04-live-browser/bin/python" tests/uc04_catalog.py \
+                  --sql-container "$container" --database "$database" \
+                  --browser-base http://127.0.0.1:5173/ --screenshot-dir "$RUNNER_TEMP/uc04-catalog"
+                ;;
               studio) python3 tests/m0_workflow.py --sql-container "$container" --database "$database" ;;
             esac
           fi
+      - uses: actions/upload-artifact@v4
+        if: matrix.suite == 'uc04'
+        with:
+          name: uc04-catalog-actual-api
+          path: ${{ runner.temp }}/uc04-catalog/*.png
+          if-no-files-found: error
       - name: Stop isolated services
         if: always() && steps.sql_services.outcome != 'skipped'
         run: docker compose down -v

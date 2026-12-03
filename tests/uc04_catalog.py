@@ -2,6 +2,7 @@
 import argparse
 from http import HTTPStatus
 import os
+from pathlib import Path
 import re
 import socket
 import tempfile
@@ -106,7 +107,50 @@ def check_page(session, rows, page=1, **filters):
     return result
 
 
-def verify(url, container, database):
+def verify_browser(base_url, screenshot_dir):
+    from playwright.sync_api import expect, sync_playwright
+
+    with sync_playwright() as playwright:
+        browser = playwright.chromium.launch()
+        for width in (390, 1280):
+            page = browser.new_page(viewport={"width": width, "height": 900})
+            page.goto(base_url)
+            expect(page.get_by_text("Trang 1 / 2 · Tổng 37 khóa")).to_be_visible()
+            page.get_by_label("Lọc theo chủ đề").select_option("travel")
+            page.get_by_label("Lọc theo trình độ").select_option("A1")
+            page.get_by_label("Tìm khóa học theo tên").fill("Travel")
+            page.get_by_role("button", name="Tìm", exact=True).click()
+            expect(page.get_by_text("Trang 1 / 2 · Tổng 33 khóa")).to_be_visible()
+            expect(page.get_by_role("heading", name="Travel lesson 00", exact=True)).to_be_visible()
+            expect(page.get_by_role("heading", name="Travel hidden", exact=False)).to_have_count(0)
+            assert page.evaluate("document.documentElement.scrollWidth <= window.innerWidth + 1")
+            if screenshot_dir:
+                screenshot_dir.mkdir(parents=True, exist_ok=True)
+                page.screenshot(path=screenshot_dir / f"catalog-{width}.png")
+
+            page.get_by_role("button", name="Trang sau →").click()
+            expect(page.get_by_text("Trang 2 / 2 · Tổng 33 khóa")).to_be_visible()
+            expect(page.get_by_role("heading", name="Travel lesson 32", exact=True)).to_be_visible()
+            expect(page.get_by_role("heading", name="Travel lesson 00", exact=True)).to_have_count(0)
+            page.get_by_role("button", name="← Trang trước").click()
+            expect(page.get_by_role("heading", name="Travel lesson 00", exact=True)).to_be_visible()
+
+            with page.expect_response(lambda response: "/api/v1/catalog/" in response.url) as response:
+                page.get_by_role("button", name="Xem trước").first.click()
+            preview = response.value
+            assert preview.ok
+            assert set(preview.json()) == {"id", "courseId", "title", "level", "publishedAt", "lessons"}
+            expect(page.get_by_text("Preview lesson", exact=True)).to_be_visible()
+            expect(page.locator("main").get_by_text("PRIVATE_", exact=False)).to_have_count(0)
+            page.get_by_role("button", name="← Quay lại catalog").click()
+            page.get_by_label("Lọc theo chủ đề").select_option("pronunciation")
+            expect(page.get_by_text("Không tìm thấy khóa học phù hợp với bộ lọc.", exact=True)).to_be_visible()
+            page.close()
+            print(f"PASS: UC04 Chromium with real SQL/API filters, pagination, preview and empty state at {width}px")
+        browser.close()
+
+
+def verify(url, container, database, browser_base=None, screenshot_dir=None):
     guest, learner = Session(url), Session(url)
     login = credentials()
     register(learner, login)
@@ -146,6 +190,8 @@ def verify(url, container, database):
         session.request("/catalog/" + str(uuid4()), HTTPStatus.NOT_FOUND, code="content.not_found")
     assert learner.request("/profile/me")["profile"] is None
     learner.request("/enrollments", HTTPStatus.FORBIDDEN, code="profile.onboarding_required")
+    if browser_base:
+        verify_browser(browser_base, screenshot_dir)
     sql(container, database, """
         IF EXISTS (SELECT 1 FROM learning.Enrollments)
           OR EXISTS (SELECT 1 FROM learning.Sessions)
@@ -160,17 +206,22 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--sql-container", required=True)
     parser.add_argument("--database", required=True)
+    parser.add_argument("--browser-base", help="Same-origin Vite proxy for the API on localhost:5080.")
+    parser.add_argument("--screenshot-dir", type=Path, help="Optional Chromium screenshots from the isolated fixture.")
     args = parser.parse_args()
     if not __debug__ or not re.fullmatch(r"EStudyM0[A-Za-z0-9_]+", args.database):
         raise SystemExit("Use assertions and a fresh isolated EStudyM0 database.")
     env = os.environ | {"ASPNETCORE_ENVIRONMENT": "Development", "DOTNET_ENVIRONMENT": "Development"}
     require_isolated_db(env, args.database)
-    with socket.socket() as address:
-        address.bind(("127.0.0.1", 0))
-        url = f"http://127.0.0.1:{address.getsockname()[1]}"
+    if args.browser_base:
+        url = "http://localhost:5080"
+    else:
+        with socket.socket() as address:
+            address.bind(("127.0.0.1", 0))
+            url = f"http://127.0.0.1:{address.getsockname()[1]}"
     with tempfile.TemporaryDirectory() as keys:
         with run_api(url, env | {"DataProtection__KeysPath": keys}):
-            verify(url, args.sql_container, args.database)
+            verify(url, args.sql_container, args.database, args.browser_base, args.screenshot_dir)
 
 
 if __name__ == "__main__":
