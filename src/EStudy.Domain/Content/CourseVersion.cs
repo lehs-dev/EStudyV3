@@ -11,6 +11,7 @@ public sealed class CourseVersion
     private readonly List<Section> _sections = [];
     private readonly List<Lesson> _lessons = [];
     private readonly List<Topic> _topics = [];
+    private readonly List<ReviewRequest> _reviewRequests = [];
     private CourseVersion() { }
     public Guid Id { get; private set; }
     public Guid CourseId { get; private set; }
@@ -32,6 +33,7 @@ public sealed class CourseVersion
     // either list, so the two views cannot diverge.
     public IReadOnlyList<Lesson> Lessons => _lessons.AsReadOnly();
     public IReadOnlyList<Topic> Topics => _topics.AsReadOnly();
+    public IReadOnlyList<ReviewRequest> ReviewRequests => _reviewRequests.AsReadOnly();
     public Section? DefaultSection => _sections.FirstOrDefault(s => s.IsDefault);
 
     public static CourseVersion Create(Guid courseId, Guid versionId, Guid authorId, string title, ProficiencyLevel level, Guid revision,
@@ -236,24 +238,50 @@ public sealed class CourseVersion
             throw new DomainException("content.invalid_order", "The ordered list must contain each item exactly once.");
     }
 
-    public void SubmitForReview(Guid revision)
+    public void SubmitForReview(Guid revision, Guid requestId, DateTimeOffset now)
     {
         RequireEditable();
-        if (_lessons.Count == 0) throw new DomainException("content.empty_course", "Add at least one lesson before review.");
+        if (_sections.Count == 0 || _lessons.Count == 0)
+            throw new DomainException("content.empty_course", "Add at least one lesson before review.");
+        foreach (var lesson in _lessons)
+        {
+            if (lesson.Blocks.Count == 0)
+                throw new DomainException("content.invalid_review_content", "Every lesson needs content before review.");
+            foreach (var block in lesson.Blocks)
+                block.ValidateForReview();
+        }
         CheckRevision(revision);
+        if (_reviewRequests.Any(r => r.Status == ReviewRequestStatus.Open))
+            throw new DomainException("content.invalid_transition", "A review request is already open.");
+        var round = _reviewRequests.Count == 0 ? 1 : checked(_reviewRequests.Max(r => r.Round) + 1);
+        var request = new ReviewRequest(requestId, Id, round, AuthorId, now, revision);
+        _reviewRequests.Add(request);
         Status = PublicationStatus.InReview; ReviewNote = null; ReviewerId = null; Revision = revision;
     }
 
-    public void Approve(Guid reviewer, Guid revision)
+    public void Approve(Guid reviewer, Guid revision, DateTimeOffset now)
     {
         RequireReview(reviewer); CheckRevision(revision);
+        CloseReview(reviewer, null, revision, now);
         Status = PublicationStatus.Approved; ReviewerId = reviewer; Revision = revision;
     }
 
-    public void RequestChanges(Guid reviewer, string note, Guid revision)
+    public void RequestChanges(Guid reviewer, string note, Guid revision, DateTimeOffset now)
     {
         RequireReview(reviewer); var validated = Required(note, 2000); CheckRevision(revision);
+        CloseReview(reviewer, validated, revision, now);
         Status = PublicationStatus.ChangesRequested; ReviewNote = validated; ReviewerId = reviewer; Revision = revision;
+    }
+
+    private void CloseReview(Guid reviewer, string? reason, Guid revision, DateTimeOffset now)
+    {
+        // M0 stored only the current status/reviewer/note, not a submission
+        // timestamp or round. A legacy InReview can still be decided without
+        // fabricating a submission. Once tracked, every decision closes its round.
+        if (_reviewRequests.Count == 0) return;
+        var open = _reviewRequests.SingleOrDefault(r => r.Status == ReviewRequestStatus.Open)
+            ?? throw new DomainException("content.invalid_transition", "No open review request.");
+        open.Decide(reviewer, reason, revision, now);
     }
 
     public void Publish(DateTimeOffset now, Guid revision)

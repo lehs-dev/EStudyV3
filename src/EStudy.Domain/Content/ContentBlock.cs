@@ -28,6 +28,51 @@ public sealed class ContentBlock
     internal void UpdatePayload(string payload) => Payload = payload;
     internal void AttachExercise(Exercise exercise) => Exercise = exercise;
 
+    internal void ValidateForReview()
+    {
+        if (Type == BlockType.Instruction)
+        {
+            if (SchemaVersion != "instruction/1" || Exercise is not null)
+                throw new DomainException("content.invalid_review_content", "Instruction block schema is invalid.");
+            try
+            {
+                using var doc = JsonDocument.Parse(Payload);
+                if (doc.RootElement.ValueKind != JsonValueKind.Object
+                    || !doc.RootElement.TryGetProperty("text", out var text)
+                    || text.ValueKind != JsonValueKind.String
+                    || string.IsNullOrWhiteSpace(text.GetString())
+                    || text.GetString()!.Trim().Length > 4000)
+                    throw new DomainException("content.invalid_review_content", "Instruction text is required.");
+            }
+            catch (JsonException)
+            {
+                throw new DomainException("content.invalid_review_content", "Instruction payload must be valid JSON.");
+            }
+            return;
+        }
+
+        if (Type != BlockType.Exercise || Exercise is not { } exercise
+            || exercise.BlockId != Id || exercise.EvaluatorVersion != SchemaVersion
+            || exercise.MaxPoints is < 1 or > 100)
+            throw new DomainException("content.invalid_review_content", "Exercise or evaluator version is invalid.");
+
+        var type = SchemaVersion switch
+        {
+            "mcq/1" => ExerciseType.Mcq,
+            "fill-blank/1" => ExerciseType.FillBlank,
+            "typing/1" => ExerciseType.Typing,
+            _ => throw new DomainException("content.invalid_review_content", "Unsupported evaluator version.")
+        };
+        try
+        {
+            ExerciseSchema.Validate(type, Payload, exercise.AnswerJson);
+        }
+        catch (DomainException ex)
+        {
+            throw new DomainException("content.invalid_review_content", ex.Message);
+        }
+    }
+
     internal static string InstructionPayload(string text) =>
         JsonSerializer.Serialize(new { text });
 

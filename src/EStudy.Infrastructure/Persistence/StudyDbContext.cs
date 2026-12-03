@@ -13,6 +13,9 @@ public sealed class StudyDbContext(DbContextOptions<StudyDbContext> options)
     public DbSet<LearningProfile> LearningProfiles => Set<LearningProfile>();
     public DbSet<AccountState> AccountStates => Set<AccountState>();
     public DbSet<CourseVersion> CourseVersions => Set<CourseVersion>();
+    public DbSet<ReviewRequest> ReviewRequests => Set<ReviewRequest>();
+    public DbSet<ReviewSubmissionAudit> ReviewSubmissionAudits => Set<ReviewSubmissionAudit>();
+    public DbSet<LegacyReviewEvidence> LegacyReviewEvidence => Set<LegacyReviewEvidence>();
     public DbSet<Section> Sections => Set<Section>();
     public DbSet<ContentBlock> ContentBlocks => Set<ContentBlock>();
     public DbSet<Exercise> Exercises => Set<Exercise>();
@@ -128,6 +131,46 @@ public sealed class StudyDbContext(DbContextOptions<StudyDbContext> options)
                 j => j.HasOne<CourseVersion>().WithMany().HasForeignKey("CourseVersionId"),
                 j => { j.ToTable("VersionTopics", "content"); j.HasKey("CourseVersionId", "TopicId"); });
             b.Navigation(c => c.Topics).HasField("_topics").UsePropertyAccessMode(PropertyAccessMode.Field);
+            b.HasMany(c => c.ReviewRequests).WithOne().HasForeignKey(r => r.CourseVersionId).OnDelete(DeleteBehavior.Restrict);
+            b.Navigation(c => c.ReviewRequests).HasField("_reviewRequests").UsePropertyAccessMode(PropertyAccessMode.Field);
+        });
+        builder.Entity<ReviewRequest>(b =>
+        {
+            b.ToTable("ReviewRequests", "content", t =>
+            {
+                t.HasCheckConstraint("CK_ReviewRequests_Round", "[Round] >= 1");
+                t.HasCheckConstraint("CK_ReviewRequests_Decision",
+                    "([Status] = 'Open' AND [DecidedAt] IS NULL AND [DecidedBy] IS NULL AND [Reason] IS NULL) OR " +
+                    "([Status] = 'Returned' AND [DecidedAt] IS NOT NULL AND [DecidedBy] IS NOT NULL AND [Reason] IS NOT NULL AND LEN([Reason]) > 0) OR " +
+                    "([Status] = 'Approved' AND [DecidedAt] IS NOT NULL AND [DecidedBy] IS NOT NULL AND [Reason] IS NULL)");
+            });
+            b.HasKey(r => r.Id);
+            b.Property(r => r.Id).ValueGeneratedNever();
+            b.Property(r => r.Status).HasConversion<string>().HasMaxLength(32);
+            b.Property(r => r.Reason).HasMaxLength(2000);
+            b.Property(r => r.Revision).IsConcurrencyToken();
+            b.HasIndex(r => new { r.CourseVersionId, r.Round }).IsUnique();
+            b.HasIndex(r => r.CourseVersionId).IsUnique().HasFilter("[DecidedAt] IS NULL");
+            b.HasIndex(r => new { r.Status, r.SubmittedAt, r.Id });
+            b.HasOne<IdentityUser<Guid>>().WithMany().HasForeignKey(r => r.SubmittedBy).OnDelete(DeleteBehavior.Restrict);
+            b.HasOne<IdentityUser<Guid>>().WithMany().HasForeignKey(r => r.DecidedBy).OnDelete(DeleteBehavior.Restrict);
+            b.HasOne(r => r.SubmissionAudit).WithOne().HasForeignKey<ReviewSubmissionAudit>(a => a.ReviewRequestId).OnDelete(DeleteBehavior.Restrict);
+        });
+        builder.Entity<LegacyReviewEvidence>(b =>
+        {
+            b.ToTable("LegacyReviewEvidence", "content");
+            b.HasKey(e => e.CourseVersionId);
+            b.Property(e => e.CourseVersionId).ValueGeneratedNever();
+            b.Property(e => e.Status).HasConversion<string>().HasMaxLength(32);
+            b.Property(e => e.ReviewNote).HasMaxLength(2000);
+            b.HasOne<CourseVersion>().WithOne().HasForeignKey<LegacyReviewEvidence>(e => e.CourseVersionId).OnDelete(DeleteBehavior.Restrict);
+        });
+        builder.Entity<ReviewSubmissionAudit>(b =>
+        {
+            b.ToTable("ReviewSubmissionAudits", "content");
+            b.HasKey(a => a.ReviewRequestId);
+            b.Property(a => a.ReviewRequestId).ValueGeneratedNever();
+            b.HasOne<IdentityUser<Guid>>().WithMany().HasForeignKey(a => a.ActorId).OnDelete(DeleteBehavior.Restrict);
         });
         builder.Entity<Section>(b =>
         {

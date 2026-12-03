@@ -159,6 +159,37 @@ namespace EStudy.Infrastructure.Persistence.Migrations
                         });
                 });
 
+            modelBuilder.Entity("EStudy.Domain.Content.LegacyReviewEvidence", b =>
+                {
+                    b.Property<Guid>("CourseVersionId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<Guid>("AuthorId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<DateTimeOffset?>("PublishedAt")
+                        .HasColumnType("datetimeoffset");
+
+                    b.Property<string>("ReviewNote")
+                        .HasMaxLength(2000)
+                        .HasColumnType("nvarchar(2000)");
+
+                    b.Property<Guid?>("ReviewerId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<Guid>("Revision")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<string>("Status")
+                        .IsRequired()
+                        .HasMaxLength(32)
+                        .HasColumnType("nvarchar(32)");
+
+                    b.HasKey("CourseVersionId");
+
+                    b.ToTable("LegacyReviewEvidence", "content");
+                });
+
             modelBuilder.Entity("EStudy.Domain.Content.Lesson", b =>
                 {
                     b.Property<Guid>("Id")
@@ -187,6 +218,89 @@ namespace EStudy.Infrastructure.Persistence.Migrations
                         {
                             t.HasCheckConstraint("CK_Lessons_Position", "[Position] >= 1");
                         });
+                });
+
+            modelBuilder.Entity("EStudy.Domain.Content.ReviewRequest", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<Guid>("CourseVersionId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<DateTimeOffset?>("DecidedAt")
+                        .HasColumnType("datetimeoffset");
+
+                    b.Property<Guid?>("DecidedBy")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<string>("Reason")
+                        .HasMaxLength(2000)
+                        .HasColumnType("nvarchar(2000)");
+
+                    b.Property<Guid>("Revision")
+                        .IsConcurrencyToken()
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<int>("Round")
+                        .HasColumnType("int");
+
+                    b.Property<string>("Status")
+                        .IsRequired()
+                        .HasMaxLength(32)
+                        .HasColumnType("nvarchar(32)");
+
+                    b.Property<DateTimeOffset>("SubmittedAt")
+                        .HasColumnType("datetimeoffset");
+
+                    b.Property<Guid>("SubmittedBy")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<Guid>("SubmittedRevision")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("CourseVersionId")
+                        .IsUnique()
+                        .HasFilter("[DecidedAt] IS NULL");
+
+                    b.HasIndex("DecidedBy");
+
+                    b.HasIndex("SubmittedBy");
+
+                    b.HasIndex("CourseVersionId", "Round")
+                        .IsUnique();
+
+                    b.HasIndex("Status", "SubmittedAt", "Id");
+
+                    b.ToTable("ReviewRequests", "content", t =>
+                        {
+                            t.HasCheckConstraint("CK_ReviewRequests_Decision", "([Status] = 'Open' AND [DecidedAt] IS NULL AND [DecidedBy] IS NULL AND [Reason] IS NULL) OR ([Status] = 'Returned' AND [DecidedAt] IS NOT NULL AND [DecidedBy] IS NOT NULL AND [Reason] IS NOT NULL AND LEN([Reason]) > 0) OR ([Status] = 'Approved' AND [DecidedAt] IS NOT NULL AND [DecidedBy] IS NOT NULL AND [Reason] IS NULL)");
+
+                            t.HasCheckConstraint("CK_ReviewRequests_Round", "[Round] >= 1");
+                        });
+                });
+
+            modelBuilder.Entity("EStudy.Domain.Content.ReviewSubmissionAudit", b =>
+                {
+                    b.Property<Guid>("ReviewRequestId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<Guid>("ActorId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<DateTimeOffset>("OccurredAt")
+                        .HasColumnType("datetimeoffset");
+
+                    b.Property<Guid>("Revision")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.HasKey("ReviewRequestId");
+
+                    b.HasIndex("ActorId");
+
+                    b.ToTable("ReviewSubmissionAudits", "content");
                 });
 
             modelBuilder.Entity("EStudy.Domain.Content.Section", b =>
@@ -830,6 +944,15 @@ namespace EStudy.Infrastructure.Persistence.Migrations
                         .IsRequired();
                 });
 
+            modelBuilder.Entity("EStudy.Domain.Content.LegacyReviewEvidence", b =>
+                {
+                    b.HasOne("EStudy.Domain.Content.CourseVersion", null)
+                        .WithOne()
+                        .HasForeignKey("EStudy.Domain.Content.LegacyReviewEvidence", "CourseVersionId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+                });
+
             modelBuilder.Entity("EStudy.Domain.Content.Lesson", b =>
                 {
                     b.HasOne("EStudy.Domain.Content.CourseVersion", null)
@@ -842,6 +965,41 @@ namespace EStudy.Infrastructure.Persistence.Migrations
                         .WithMany("Lessons")
                         .HasForeignKey("SectionId")
                         .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("EStudy.Domain.Content.ReviewRequest", b =>
+                {
+                    b.HasOne("EStudy.Domain.Content.CourseVersion", null)
+                        .WithMany("ReviewRequests")
+                        .HasForeignKey("CourseVersionId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("Microsoft.AspNetCore.Identity.IdentityUser<System.Guid>", null)
+                        .WithMany()
+                        .HasForeignKey("DecidedBy")
+                        .OnDelete(DeleteBehavior.Restrict);
+
+                    b.HasOne("Microsoft.AspNetCore.Identity.IdentityUser<System.Guid>", null)
+                        .WithMany()
+                        .HasForeignKey("SubmittedBy")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("EStudy.Domain.Content.ReviewSubmissionAudit", b =>
+                {
+                    b.HasOne("Microsoft.AspNetCore.Identity.IdentityUser<System.Guid>", null)
+                        .WithMany()
+                        .HasForeignKey("ActorId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("EStudy.Domain.Content.ReviewRequest", null)
+                        .WithOne("SubmissionAudit")
+                        .HasForeignKey("EStudy.Domain.Content.ReviewSubmissionAudit", "ReviewRequestId")
+                        .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired();
                 });
 
@@ -999,12 +1157,20 @@ namespace EStudy.Infrastructure.Persistence.Migrations
                 {
                     b.Navigation("Lessons");
 
+                    b.Navigation("ReviewRequests");
+
                     b.Navigation("Sections");
                 });
 
             modelBuilder.Entity("EStudy.Domain.Content.Lesson", b =>
                 {
                     b.Navigation("Blocks");
+                });
+
+            modelBuilder.Entity("EStudy.Domain.Content.ReviewRequest", b =>
+                {
+                    b.Navigation("SubmissionAudit")
+                        .IsRequired();
                 });
 
             modelBuilder.Entity("EStudy.Domain.Content.Section", b =>
