@@ -8,6 +8,29 @@ namespace EStudy.Application.UnitTests;
 public sealed class CourseUseCaseTests
 {
     [Fact]
+    public async Task SubmitRequiresCurrentGrantOwnerAndRevision()
+    {
+        var store = new Store();
+        var service = Service(store);
+        var owner = Creator();
+        var c = await service.CreateAsync(owner, "Travel", "A1", default);
+        c = await service.AddLessonAsync(owner, c.Id, c.Revision, "Hello", "Say hello", default);
+        var commits = store.Commits;
+        var denied = await Assert.ThrowsAsync<UseCaseException>(() => service.SubmitAsync(new Actor(owner.Id, new HashSet<string>()), c.Id, c.Revision, default));
+        Assert.Equal(403, denied.Status);
+        var foreign = await Assert.ThrowsAsync<UseCaseException>(() => service.SubmitAsync(Creator(), c.Id, c.Revision, default));
+        Assert.Equal(404, foreign.Status);
+        var stale = await Assert.ThrowsAsync<UseCaseException>(() => service.SubmitAsync(owner, c.Id, Guid.NewGuid(), default));
+        Assert.Equal(409, stale.Status);
+        Assert.Equal(commits, store.Commits);
+        Assert.Empty(store.Course!.ReviewRequests);
+        Assert.Equal(PublicationStatus.Draft, store.Course.Status);
+        await service.SubmitAsync(owner, c.Id, c.Revision, default);
+        Assert.Equal(commits + 1, store.Commits);
+        Assert.Single(store.Course.ReviewRequests);
+    }
+
+    [Fact]
     public async Task LearnerCannotCreateCourse()
     { var store = new Store(); var ex = await Assert.ThrowsAsync<UseCaseException>(() => Service(store).CreateAsync(new Actor(Guid.NewGuid(), new HashSet<string>()), "Travel", "A1", default)); Assert.Equal(403, ex.Status); Assert.Equal(0, store.Commits); }
     [Fact]

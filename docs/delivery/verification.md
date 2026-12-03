@@ -183,3 +183,12 @@ Kết quả này xác minh SHA nguồn. Candidate hợp nhất cần chạy lạ
 ### UC-28 role inventory ở Development
 
 Candidate hợp nhất #20 `394ef18` qua 287 xUnit, Release build, TypeScript/Vite, EF drift, SQL/HTTP và Chromium 390/1280 px. Role inventory dùng quyền DB hiện hành, kiểm phân trang và khóa truy cập sau thu hồi quyền trên cùng cookie. [Lệnh và phạm vi](uc28-role-inventory.md#candidate-hợp-nhất)
+
+### Review rounds và Admin queue hợp nhất
+
+Candidate tích hợp `35f40379be36c6c5f11d0a4baadec5bc21bbc3e5` từ #31 và #44. Giữ authoring Hint, Learner/Progress, Draft Preview và role inventory trên cùng nhánh. EF model check đạt sau khi ghép ReviewRounds và learning migrations.
+
+- Release build 0 cảnh báo/lỗi, 304/304 xUnit và TypeScript/Vite đạt.
+- `tests/uc23_review_rounds.py` đạt trên SQL Server/HTTP, gồm concurrent submit, rollback audit, phạm vi author, lock khi review và return/edit/resubmit. `tests/uc23_upgrade.py` đạt populated upgrade, giữ evidence và content thật.
+- `tests/uc26_admin_queue.py` đạt SQL/HTTP/Chromium 1.57.0, gồm quyền DB hiện hành, phân trang/lọc, chi tiết đọc và thu hồi grant. Projection tại bước này dùng `LegacyVersion`. [UC-23](uc23-review-rounds.md) · [UC-26](uc26-admin-queue.md)
+- `tests/m0_workflow.py` đạt Studio smoke, reorder overflow/rollback, exercise validation, publish, enroll và restart trên SQL Server thật.

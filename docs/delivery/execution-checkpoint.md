@@ -17,3 +17,9 @@
 ## Resume local
 
 Compose project `estudy-demo-20261204` dùng SQL Server/Mailpit riêng. Mỗi suite dùng DB riêng bắt đầu bằng `EStudyM0`. Chạy workflow tương ứng từ worktree, cấp connection string từ secret local. Dev ports API 5080 và Vite 5173 chỉ dùng cho một suite tại một thời điểm. Log và ảnh cục bộ ở `/tmp/estudy-v3-consolidated-20261204`. Không công bố dữ liệu fixture xác thực.
+
+## Review slice
+
+Đã ghép `35f40379be36c6c5f11d0a4baadec5bc21bbc3e5` vào cùng candidate. Resolve `App.tsx`, DI, fixture Session và docs; giữ Preview, role inventory và Hint/Reveal. [Kiểm chứng review baseline](verification.md#review-rounds-và-admin-queue-hợp-nhất)
+
+SQL/HTTP UC-23 fresh + populated historical, Studio smoke và UC-26 Chromium đạt local. 304 xUnit, Release/TS build và EF drift đạt. Kiểm nâng cấp chéo DB có dữ liệu learning/review đang chạy. Tiếp theo nối hàng chờ/chi tiết UC-26 với đúng `ReviewRequest` đang hiệu lực, dùng documented legacy evidence cho bản chưa có round. Approval độc lập đầy đủ, publication switch và emergency access còn mở.

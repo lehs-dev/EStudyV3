@@ -489,8 +489,8 @@ public sealed class SessionUseCaseTests
         course.AddExercise(Lesson1, ExerciseType.Typing,
             """{"prompt":"Type a word"}""", """{"expected":"ANSWER_SECRET"}""",
             null, 3, false, Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid());
-        course.SubmitForReview(Guid.NewGuid());
-        course.Approve(Guid.NewGuid(), Guid.NewGuid());
+        course.SubmitForReview(Guid.NewGuid(), Guid.NewGuid(), Now);
+        course.Approve(Guid.NewGuid(), Guid.NewGuid(), Now);
         course.Publish(Now, Guid.NewGuid());
         return course;
     }

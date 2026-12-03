@@ -142,8 +142,8 @@ public sealed class SessionSubmissionTests
         course.AddExercise(lesson, ExerciseType.Mcq,
             """{"prompt":"Choose","options":[{"id":"a","text":"Hello"},{"id":"b","text":"Bye"}]}""",
             """{"correctOptionIds":["a"]}""", "Explain", 5, true, Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid());
-        course.SubmitForReview(Guid.NewGuid());
-        course.Approve(Guid.NewGuid(), Guid.NewGuid());
+        course.SubmitForReview(Guid.NewGuid(), Guid.NewGuid(), Now);
+        course.Approve(Guid.NewGuid(), Guid.NewGuid(), Now);
         course.Publish(Now, Guid.NewGuid());
         return Session.CreateFromLesson(Guid.NewGuid(), Guid.NewGuid(), course, course.Lessons.Single(), mode,
             "start", "hash", 80, ThresholdSource.Global, Guid.NewGuid(), Now);

@@ -243,6 +243,16 @@ api.MapGet("/admin/roles", async (int? page, HttpContext context, ClaimsPrincipa
     return Results.Ok(await useCases.ListAsync(await GetActor(principal, identity, ct), page ?? 1, ct));
 }).RequireAuthorization();
 var admin = api.MapGroup("/admin/courses").RequireAuthorization();
+admin.MapGet("/queue", async (string? status, int? page, int? pageSize, HttpContext http, ClaimsPrincipal user, IIdentityAccess identity, AdminReviewQueue queue, CancellationToken ct) =>
+{
+    http.Response.Headers.CacheControl = "no-store";
+    return await queue.ListAsync(await GetActor(user, identity, ct), status, page ?? 1, pageSize ?? 20, ct);
+});
+admin.MapGet("/{id:guid}/review-detail", async (Guid id, Guid revision, HttpContext http, ClaimsPrincipal user, IIdentityAccess identity, AdminReviewQueue queue, CancellationToken ct) =>
+{
+    http.Response.Headers.CacheControl = "no-store";
+    return await queue.DetailAsync(await GetActor(user, identity, ct), id, revision, ct);
+});
 admin.MapGet("", async (ClaimsPrincipal user, IIdentityAccess identity, CourseUseCases useCases, CancellationToken ct) => await useCases.PendingAsync(await GetActor(user, identity, ct), ct));
 admin.MapPost("/{id:guid}/approve", async (Guid id, RevisionInput input, ClaimsPrincipal user, IIdentityAccess identity, CourseUseCases useCases, CancellationToken ct) =>
     await useCases.ApproveAsync(await GetActor(user, identity, ct), id, input.Revision, ct));

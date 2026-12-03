@@ -93,7 +93,7 @@ public sealed class DraftPreviewTests
         Assert.Equal(0, reader.Reads);
         await AssertDenied(foreign, course.Revision, 404, "content.not_found");
         await AssertDenied(owner, Guid.NewGuid(), 409, "content.stale_revision");
-        course.SubmitForReview(Guid.NewGuid());
+        course.SubmitForReview(Guid.NewGuid(), Guid.NewGuid(), DateTimeOffset.UnixEpoch);
         await AssertDenied(owner, course.Revision, 409, "content.not_editable");
     }
 

@@ -128,8 +128,8 @@ public sealed class EnrollmentUseCaseTests
     {
         var course = CourseVersion.Create(Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid(), "Travel", ProficiencyLevel.A1, Guid.NewGuid());
         course.AddLesson(Guid.NewGuid(), "Hello", "Say hello", Guid.NewGuid(), null, Guid.NewGuid(), Guid.NewGuid());
-        course.SubmitForReview(Guid.NewGuid());
-        course.Approve(Guid.NewGuid(), Guid.NewGuid());
+        course.SubmitForReview(Guid.NewGuid(), Guid.NewGuid(), DateTimeOffset.UnixEpoch);
+        course.Approve(Guid.NewGuid(), Guid.NewGuid(), DateTimeOffset.UnixEpoch);
         course.Publish(DateTimeOffset.UnixEpoch, Guid.NewGuid());
         return course;
     }

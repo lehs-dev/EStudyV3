@@ -230,8 +230,8 @@ public sealed class SessionAssistanceTests
         if (withOptionalExercise)
             course.AddExercise(lesson.Id, ExerciseType.Mcq, Prompt, Rubric, null, 5, false,
                 Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid());
-        course.SubmitForReview(Guid.NewGuid());
-        course.Approve(Guid.NewGuid(), Guid.NewGuid());
+        course.SubmitForReview(Guid.NewGuid(), Guid.NewGuid(), Now);
+        course.Approve(Guid.NewGuid(), Guid.NewGuid(), Now);
         course.Publish(Now, Guid.NewGuid());
         return Session.CreateFromLesson(Guid.NewGuid(), Guid.NewGuid(), course, lesson, mode,
             "start", "hash", 80, ThresholdSource.Global, Guid.NewGuid(), Now);

@@ -169,11 +169,11 @@ public sealed class CourseUseCases(ICourseRepository repository, ICourseQueries 
             throw new UseCaseException(400, "content.invalid_order", "The ordered list must contain each item exactly once.");
     }
     public Task<CourseDto> SubmitAsync(Actor actor, Guid id, Guid revision, CancellationToken ct) =>
-        MutateAsync(actor, id, revision, Permissions.Create, true, c => c.SubmitForReview(Guid.NewGuid()), ct);
+        MutateAsync(actor, id, revision, Permissions.Create, true, c => c.SubmitForReview(Guid.NewGuid(), Guid.NewGuid(), clock.GetUtcNow()), ct);
     public Task<CourseDto> ApproveAsync(Actor actor, Guid id, Guid revision, CancellationToken ct) =>
-        MutateAsync(actor, id, revision, Permissions.Approve, false, c => c.Approve(actor.Id, Guid.NewGuid()), ct);
+        MutateAsync(actor, id, revision, Permissions.Approve, false, c => c.Approve(actor.Id, Guid.NewGuid(), clock.GetUtcNow()), ct);
     public Task<CourseDto> ReturnAsync(Actor actor, Guid id, Guid revision, string note, CancellationToken ct) =>
-        MutateAsync(actor, id, revision, Permissions.Review, false, c => c.RequestChanges(actor.Id, note, Guid.NewGuid()), ct);
+        MutateAsync(actor, id, revision, Permissions.Review, false, c => c.RequestChanges(actor.Id, note, Guid.NewGuid(), clock.GetUtcNow()), ct);
     public Task<CourseDto> PublishAsync(Actor actor, Guid id, Guid revision, CancellationToken ct) =>
         MutateAsync(actor, id, revision, Permissions.Publish, false, c => c.Publish(clock.GetUtcNow(), Guid.NewGuid()), ct);
     private async Task<CourseDto> MutateAsync(Actor actor, Guid id, Guid revision, string permission, bool ownerOnly, Action<CourseVersion> change, CancellationToken ct, bool reorderCommit = false)

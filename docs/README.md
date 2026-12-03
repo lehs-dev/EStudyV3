@@ -43,3 +43,7 @@ BR/AUTH, [chính sách rollout](architecture/database/policies-rollout.md) và A
 - [UC-19/20 reorder và exercise regression](delivery/uc19-20-regression.md) — SQL matrix, contract, recovery.
 
 - [UC-09 pause/resume](delivery/uc09-pause-resume.md) — contract, transition tests, integration gates (Draft).
+
+- UC-23 ghi review request theo vòng và giữ provenance của dữ liệu lịch sử. [Hợp đồng và kiểm thử](delivery/uc23-review-rounds.md)
+
+- UC-26 cung cấp hàng chờ phân trang và chi tiết chỉ đọc theo version M0. [Hợp đồng, kiểm thử và phần còn lại](delivery/uc26-admin-queue.md)

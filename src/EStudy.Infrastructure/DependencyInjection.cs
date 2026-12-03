@@ -77,6 +77,8 @@ public static class DependencyInjection
         services.AddScoped<CourseUseCases>();
         services.AddScoped<IDraftPreviewReader, DraftPreviewReader>();
         services.AddScoped<DraftPreviewUseCases>();
+        services.AddScoped<IAdminReviewQueries, AdminReviewStore>();
+        services.AddScoped<AdminReviewQueue>();
         services.AddScoped<EnrollmentStore>();
         services.AddScoped<IEnrollmentRepository>(s => s.GetRequiredService<EnrollmentStore>());
         services.AddScoped<IEnrollmentQueries>(s => s.GetRequiredService<EnrollmentStore>());
