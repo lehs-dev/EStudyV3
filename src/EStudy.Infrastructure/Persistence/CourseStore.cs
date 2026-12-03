@@ -40,22 +40,40 @@ internal sealed class CourseStore(StudyDbContext db) : ICourseRepository, ICours
     }
     public async Task CommitReorderAsync(Guid courseId, CancellationToken ct)
     {
-        // Positions are unique per version (sections) and per section
-        // (lessons). Saving a permutation with one UPDATE per row collides
-        // mid-write (swapping 1 and 2 writes 2 while 2 still exists), so
-        // the version's positions are first shifted far out of range in a
-        // single statement, then the new order is saved — inside one
-        // transaction, so a failure leaves the old order untouched.
-        const int reorderOffset = 100000;
+        // Stage every row in a disjoint positive range (the CHECK constraints
+        // forbid negative positions). EF must restore even unchanged positions.
         await using var tx = await db.Database.BeginTransactionAsync(ct);
         try
         {
-            await db.Database.ExecuteSqlInterpolatedAsync($"UPDATE content.Sections SET [Position] = [Position] + {reorderOffset} WHERE [CourseVersionId] = {courseId}");
-            await db.Database.ExecuteSqlInterpolatedAsync($"UPDATE content.Lessons SET [Position] = [Position] + {reorderOffset} WHERE [CourseVersionId] = {courseId}");
+            var course = db.ChangeTracker.Entries<CourseVersion>().Single(e => e.Entity.Id == courseId);
+            var revision = course.Property(c => c.Revision).OriginalValue;
+            // Acquire the root write lock and check the original revision before
+            // touching children. A concurrent reorder must not stage stale rows.
+            var matched = await db.Database.ExecuteSqlInterpolatedAsync(
+                $"UPDATE content.CourseVersions SET Revision = Revision WHERE Id = {courseId} AND Revision = {revision}", ct);
+            if (matched != 1)
+                throw new UseCaseException(409, "content.concurrent_update", "Refresh the course and retry.");
+
+            var sections = db.ChangeTracker.Entries<Section>()
+                .Where(e => e.Property<Guid>("CourseVersionId").CurrentValue == courseId)
+                .Select(e => e.Property(s => s.Position)).ToArray();
+            var lessons = db.ChangeTracker.Entries<Lesson>()
+                .Where(e => e.Property<Guid>("CourseVersionId").CurrentValue == courseId)
+                .Select(e => e.Property(l => l.Position)).ToArray();
+            var offset = sections.SelectMany(p => new[] { p.OriginalValue, p.CurrentValue })
+                .Concat(lessons.SelectMany(p => new[] { p.OriginalValue, p.CurrentValue }))
+                .DefaultIfEmpty(0).Max();
+            await db.Database.ExecuteSqlInterpolatedAsync($"UPDATE content.Sections SET [Position] = [Position] + {offset} WHERE [CourseVersionId] = {courseId}", ct);
+            await db.Database.ExecuteSqlInterpolatedAsync($"UPDATE content.Lessons SET [Position] = [Position] + {offset} WHERE [CourseVersionId] = {courseId}", ct);
+            foreach (var position in sections) position.IsModified = true;
+            foreach (var position in lessons) position.IsModified = true;
             await db.SaveChangesAsync(ct);
             await tx.CommitAsync(ct);
         }
-        catch (DbUpdateConcurrencyException) { throw new UseCaseException(409, "content.concurrent_update", "Refresh the course and retry."); }
+        catch (DbUpdateConcurrencyException)
+        {
+            throw new UseCaseException(409, "content.concurrent_update", "Refresh the course and retry.");
+        }
     }
 
     // SQL Server reports a duplicate unique-index row as 2601 and a
