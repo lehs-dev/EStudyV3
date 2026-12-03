@@ -759,6 +759,80 @@ namespace EStudy.Infrastructure.Persistence.Migrations
                         });
                 });
 
+            modelBuilder.Entity("EStudy.Infrastructure.Persistence.ReviewLog", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<Guid>("LearnerVocabularyId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<DateTimeOffset>("NextDueAt")
+                        .HasColumnType("datetimeoffset");
+
+                    b.Property<int>("NextStage")
+                        .HasColumnType("int");
+
+                    b.Property<string>("PayloadHash")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .IsUnicode(false)
+                        .HasColumnType("char(64)")
+                        .IsFixedLength();
+
+                    b.Property<string>("PolicyVersion")
+                        .IsRequired()
+                        .HasMaxLength(128)
+                        .HasColumnType("nvarchar(128)");
+
+                    b.Property<DateTimeOffset>("PreviousDueAt")
+                        .HasColumnType("datetimeoffset");
+
+                    b.Property<int>("PreviousStage")
+                        .HasColumnType("int");
+
+                    b.Property<string>("Rating")
+                        .IsRequired()
+                        .HasMaxLength(16)
+                        .HasColumnType("nvarchar(16)")
+                        .UseCollation("Latin1_General_100_BIN2");
+
+                    b.Property<string>("RequestKey")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .IsUnicode(false)
+                        .HasColumnType("varchar(64)")
+                        .UseCollation("Latin1_General_100_BIN2");
+
+                    b.Property<DateTimeOffset>("ReviewedAt")
+                        .HasColumnType("datetimeoffset");
+
+                    b.Property<Guid>("Revision")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<bool>("WasDue")
+                        .HasColumnType("bit");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("LearnerVocabularyId", "RequestKey")
+                        .IsUnique()
+                        .HasDatabaseName("UX_ReviewLogs_Item_RequestKey");
+
+                    b.HasIndex("LearnerVocabularyId", "ReviewedAt", "Id");
+
+                    b.ToTable("ReviewLogs", "retention", t =>
+                        {
+                            t.HasCheckConstraint("CK_ReviewLogs_Due", "[NextDueAt] >= [ReviewedAt] AND (([WasDue] = 1 AND [PreviousDueAt] <= [ReviewedAt]) OR ([WasDue] = 0 AND [PreviousDueAt] > [ReviewedAt]))");
+
+                            t.HasCheckConstraint("CK_ReviewLogs_Rating", "[Rating] IN ('Again','Hard','Good','Easy')");
+
+                            t.HasCheckConstraint("CK_ReviewLogs_Stages", "[PreviousStage] BETWEEN 0 AND 6 AND [NextStage] BETWEEN 0 AND 6");
+
+                            t.HasCheckConstraint("CK_ReviewLogs_Utc", "DATEPART(TZOFFSET, [PreviousDueAt]) = 0 AND DATEPART(TZOFFSET, [NextDueAt]) = 0 AND DATEPART(TZOFFSET, [ReviewedAt]) = 0");
+                        });
+                });
+
             modelBuilder.Entity("Microsoft.AspNetCore.Identity.IdentityRole<System.Guid>", b =>
                 {
                     b.Property<Guid>("Id")
@@ -1101,6 +1175,15 @@ namespace EStudy.Infrastructure.Persistence.Migrations
                         .WithOne()
                         .HasForeignKey("EStudy.Infrastructure.Identity.AccountState", "UserId")
                         .OnDelete(DeleteBehavior.NoAction)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("EStudy.Infrastructure.Persistence.ReviewLog", b =>
+                {
+                    b.HasOne("EStudy.Domain.Retention.LearnerVocabulary", null)
+                        .WithMany()
+                        .HasForeignKey("LearnerVocabularyId")
+                        .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired();
                 });
 
