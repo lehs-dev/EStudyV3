@@ -11,7 +11,7 @@ M = Must, S = Should, C = Could. Partial = starter subset; Planned = no implemen
 | FR-05 | Learning session start/resume | M | 06,09 | 019–020,025 | Partial (PR #15): onboarding gate, Study/Practice/Test, 80% Global, title/instruction snapshot, idempotent start/reuse and mode mismatch → 409. Full activity snapshot, pause/auto-pause and restore of cursor/submissions/settings pending. |
 | FR-06 | Exercise engine: typing, MCQ, fill | M | 07 | 011,021,059 | Planned |
 | FR-07 | Completion, score, progress | M | 08,13 | 022–029 | Planned |
-| FR-08 | Personal vocabulary + SRS | M | 10,11 | 030–036 | Partial: UC-11 pure scheduling policy and unit test. Learner bank, persistence and due/review flow pending. |
+| FR-08 | Personal vocabulary + SRS | M | 10,11 | 030–036 | Partial (UC-10 draft): canonical sense, learner bank, recall, persistence and add flow; source approval and SQL/browser verification pending. UC-11 due/review flow pending. [Delivery](../delivery/uc10-vocabulary.md) |
 | FR-09 | Dictionary and audio | S | 12 | 017,030 | Planned |
 | FR-10 | Goal, XP, streak | S | 14,15 | 037–044 | Planned |
 | FR-11 | AI assist | C | 16 | 053–059 | Deferred: architecture only, no integration M0–M7 |

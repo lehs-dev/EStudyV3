@@ -33,3 +33,5 @@ Nguồn: các quyết định của cuộc trao đổi về AIO English (video, 
 - [UC-02 đăng nhập và khôi phục mật khẩu](delivery/uc02-authentication.md) — Contract, policy, test commands và verification.
 
 - [UC-03 Learning Profile và Onboarding](delivery/uc03-learning-profile.md) — policy, API, verification, Muse handoff.
+
+- [UC-10 vocabulary delivery and coordination](delivery/uc10-vocabulary.md) — draft, not accepted.
