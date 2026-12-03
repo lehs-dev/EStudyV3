@@ -415,6 +415,61 @@ public sealed class SessionUseCaseTests
         Assert.Empty(session.Activities);
     }
 
+    [Theory]
+    [InlineData(119999, "Active")]
+    [InlineData(120000, "Paused")]
+    [InlineData(120001, "Paused")]
+    public async Task ReadEnforcesIdleWithoutRefreshingLastActivity(int elapsed, string expected)
+    {
+        var store = ReadyStore();
+        var clock = new TestClock(Now);
+        var service = Service(store, clock);
+        var started = await service.StartAsync(Learner(), EnrollmentId, Lesson1, "Study", "idle-key", false, default);
+        clock.Now = Now.AddMilliseconds(elapsed);
+        var observed = await service.GetAsync(Learner(), started.Id, default);
+        Assert.Equal(expected, observed.Status);
+        Assert.Equal(Now, observed.LastActivityAt);
+        Assert.Equal(expected == "Paused" ? Now.AddSeconds(120) : (DateTimeOffset?)null, observed.PausedAt);
+        Assert.Equal(expected == "Paused" ? 2 : 1, store.Commits);
+    }
+
+    [Fact]
+    public async Task PauseResumeAreOwnedRevisionCheckedAndExplicit()
+    {
+        var store = ReadyStore();
+        var clock = new TestClock(Now);
+        var service = Service(store, clock);
+        var started = await service.StartAsync(Learner(), EnrollmentId, Lesson1, "Test", "start-key", false, default);
+        clock.Now = Now.AddSeconds(5);
+        var foreign = await Assert.ThrowsAsync<UseCaseException>(() => service.PauseAsync(
+            new Actor(OtherId, new HashSet<string>()), started.Id, started.Revision, default));
+        Assert.Equal(404, foreign.Status);
+        var paused = await service.PauseAsync(Learner(), started.Id, started.Revision, default);
+        Assert.Equal("Paused", paused.Status);
+        Assert.NotEqual(started.Revision, paused.Revision);
+        Assert.Equal(Now, paused.LastActivityAt);
+        var stale = await Assert.ThrowsAsync<UseCaseException>(() =>
+            service.ResumeAsync(Learner(), started.Id, started.Revision, default));
+        Assert.Equal("learning.session_concurrent_update", stale.Code);
+        clock.Now = Now.AddMinutes(10);
+        var replay = await service.StartAsync(Learner(), EnrollmentId, Lesson1, "Test", "start-key", false, default);
+        Assert.Equal("Paused", replay.Status);
+        var resumed = await service.ResumeAsync(Learner(), started.Id, paused.Revision, default);
+        Assert.Equal("Active", resumed.Status);
+        Assert.Equal(clock.Now, resumed.LastActivityAt);
+        Assert.Equal(started.Id, resumed.Id);
+        Assert.Equal(started.LessonInstruction, resumed.LessonInstruction);
+        Assert.Equal(started.Cursor, resumed.Cursor);
+        Assert.Equal(started.EffectivePassThreshold, resumed.EffectivePassThreshold);
+        Assert.Null(resumed.PausedAt);
+    }
+
+    private sealed class TestClock(DateTimeOffset now) : TimeProvider
+    {
+        public DateTimeOffset Now { get; set; } = now;
+        public override DateTimeOffset GetUtcNow() => Now;
+    }
+
     private static Store ReadyStore()
     {
         var store = new Store { Course = PublishedCourse() };
@@ -446,9 +501,7 @@ public sealed class SessionUseCaseTests
         return Convert.ToHexString(sha.ComputeHash(System.Text.Encoding.UTF8.GetBytes($"{lessonId:D}|{mode}|{forceNew}"))).ToLowerInvariant();
     }
 
-    private static SessionUseCases Service(Store store) => new(store, store, store, store, store, new FixedClock(), new LearnerOnboarding(store));
-
-    private sealed class FixedClock : TimeProvider { public override DateTimeOffset GetUtcNow() => Now; }
+    private static SessionUseCases Service(Store store, TimeProvider? clock = null) => new(store, store, store, store, store, clock ?? new TestClock(Now), new LearnerOnboarding(store));
 
     private sealed class Store : ISessionRepository, ISessionQueries, IEnrollmentRepository, ICourseRepository, IUnitOfWork, ILearningProfileRepository
     {

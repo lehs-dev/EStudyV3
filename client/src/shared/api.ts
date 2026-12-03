@@ -22,7 +22,7 @@ export async function api<T>(path: string, body?: object, signal?: AbortSignal):
     const { token } = await csrf.json() as { token: string };
     headers['X-CSRF-TOKEN'] = token; headers['Content-Type'] = 'application/json';
   }
-  const response = await fetch('/api/v1' + path, { method: body === undefined ? 'GET' : 'POST', headers, credentials: 'same-origin', body: body === undefined ? undefined : JSON.stringify(body), signal });
+  const response = await fetch('/api/v1' + path, { method: body === undefined ? 'GET' : 'POST', headers, credentials: 'same-origin', cache: 'no-store', body: body === undefined ? undefined : JSON.stringify(body), signal });
   if (!response.ok) {
     const error = await response.json().catch(() => ({})) as { title?: string; message?: string; code?: string; existingMode?: string };
     throw new ApiError(response.status, error.title ?? error.message ?? `Yêu cầu thất bại (${response.status}).`, error.code ?? null, error.existingMode ?? null);

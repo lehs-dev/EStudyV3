@@ -154,6 +154,20 @@ function Workspace() {
   const [search, setSearch] = useState('');
   const [preview, setPreview] = useState<CoursePreview | null>(null);
   const [session, setSession] = useState<Session | null>(null);
+  const sessionGeneration = useRef(0);
+  const sessionOwner = useRef<string | undefined>(undefined);
+  const sessionWrite = useRef(false);
+  const [sessionBusy, setSessionBusy] = useState(false);
+  const [sessionError, setSessionError] = useState('');
+  const authChannel = useRef<BroadcastChannel | null>(null);
+  const currentActorId = useRef<string | undefined>(undefined);
+  const closeLearning = useCallback(() => {
+    sessionGeneration.current++;
+    sessionWrite.current = false;
+    sessionOwner.current = undefined;
+    setSession(null); setSessionBusy(false); setSessionError('');
+    if (window.location.pathname.startsWith('/learn/session/')) window.history.replaceState(null, '', '/');
+  }, []);
   const [modeConflict, setModeConflict] = useState<{ enrollmentId: string; lessonId: string; requestedMode: SessionMode; existingMode: SessionMode } | null>(null);
   // Key ổn định theo từng thao tác bắt đầu: thử lại sau lỗi phản hồi
   // dùng lại đúng key cũ để không bỏ phiên vừa commit; thao tác thành
@@ -183,7 +197,9 @@ function Workspace() {
   const profileReady = !!currentProfile?.profile;
   // First login suggests onboarding; explicit catalog navigation remains available.
   const showProfile = space === 'learn' && !!actor && (settings || (!profileReady && browseAccount !== actorId));
-  useEffect(() => { setSelectedTopics([]); setSession(null); setModeConflict(null); sessionKeys.current.clear(); }, [actorId]);
+  useEffect(() => {
+    setSelectedTopics([]); setModeConflict(null); sessionKeys.current.clear();
+  }, [actorId]);
   // Cùng nguyên tắc cho danh sách đã đăng ký: một GET về muộn sau khi
   // POST ghi danh thành công không được ghi đè danh sách mới hơn.
   const latestEnrollments = useRef(0);
@@ -195,16 +211,21 @@ function Workspace() {
     setProfile(null); setProfileError(''); setSettings(false); setBrowseAccount(null); setProfileEpoch(v => v + 1);
     latestRefresh.current++;
     latestEnrollments.current++;
-    setSession(null); setModeConflict(null); sessionKeys.current.clear();
+    closeLearning(); setModeConflict(null); sessionKeys.current.clear();
+    currentActorId.current = undefined;
     setActor(null); setCourses([]); setEnrollments([]); setSelectedTopics([]);
     setEnrollmentsLoading(false); setEnrollmentsError(''); setLoading(false);
     setError(''); setNotice(''); setSpace('learn');
-  }, []);
+  }, [closeLearning]);
   const refreshActor = useCallback(async () => {
     const id = ++latestActor.current;
     try {
       const current = await api<Actor>('/auth/me');
-      if (id === latestActor.current) setActor(current);
+      if (id === latestActor.current) {
+        if (currentActorId.current && currentActorId.current !== current.id) clearSession();
+        currentActorId.current = current.id;
+        setActor(current);
+      }
     } catch (e) {
       if (id !== latestActor.current) return;
       if (e instanceof ApiError && e.status === 401) {
@@ -213,6 +234,14 @@ function Workspace() {
     }
   }, [clearSession]);
   useEffect(() => { void refreshActor(); }, [refreshActor]);
+  useEffect(() => {
+    const channel = typeof BroadcastChannel !== 'undefined' ? new BroadcastChannel('estudy-auth') : null;
+    authChannel.current = channel;
+    if (channel) channel.onmessage = () => { clearSession(); void refreshActor(); };
+    const onFocus = () => { void refreshActor(); };
+    window.addEventListener('focus', onFocus);
+    return () => { channel?.close(); authChannel.current = null; window.removeEventListener('focus', onFocus); };
+  }, [clearSession, refreshActor]);
   const refreshProfile = useCallback(async () => {
     const generation = ++profileGeneration.current;
     setProfile(null); setProfileError('');
@@ -242,6 +271,7 @@ function Workspace() {
     try {
       await api('/auth/login', input);
       clearSession();
+      authChannel.current?.postMessage('changed');
       // Keep the lock through /me, so the cookie and displayed actor agree.
       await refreshActor();
       closeAuth();
@@ -313,6 +343,7 @@ function Workspace() {
       if (!(e instanceof ApiError && e.status === 401)) throw e;
     }
     clearSession();
+    authChannel.current?.postMessage('changed');
     setLoginError('');
   });
   const mutate = (path: string, body: object) => void run(async () => { await api(path, body); await refresh(); setNotice('Đã lưu thay đổi.'); });
@@ -333,29 +364,94 @@ function Workspace() {
   // giao diện hỏi Learner tiếp tục phiên cũ hay xác nhận học lại.
   const startSession = (enrollmentId: string, lessonId: string, mode: SessionMode, forceNew: boolean) => {
     if (!profileReady) { setSettings(true); return; }
-    const generation = profileGeneration.current;
+    if (sessionWrite.current || !actorId) return;
+    const generation = ++sessionGeneration.current;
+    const owner = actorId;
+    sessionWrite.current = true; setSessionBusy(true); setSessionError('');
     void run(async () => {
     const operation = `${enrollmentId}|${lessonId}|${mode}|${forceNew}`;
     let requestKey = sessionKeys.current.get(operation);
     if (!requestKey) { requestKey = crypto.randomUUID(); sessionKeys.current.set(operation, requestKey); }
     try {
       const started = await api<Session>('/sessions', { enrollmentId, lessonId, mode, requestKey, forceNew });
-      if (generation !== profileGeneration.current) return;
+      const verified = await api<Actor>('/auth/me');
+      if (generation !== sessionGeneration.current || owner !== currentActorId.current) return;
+      if (verified.id !== owner) { clearSession(); void refreshActor(); return; }
       sessionKeys.current.delete(operation);
       setModeConflict(null);
+      sessionOwner.current = owner;
       setSession(started);
-      setNotice(`Đã bắt đầu bài học · ${modeLabel(started.mode)}.`);
+      window.history.replaceState(null, '', '/learn/session/' + started.id);
+      setNotice(started.status === 'Paused' ? 'Phiên đã tạm dừng. Chọn tiếp tục để học.' : `Đã mở bài học · ${modeLabel(started.mode)}.`);
     } catch (e) {
-      if (generation !== profileGeneration.current) return;
+      if (generation !== sessionGeneration.current || owner !== currentActorId.current) return;
       if (e instanceof ApiError && e.status === 401) { clearSession(); return; }
       if (e instanceof ApiError && e.status === 403 && e.code === 'profile.onboarding_required') { void refreshProfile(); setSettings(true); return; }
       if (e instanceof ApiError && e.status === 409 && e.code === 'learning.session_mode_conflict' && e.existingMode) {
         setModeConflict({ enrollmentId, lessonId, requestedMode: mode, existingMode: e.existingMode as SessionMode });
         return;
       }
-      throw e;
+      setSessionError(message(e));
+    } finally {
+      if (generation === sessionGeneration.current) { sessionWrite.current = false; setSessionBusy(false); }
     }
     });
+  };
+
+  // The server, not a client timer, decides idle expiry. Polls never count
+  // as study activity. Ignore responses superseded by a command or logout.
+  const readLearning = useCallback(async (id: string, owner: string) => {
+    if (sessionWrite.current || owner !== currentActorId.current) return;
+    const generation = ++sessionGeneration.current;
+    try {
+      const value = await api<Session>('/sessions/' + id);
+      const verified = await api<Actor>('/auth/me');
+      if (generation !== sessionGeneration.current || owner !== currentActorId.current) return;
+      if (verified.id !== owner) { clearSession(); void refreshActor(); return; }
+      sessionOwner.current = owner;
+      setSession(value); setSessionError('');
+    } catch (e) {
+      if (generation !== sessionGeneration.current || owner !== currentActorId.current) return;
+      if (e instanceof ApiError && e.status === 401) { clearSession(); return; }
+      if (e instanceof ApiError && (e.status === 403 || e.status === 404)) closeLearning();
+      setSessionError(message(e));
+    }
+  }, [clearSession, closeLearning, refreshActor]);
+  useEffect(() => {
+    if (!actorId || !profileReady) return;
+    const id = session?.id ?? /^\/learn\/session\/([0-9a-f-]{36})$/i.exec(window.location.pathname)?.[1];
+    if (!id) return;
+    const reload = () => { if (document.visibilityState === 'visible') void readLearning(id, actorId); };
+    reload();
+    const timer = window.setInterval(reload, 10000);
+    document.addEventListener('visibilitychange', reload);
+    window.addEventListener('focus', reload);
+    return () => { window.clearInterval(timer); document.removeEventListener('visibilitychange', reload); window.removeEventListener('focus', reload); };
+  }, [actorId, profileReady, session?.id, readLearning]);
+
+  const changeLearning = async (action: 'pause' | 'resume') => {
+    if (!session || !actorId || sessionOwner.current !== actorId || sessionWrite.current) return;
+    const owner = actorId, id = session.id;
+    const generation = ++sessionGeneration.current;
+    sessionWrite.current = true; setSessionBusy(true); setSessionError('');
+    try {
+      const value = await api<Session>('/sessions/' + id + '/' + action, { revision: session.revision });
+      const verified = await api<Actor>('/auth/me');
+      if (generation !== sessionGeneration.current || owner !== currentActorId.current) return;
+      if (verified.id !== owner) { clearSession(); void refreshActor(); return; }
+      setSession(value);
+    } catch (e) {
+      if (generation !== sessionGeneration.current || owner !== currentActorId.current) return;
+      if (e instanceof ApiError && e.status === 401) { clearSession(); return; }
+      if (e instanceof ApiError && (e.status === 403 || e.status === 404)) { closeLearning(); setSessionError(message(e)); return; }
+      setSessionError(message(e));
+      if (e instanceof ApiError && e.status === 409) {
+        sessionWrite.current = false; setSessionBusy(false);
+        await readLearning(id, owner);
+      }
+    } finally {
+      if (generation === sessionGeneration.current) { sessionWrite.current = false; setSessionBusy(false); }
+    }
   };
   const applySearch = (event: FormEvent<HTMLFormElement>) => { event.preventDefault(); setCatalogPage(1); setSearch(searchInput.trim()); };
   const create = (event: FormEvent<HTMLFormElement>) => { event.preventDefault(); const form = new FormData(event.currentTarget); mutate('/studio/courses', { title: form.get('title'), level: form.get('level'), summary: form.get('summary') || null, objective: form.get('objective') || null, topics: selectedTopics }); };
@@ -382,8 +478,9 @@ function Workspace() {
         onSaved={value => { if (profileGeneration.current === saveGeneration && value.accountId === actorId) { setProfile(value); setSettings(false); setNotice('Đã lưu hồ sơ học tập.'); } }}
         onUnauthorized={profileUnauthorized}
         onReload={() => void refreshProfile()} />}
-      {space === 'learn' && actor && profileReady && !showProfile && session && <section><h2>Bài học đang học</h2><article className="panel"><span className="tag">{modeLabel(session.mode)}</span><h3>{session.lessonTitle}</h3><p className="muted">Ngưỡng đạt: {session.effectivePassThreshold}% · Trạng thái: {session.status}</p><LearningActivities key={session.id} session={session} onUpdated={value => setSession(current => current?.id === value.id ? value : current)} onUnauthorized={() => { if (profileGeneration.current === saveGeneration) clearSession(); }} /><div className="actions"><button className="secondary" disabled={busy} onClick={() => startSession(session.enrollmentId, session.lessonId, session.mode as SessionMode, true)}>Học lại từ đầu</button><button className="secondary" disabled={busy} onClick={() => setSession(null)}>Đóng</button></div></article></section>}
-      {space === 'learn' && actor && profileReady && !showProfile && modeConflict && <section><article className="panel" role="alert"><h3>Đã có phiên đang mở</h3><p>Bài này đã có phiên {modeLabel(modeConflict.existingMode)} đang mở. Tiếp tục phiên cũ hay học lại từ đầu với {modeLabel(modeConflict.requestedMode)}?</p><div className="actions"><button disabled={busy} onClick={() => startSession(modeConflict.enrollmentId, modeConflict.lessonId, modeConflict.existingMode, false)}>Tiếp tục phiên {modeLabel(modeConflict.existingMode)}</button><button className="secondary" disabled={busy} onClick={() => startSession(modeConflict.enrollmentId, modeConflict.lessonId, modeConflict.requestedMode, true)}>Học lại từ đầu</button><button className="secondary" disabled={busy} onClick={() => setModeConflict(null)}>Đóng</button></div></article></section>}
+      {space === 'learn' && actor && profileReady && !showProfile && sessionError && <p role="alert" className="error">{sessionError}</p>}
+      {space === 'learn' && actor && profileReady && !showProfile && session && sessionOwner.current === actorId && <section><h2>Bài học đang học</h2><article className="panel"><span className="tag">{modeLabel(session.mode)}</span><h3>{session.lessonTitle}</h3><p className="muted">Ngưỡng đạt: {session.effectivePassThreshold}% · Trạng thái: {session.status}</p><p>Vị trí: {session.cursor}</p>{session.status === 'Active' ? <LearningActivities key={session.id} session={session} onUpdated={value => setSession(current => current?.id === value.id ? value : current)} onUnauthorized={() => { if (profileGeneration.current === saveGeneration) clearSession(); }} /> : session.status === 'Paused' ? <p role="status">Phiên đã tạm dừng. Tiến độ được giữ nguyên.</p> : <p>Phiên đã kết thúc.</p>}<div className="actions">{session.status === 'Active' && <button disabled={busy || sessionBusy} onClick={() => void changeLearning('pause')}>Tạm dừng</button>}{session.status === 'Paused' && <button disabled={busy || sessionBusy} onClick={() => void changeLearning('resume')}>Tiếp tục học</button>}<button className="secondary" disabled={busy || sessionBusy} onClick={() => { if (window.confirm('Học lại từ đầu? Phiên hiện tại sẽ kết thúc, lịch sử được giữ.')) startSession(session.enrollmentId, session.lessonId, session.mode as SessionMode, true); }}>Học lại từ đầu</button><button className="secondary" disabled={sessionBusy} onClick={closeLearning}>Đóng</button></div></article></section>}
+      {space === 'learn' && actor && profileReady && !showProfile && modeConflict && <section><article className="panel" role="alert"><h3>Đã có phiên đang mở</h3><p>Bài này đã có phiên {modeLabel(modeConflict.existingMode)} đang mở. Tiếp tục phiên cũ hay học lại từ đầu với {modeLabel(modeConflict.requestedMode)}?</p><div className="actions"><button disabled={busy} onClick={() => startSession(modeConflict.enrollmentId, modeConflict.lessonId, modeConflict.existingMode, false)}>Tiếp tục phiên {modeLabel(modeConflict.existingMode)}</button><button className="secondary" disabled={busy} onClick={() => { if (window.confirm('Học lại từ đầu và giữ lịch sử phiên cũ?')) startSession(modeConflict.enrollmentId, modeConflict.lessonId, modeConflict.requestedMode, true); }}>Học lại từ đầu</button><button className="secondary" disabled={busy} onClick={() => setModeConflict(null)}>Đóng</button></div></article></section>}
       {space === 'learn' && !showProfile && <section><h2>Catalog</h2>
         {actor && !profileReady && <p className="notice">Bạn có thể khám phá và xem trước khóa học. Hoàn thành hồ sơ học tập trước khi đăng ký học.</p>}
         <form className="panel" onSubmit={applySearch}><label>Tìm khóa học<input type="search" value={searchInput} onChange={e => setSearchInput(e.target.value)} maxLength={160} placeholder="Tìm theo tên khóa học" aria-label="Tìm khóa học theo tên" /></label><label>Trình độ<select value={levelFilter} onChange={e => { setLevelFilter(e.target.value); setCatalogPage(1); }} aria-label="Lọc theo trình độ"><option value="">Tất cả trình độ</option>{['A1', 'A2', 'B1', 'B2', 'C1', 'C2'].map(l => <option key={l} value={l}>{l}</option>)}</select></label><label>Chủ đề<select value={topicFilter} onChange={e => { setTopicFilter(e.target.value); setCatalogPage(1); }} aria-label="Lọc theo chủ đề"><option value="">Tất cả chủ đề</option>{topics.map(t => <option key={t.slug} value={t.slug}>{t.name}</option>)}</select></label><div className="actions"><button disabled={busy || loading}>Tìm</button>{(levelFilter || topicFilter || search || searchInput) && <button type="button" className="secondary" disabled={busy || loading} onClick={() => { setLevelFilter(''); setTopicFilter(''); setSearchInput(''); setSearch(''); setCatalogPage(1); }}>Xóa bộ lọc</button>}</div></form>

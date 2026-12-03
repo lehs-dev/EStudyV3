@@ -35,3 +35,5 @@ Nguồn: các quyết định của cuộc trao đổi về AIO English (video, 
 - [UC-03 Learning Profile và Onboarding](delivery/uc03-learning-profile.md) — policy, API, verification, Muse handoff.
 
 - [UC-19/20 reorder và exercise regression](delivery/uc19-20-regression.md) — SQL matrix, contract, recovery.
+
+- [UC-09 pause/resume](delivery/uc09-pause-resume.md) — contract, transition tests, integration gates (Draft).
