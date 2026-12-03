@@ -66,6 +66,11 @@ jobs:
           export ConnectionStrings__StudyDb="Server=localhost,1433;Database=EStudyM0UC10Fresh;User Id=sa;Password=$MSSQL_SA_PASSWORD;Encrypt=True;TrustServerCertificate=True"
           dotnet ef database update --project src/EStudy.Infrastructure --startup-project src/EStudy.Api --context StudyDbContext --configuration Release --no-build
           python tests/uc10_vocabulary.py --sql-container "$(docker compose ps -q sqlserver)" --database EStudyM0UC10Fresh
+      - name: UC-11 isolated SQL Server, HTTP concurrency and Chromium
+        run: |
+          export ConnectionStrings__StudyDb="Server=localhost,1433;Database=EStudyM0UC11Fresh;User Id=sa;Password=$MSSQL_SA_PASSWORD;Encrypt=True;TrustServerCertificate=True"
+          dotnet ef database update --project src/EStudy.Infrastructure --startup-project src/EStudy.Api --context StudyDbContext --configuration Release --no-build
+          python tests/uc11_review.py --sql-container "$(docker compose ps -q sqlserver)" --database EStudyM0UC11Fresh
       - name: Stop isolated services
         if: always()
         run: docker compose down -v
