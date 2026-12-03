@@ -22,6 +22,42 @@ namespace EStudy.Infrastructure.Persistence.Migrations
 
             SqlServerModelBuilderExtensions.UseIdentityColumns(modelBuilder);
 
+            modelBuilder.Entity("EStudy.Domain.Content.ContentBlock", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<Guid>("LessonId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<string>("Payload")
+                        .IsRequired()
+                        .HasColumnType("nvarchar(max)");
+
+                    b.Property<int>("Position")
+                        .HasColumnType("int");
+
+                    b.Property<string>("SchemaVersion")
+                        .IsRequired()
+                        .HasMaxLength(32)
+                        .HasColumnType("nvarchar(32)");
+
+                    b.Property<string>("Type")
+                        .IsRequired()
+                        .HasMaxLength(32)
+                        .HasColumnType("nvarchar(32)");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("LessonId", "Position")
+                        .IsUnique();
+
+                    b.ToTable("ContentBlocks", "content", t =>
+                        {
+                            t.HasCheckConstraint("CK_ContentBlocks_Position", "[Position] >= 1");
+                        });
+                });
+
             modelBuilder.Entity("EStudy.Domain.Content.CourseVersion", b =>
                 {
                     b.Property<Guid>("Id")
@@ -85,6 +121,44 @@ namespace EStudy.Infrastructure.Persistence.Migrations
                     b.ToTable("CourseVersions", "content");
                 });
 
+            modelBuilder.Entity("EStudy.Domain.Content.Exercise", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<string>("AnswerJson")
+                        .IsRequired()
+                        .HasColumnType("nvarchar(max)");
+
+                    b.Property<Guid>("BlockId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<string>("EvaluatorVersion")
+                        .IsRequired()
+                        .HasMaxLength(32)
+                        .HasColumnType("nvarchar(32)");
+
+                    b.Property<string>("Feedback")
+                        .HasMaxLength(2000)
+                        .HasColumnType("nvarchar(2000)");
+
+                    b.Property<int>("MaxPoints")
+                        .HasColumnType("int");
+
+                    b.Property<bool>("Required")
+                        .HasColumnType("bit");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("BlockId")
+                        .IsUnique();
+
+                    b.ToTable("Exercises", "content", t =>
+                        {
+                            t.HasCheckConstraint("CK_Exercises_MaxPoints", "[MaxPoints] BETWEEN 1 AND 100");
+                        });
+                });
+
             modelBuilder.Entity("EStudy.Domain.Content.Lesson", b =>
                 {
                     b.Property<Guid>("Id")
@@ -92,11 +166,6 @@ namespace EStudy.Infrastructure.Persistence.Migrations
 
                     b.Property<Guid>("CourseVersionId")
                         .HasColumnType("uniqueidentifier");
-
-                    b.Property<string>("Instruction")
-                        .IsRequired()
-                        .HasMaxLength(4000)
-                        .HasColumnType("nvarchar(4000)");
 
                     b.Property<int>("Position")
                         .HasColumnType("int");
@@ -743,6 +812,24 @@ namespace EStudy.Infrastructure.Persistence.Migrations
                     b.ToTable("VersionTopics", "content");
                 });
 
+            modelBuilder.Entity("EStudy.Domain.Content.ContentBlock", b =>
+                {
+                    b.HasOne("EStudy.Domain.Content.Lesson", null)
+                        .WithMany("Blocks")
+                        .HasForeignKey("LessonId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("EStudy.Domain.Content.Exercise", b =>
+                {
+                    b.HasOne("EStudy.Domain.Content.ContentBlock", null)
+                        .WithOne("Exercise")
+                        .HasForeignKey("EStudy.Domain.Content.Exercise", "BlockId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+                });
+
             modelBuilder.Entity("EStudy.Domain.Content.Lesson", b =>
                 {
                     b.HasOne("EStudy.Domain.Content.CourseVersion", null)
@@ -903,11 +990,21 @@ namespace EStudy.Infrastructure.Persistence.Migrations
                         .IsRequired();
                 });
 
+            modelBuilder.Entity("EStudy.Domain.Content.ContentBlock", b =>
+                {
+                    b.Navigation("Exercise");
+                });
+
             modelBuilder.Entity("EStudy.Domain.Content.CourseVersion", b =>
                 {
                     b.Navigation("Lessons");
 
                     b.Navigation("Sections");
+                });
+
+            modelBuilder.Entity("EStudy.Domain.Content.Lesson", b =>
+                {
+                    b.Navigation("Blocks");
                 });
 
             modelBuilder.Entity("EStudy.Domain.Content.Section", b =>

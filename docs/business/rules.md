@@ -21,7 +21,7 @@ ID giữ theo phân tích trước; các rule dưới đây là đề xuất s�
 | BR-008 | Target course phải có ≥1 section và ≥1 lesson; starter tối giản ≥1 lesson trước submit. Bài thêm không chỉ section vào section mặc định "Bài học" (tự tạo khi cần; migration tạo sẵn cho version đã có bài). |
 | BR-009 | Lesson thuộc đúng một section của cùng course version; position liên tục 1..n trong mỗi section; section có position liên tục 1..n trong version. Không xóa section/lesson trong UC-19. |
 | BR-010 | Course có title và level bắt buộc; Summary (≤2000 ký tự) và Objective (≤1000 ký tự) tùy chọn; Topics tối đa 3, khác nhau, chỉ từ danh sách có sẵn. Lesson có trình độ, mục tiêu và loại nội dung. |
-| BR-011 | Exercise phải hợp lệ theo schema và có evaluator/đáp án nếu bắt buộc. |
+| BR-011 | Exercise phải hợp lệ theo schema và có evaluator/đáp án nếu bắt buộc. Ba loại UC-20: mcq (≥2 lựa chọn, ≥1 đáp án đúng thuộc options), fill-blank (prompt có ≥1 blank `___`, đáp án cho đủ blank), typing (có đáp án mẫu). Points 1–100 (mặc định 1); required mặc định có; feedback tùy chọn ≤2000. Bài là danh sách block theo thứ tự; instruction block chứa text, exercise block chứa prompt và gắn một exercise (evaluator version ghim lúc tạo). Đáp án đúng không lộ trong API học. |
 | BR-012 | Catalog chỉ Published, đã được approve. |
 | BR-013 | Teacher chỉ sửa nội dung thuộc quyền sở hữu/phạm vi được cấp; chỉ Admin phân công Teacher vào course khác. |
 | BR-014 | Sửa nội dung Published phải tạo version mới; snapshot cũ bất biến. |

@@ -93,7 +93,7 @@ public sealed class SessionUseCases(
         }
         if (open is not null) open.Abandon(now);
         var session = Session.Create(Guid.NewGuid(), enrollmentId, enrollment.CourseVersionId, lessonId, sessionMode,
-            lesson.Title, lesson.Instruction, key, payloadHash, DefaultPassThreshold, Guid.NewGuid(), now);
+            lesson.Title, lesson.InstructionText, key, payloadHash, DefaultPassThreshold, Guid.NewGuid(), now);
         repository.Add(session);
         repository.AddRequest(SessionStartRequest.Create(Guid.NewGuid(), enrollmentId, key, session.Id, payloadHash, now));
         try { await unitOfWork.CommitAsync(ct); }

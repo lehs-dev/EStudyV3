@@ -97,29 +97,72 @@ public sealed class CourseVersion
     // that may have to be created. The revision is checked before the
     // default section is created, so a rejected call leaves no section
     // behind in the aggregate.
-    public void AddLesson(Guid id, string title, string instruction, Guid revision, Guid? sectionId, Guid defaultSectionId)
+    public void AddLesson(Guid id, string title, string instruction, Guid revision, Guid? sectionId, Guid defaultSectionId, Guid instructionBlockId)
     {
         RequireEditable();
-        if (id == Guid.Empty || _lessons.Any(l => l.Id == id))
+        if (id == Guid.Empty || instructionBlockId == Guid.Empty || _lessons.Any(l => l.Id == id))
             throw new DomainException("content.invalid_lesson", "Lesson identifier is invalid or duplicated.");
         var validatedTitle = Required(title, 160);
         var validatedInstruction = Required(instruction, 4000);
         CheckRevision(revision);
         var section = ResolveTargetSection(sectionId, defaultSectionId);
-        var lesson = new Lesson(id, section.Id, validatedTitle, validatedInstruction, section.Lessons.Count + 1);
+        var lesson = new Lesson(id, section.Id, validatedTitle, section.Lessons.Count + 1);
+        // The lesson's instruction lives in its first instruction block
+        // (position 1); the legacy single Instruction column is gone.
+        lesson.AddBlock(new ContentBlock(instructionBlockId, lesson.Id, BlockType.Instruction, 1, ContentBlock.InstructionPayload(validatedInstruction), "instruction/1"));
         section.AddLesson(lesson);
         _lessons.Add(lesson);
         Revision = revision;
     }
 
-    public void EditLesson(Guid lessonId, string title, string instruction, Guid revision)
+    public void EditLesson(Guid lessonId, string title, string instruction, Guid revision, Guid instructionBlockId)
     {
         RequireEditable();
         var lesson = FindLesson(lessonId);
         var validatedTitle = Required(title, 160);
         var validatedInstruction = Required(instruction, 4000);
         CheckRevision(revision);
-        lesson.Rename(validatedTitle, validatedInstruction);
+        lesson.Rename(validatedTitle);
+        // The lesson's instruction is the text of its first instruction
+        // block; a lesson without one (only possible for data created
+        // outside AddLesson) gets one appended instead.
+        var block = lesson.FirstInstructionBlock;
+        if (block is null)
+        {
+            if (instructionBlockId == Guid.Empty) throw new DomainException("content.invalid_id", "Identifiers are required.");
+            lesson.AddBlock(new ContentBlock(instructionBlockId, lesson.Id, BlockType.Instruction, lesson.Blocks.Count + 1, ContentBlock.InstructionPayload(validatedInstruction), "instruction/1"));
+        }
+        else block.UpdatePayload(ContentBlock.InstructionPayload(validatedInstruction));
+        Revision = revision;
+    }
+
+    public void AddInstructionBlock(Guid lessonId, string text, Guid revision, Guid blockId)
+    {
+        RequireEditable();
+        var lesson = FindLesson(lessonId);
+        var validatedText = Required(text, 4000);
+        if (blockId == Guid.Empty || lesson.Blocks.Any(b => b.Id == blockId))
+            throw new DomainException("content.invalid_block", "Block identifier is invalid or duplicated.");
+        CheckRevision(revision);
+        lesson.AddBlock(new ContentBlock(blockId, lesson.Id, BlockType.Instruction, lesson.Blocks.Count + 1, ContentBlock.InstructionPayload(validatedText), "instruction/1"));
+        Revision = revision;
+    }
+
+    public void AddExercise(Guid lessonId, ExerciseType type, string promptJson, string answerJson, string? feedback, int maxPoints, bool required, Guid revision, Guid blockId, Guid exerciseId)
+    {
+        RequireEditable();
+        var lesson = FindLesson(lessonId);
+        var validatedFeedback = Optional(feedback, 2000);
+        if (maxPoints < 1 || maxPoints > 100)
+            throw new DomainException("content.invalid_exercise", "Max points must be between 1 and 100.");
+        if (blockId == Guid.Empty || exerciseId == Guid.Empty || lesson.Blocks.Any(b => b.Id == blockId))
+            throw new DomainException("content.invalid_block", "Block identifier is invalid or duplicated.");
+        ExerciseSchema.Validate(type, promptJson, answerJson);
+        CheckRevision(revision);
+        var version = ExerciseSchema.SchemaVersion(type);
+        var block = new ContentBlock(blockId, lesson.Id, BlockType.Exercise, lesson.Blocks.Count + 1, promptJson, version);
+        block.AttachExercise(new Exercise(exerciseId, blockId, version, answerJson, validatedFeedback, required, maxPoints));
+        lesson.AddBlock(block);
         Revision = revision;
     }
 
@@ -275,15 +318,21 @@ public sealed class Section
 
 public sealed class Lesson
 {
+    private readonly List<ContentBlock> _blocks = [];
     private Lesson() { }
-    internal Lesson(Guid id, Guid sectionId, string title, string instruction, int position)
-    { Id = id; SectionId = sectionId; Title = title; Instruction = instruction; Position = position; }
+    internal Lesson(Guid id, Guid sectionId, string title, int position)
+    { Id = id; SectionId = sectionId; Title = title; Position = position; }
     public Guid Id { get; private set; }
     public Guid SectionId { get; private set; }
     public string Title { get; private set; } = null!;
-    public string Instruction { get; private set; } = null!;
     public int Position { get; private set; }
-    internal void Rename(string title, string instruction) { Title = title; Instruction = instruction; }
+    public IReadOnlyList<ContentBlock> Blocks => _blocks.AsReadOnly();
+    internal void Rename(string title) => Title = title;
     internal void SetPosition(int position) => Position = position;
     internal void Relocate(Guid sectionId, int position) { SectionId = sectionId; Position = position; }
+    internal void AddBlock(ContentBlock block) => _blocks.Add(block);
+    internal ContentBlock? FirstInstructionBlock => _blocks.Where(b => b.Type == BlockType.Instruction).OrderBy(b => b.Position).FirstOrDefault();
+    // The lesson's instruction is the text of its first instruction block;
+    // sessions freeze it at start, so it stays readable from the aggregate.
+    public string InstructionText => FirstInstructionBlock is { } block ? ContentBlock.InstructionText(block.Payload) : "";
 }

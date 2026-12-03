@@ -1,3 +1,4 @@
+using System.Text.Json;
 using EStudy.Application.Common;
 using EStudy.Application.Identity;
 using EStudy.Domain.Content;
@@ -5,7 +6,9 @@ using EStudy.Domain.Common;
 
 namespace EStudy.Application.Content;
 
-public sealed record LessonDto(Guid Id, Guid SectionId, string Title, string Instruction, int Position);
+public sealed record ExerciseDto(Guid Id, string Type, string EvaluatorVersion, JsonElement Answer, string? Feedback, bool Required, int MaxPoints);
+public sealed record ContentBlockDto(Guid Id, string Type, int Position, string SchemaVersion, JsonElement Payload, ExerciseDto? Exercise);
+public sealed record LessonDto(Guid Id, Guid SectionId, string Title, int Position, IReadOnlyList<ContentBlockDto> Blocks);
 public sealed record SectionDto(Guid Id, string Title, string? Objective, int Position, bool IsDefault, IReadOnlyList<LessonDto> Lessons);
 public sealed record TopicDto(string Slug, string Name);
 public sealed record CourseDto(Guid Id, Guid CourseId, string Title, string Level, string Status, Guid Revision, string? ReviewNote, IReadOnlyList<LessonDto> Lessons, string? Summary = null, string? Objective = null, IReadOnlyList<TopicDto>? Topics = null, IReadOnlyList<SectionDto>? Sections = null);
@@ -104,9 +107,24 @@ public sealed class CourseUseCases(ICourseRepository repository, ICourseQueries 
     public Task<CourseDto> RenameSectionAsync(Actor actor, Guid id, Guid sectionId, Guid revision, string title, string? objective, CancellationToken ct) =>
         MutateAsync(actor, id, revision, Permissions.Create, true, c => c.RenameSection(sectionId, title, objective, Guid.NewGuid()), ct);
     public Task<CourseDto> AddLessonAsync(Actor actor, Guid id, Guid revision, string title, string instruction, CancellationToken ct, Guid? sectionId = null) =>
-        MutateAsync(actor, id, revision, Permissions.Create, true, c => c.AddLesson(Guid.NewGuid(), title, instruction, Guid.NewGuid(), sectionId, Guid.NewGuid()), ct);
+        MutateAsync(actor, id, revision, Permissions.Create, true, c => c.AddLesson(Guid.NewGuid(), title, instruction, Guid.NewGuid(), sectionId, Guid.NewGuid(), Guid.NewGuid()), ct);
     public Task<CourseDto> EditLessonAsync(Actor actor, Guid id, Guid lessonId, Guid revision, string title, string instruction, CancellationToken ct) =>
-        MutateAsync(actor, id, revision, Permissions.Create, true, c => c.EditLesson(lessonId, title, instruction, Guid.NewGuid()), ct);
+        MutateAsync(actor, id, revision, Permissions.Create, true, c => c.EditLesson(lessonId, title, instruction, Guid.NewGuid(), Guid.NewGuid()), ct);
+    // UC-20 (FR-14, BR-011): add an instruction block or an exercise to a
+    // lesson. The exercise type is parsed here (unknown type -> 400); the
+    // per-type schema validation lives in the Domain (ExerciseSchema) and a
+    // failure leaves nothing behind. Points default to 1, required to true.
+    public Task<CourseDto> AddInstructionBlockAsync(Actor actor, Guid id, Guid lessonId, Guid revision, string text, CancellationToken ct) =>
+        MutateAsync(actor, id, revision, Permissions.Create, true, c => c.AddInstructionBlock(lessonId, text, Guid.NewGuid(), Guid.NewGuid()), ct);
+    public Task<CourseDto> AddExerciseAsync(Actor actor, Guid id, Guid lessonId, Guid revision, string type, string promptJson, string answerJson, string? feedback, int? maxPoints, bool? required, CancellationToken ct) =>
+        MutateAsync(actor, id, revision, Permissions.Create, true, c => c.AddExercise(lessonId, ParseExerciseType(type), promptJson, answerJson, feedback, maxPoints ?? 1, required ?? true, Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid()), ct);
+    private static ExerciseType ParseExerciseType(string? type) => type?.Trim().ToLowerInvariant() switch
+    {
+        "mcq" => ExerciseType.Mcq,
+        "fill-blank" => ExerciseType.FillBlank,
+        "typing" => ExerciseType.Typing,
+        _ => throw new UseCaseException(400, "content.invalid_exercise", "Choose mcq, fill-blank or typing.")
+    };
     public Task<CourseDto> ReorderSectionsAsync(Actor actor, Guid id, Guid revision, IReadOnlyList<Guid> sectionIds, CancellationToken ct) =>
         MutateAsync(actor, id, revision, Permissions.Create, true, c =>
         {
@@ -154,16 +172,31 @@ public sealed class CourseUseCases(ICourseRepository repository, ICourseQueries 
         if (course is null || (ownerOnly && course.AuthorId != actor.Id)) throw new UseCaseException(404, "content.not_found", "Course not found.");
         if (revision != course.Revision) throw new UseCaseException(409, "content.stale_revision", "Refresh the course and retry.");
         try { change(course); }
-        catch (DomainException ex) { throw new UseCaseException(ex.Code == "content.not_found" ? 404 : 409, ex.Code, ex.Message); }
+        catch (DomainException ex)
+        {
+            // Validation failures are 400 (bad input, nothing was saved);
+            // missing resources are 404; state conflicts stay 409.
+            var status = ex.Code switch
+            {
+                "content.not_found" => 404,
+                "content.invalid_exercise" or "content.invalid_block" => 400,
+                _ => 409
+            };
+            throw new UseCaseException(status, ex.Code, ex.Message);
+        }
         if (reorderCommit) await unitOfWork.CommitReorderAsync(id, ct); else await unitOfWork.CommitAsync(ct);
         return ToDto(course);
     }
     private static void Require(Actor actor, string permission)
     { if (!actor.Has(permission)) throw new UseCaseException(403, "access.denied", "Permission denied."); }
     private static void RequireAdmin(Actor actor, string permission) { Require(actor, Permissions.AdminAccess); Require(actor, permission); }
+    private static LessonDto ToLessonDto(Lesson l) => new(l.Id, l.SectionId, l.Title, l.Position,
+        l.Blocks.OrderBy(b => b.Position).Select(b => new ContentBlockDto(b.Id, b.Type.ToString(), b.Position, b.SchemaVersion, Json(b.Payload),
+            b.Exercise is null ? null : new ExerciseDto(b.Exercise.Id, b.SchemaVersion.Split('/')[0], b.Exercise.EvaluatorVersion, Json(b.Exercise.AnswerJson), b.Exercise.Feedback, b.Exercise.Required, b.Exercise.MaxPoints))).ToArray());
+    private static JsonElement Json(string json) => JsonDocument.Parse(json).RootElement.Clone();
     public static CourseDto ToDto(CourseVersion c) => new(c.Id, c.CourseId, c.Title, c.Level.ToString(), c.Status.ToString(), c.Revision, c.ReviewNote,
-        c.Sections.OrderBy(s => s.Position).SelectMany(s => s.Lessons.OrderBy(l => l.Position)).Select(l => new LessonDto(l.Id, l.SectionId, l.Title, l.Instruction, l.Position)).ToArray(),
+        c.Sections.OrderBy(s => s.Position).SelectMany(s => s.Lessons.OrderBy(l => l.Position)).Select(ToLessonDto).ToArray(),
         c.Summary, c.Objective, c.Topics.OrderBy(t => t.Slug).Select(t => new TopicDto(t.Slug, t.Name)).ToArray(),
         c.Sections.OrderBy(s => s.Position).Select(s => new SectionDto(s.Id, s.Title, s.Objective, s.Position, s.IsDefault,
-            s.Lessons.OrderBy(l => l.Position).Select(l => new LessonDto(l.Id, l.SectionId, l.Title, l.Instruction, l.Position)).ToArray())).ToArray());
+            s.Lessons.OrderBy(l => l.Position).Select(ToLessonDto).ToArray())).ToArray());
 }
