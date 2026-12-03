@@ -16,7 +16,7 @@ from uuid import UUID, uuid4
 
 from m0_workflow import (
     ADMIN, API_DLL, CATALOG, STUDIO, Session, assert_empty_catalog,
-    confirm_registration, require_isolated_db, run_api, seed_roles,
+    complete_profile, confirm_registration, require_isolated_db, run_api, seed_roles,
 )
 
 
@@ -55,7 +55,7 @@ def verify(url, env, container, database):
     guest, author, first, second = (Session(url) for _ in range(4))
     author_login, author_id = register(author)
     first_login, first_id = register(first)
-    second_login, second_id = register(second)
+    second_login, _ = register(second)
     seed_roles(env, author_login["email"], first_login["email"])
     seed_roles(env, author_login["email"], second_login["email"])
     seed_roles(env, second_login["email"], author_login["email"])
@@ -174,6 +174,14 @@ def verify(url, env, container, database):
     guest.request(f"{CATALOG}/{cid}", HTTPStatus.NOT_FOUND)
     rev = {"revision": c["revision"]}
     revoke("/publish", "content.publish", rev, c)
+    # Status alone is not proof of approval. Simulate inconsistent stored
+    # evidence and confirm each rejected publish leaves revision unchanged.
+    for reviewer_sql in ("NULL", f"'{author_id}'", "'00000000-0000-0000-0000-000000000000'"):
+        sql(container, database, f"UPDATE content.CourseVersions SET ReviewerId = {reviewer_sql} WHERE Id = '{cid}';")
+        first.post(review + "/publish", rev, HTTPStatus.CONFLICT, "content.invalid_transition")
+        assert author.request(STUDIO) == [c]
+        assert_empty_catalog(guest)
+    sql(container, database, f"UPDATE content.CourseVersions SET ReviewerId = '{first_id}' WHERE Id = '{cid}';")
     # Preserve the documented M0 self-publish behavior pending owner decision:
     # author has publish grant, approval was granted by a different admin.
     c = author.post(review + "/publish", rev)
@@ -188,12 +196,17 @@ def verify(url, env, container, database):
     assert_no_answers(preview)
     assert "UC27_PRIVATE_ANSWER" not in json.dumps([page, preview])
 
-    # Simulate incomplete legacy approval evidence, without fabricating it in
-    # the runtime. Restore the actual reviewer after the negative public read.
-    sql(container, database, f"UPDATE content.CourseVersions SET ReviewerId = '{author_id}' WHERE Id = '{cid}';")
-    assert_empty_catalog(guest)
-    guest.request(f"{CATALOG}/{cid}", HTTPStatus.NOT_FOUND)
-    # Test-only DB is discarded; no attempt to repair historical production data.
+    # Simulate inconsistent legacy publication evidence in this test-only
+    # database. Neither catalog nor preview nor direct enrollment may expose it.
+    complete_profile(author)
+    for reviewer_sql in ("NULL", f"'{author_id}'", "'00000000-0000-0000-0000-000000000000'"):
+        sql(container, database, f"UPDATE content.CourseVersions SET ReviewerId = {reviewer_sql} WHERE Id = '{cid}';")
+        assert_empty_catalog(guest)
+        guest.request(f"{CATALOG}/{cid}", HTTPStatus.NOT_FOUND)
+        author.post("/enrollments", {"courseVersionId": str(cid)}, HTTPStatus.NOT_FOUND, "content.not_found")
+    sql(container, database, f"UPDATE content.CourseVersions SET ReviewerId = '{first_id}' WHERE Id = '{cid}';")
+    assert guest.request(CATALOG) == page
+    assert guest.request(f"{CATALOG}/{cid}") == preview
     print("PASS: one decision wins, retry denied, independent approval, publication grant, public DTO and invalid legacy catalog", flush=True)
 
 

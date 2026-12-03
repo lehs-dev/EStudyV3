@@ -20,7 +20,7 @@ M = Must, S = Should, C = Could. Partial = starter subset; Planned = no implemen
 | FR-14 | Section/lesson/block builder | M | 19,20 | 008–011 | Partial. UC-19 merged (PR #13), with a SQL reorder regression. UC-20 merged (PR #18) with instruction blocks and MCQ/fill-blank/typing; malformed-answer validation and SQL fixture updates remain open. |
 | FR-15 | Media management | S | 21 | 017 | Planned |
 | FR-16 | Preview mode | M | 22 | 011,037 | Partial: Studio shows a visual preview. Shared learner renderer and evaluator pending. |
-| FR-17 | Review lifecycle | M | 23,26,27 | 012,018,045–047 | Partial: starter submit/queue/approve/return/publish. Durable review rounds, scoped queue/detail and decision history/audit pending. |
+| FR-17 | Review lifecycle | M | 23,26,27 | 012,018,045–047 | Partial: starter submit/queue/approve/return/publish. UC-27 Draft PR #42 adds independent approval evidence and action/revision/public catalog regression ([notes](../delivery/uc27-review-publication.md)); durable review rounds, scoped queue/detail, contributor policy and decision history/audit pending. |
 | FR-18 | Versioning/archival | M/S | 24 | 014–016 | Partial: published immutable, branch/archive planned |
 | FR-19 | Creator analytics | S | 25 | 052 | Planned |
 | FR-20 | Dynamic role permission management | M | 28 | AUTH-001–012 | Partial: DB role grants + local seed only; Teacher role separate; Admin assignment approved, permission codes pending |
