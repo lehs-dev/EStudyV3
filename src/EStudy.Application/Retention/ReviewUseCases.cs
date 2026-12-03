@@ -8,7 +8,7 @@ namespace EStudy.Application.Retention;
 
 public sealed record DueVocabularyItem(Guid Id, Guid EntryId, string DisplayTerm, string Meaning,
     string? Ipa, int Stage, DateTimeOffset DueAt, Guid Revision);
-public sealed record DueVocabularyPage(IReadOnlyList<DueVocabularyItem> Items, int Total, int Page, int PageSize);
+public sealed record DueVocabularyPage(Guid AccountId, IReadOnlyList<DueVocabularyItem> Items, int Total, int Page, int PageSize);
 public sealed record ReviewInput(string? Rating, string? RequestKey, Guid ExpectedRevision);
 public sealed record ReviewResult(Guid Id, Guid LearnerVocabularyId, string Rating, bool WasDue,
     string PolicyVersion, int PreviousStage, DateTimeOffset PreviousDueAt,

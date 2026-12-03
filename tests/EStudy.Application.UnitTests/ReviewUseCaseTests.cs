@@ -77,6 +77,7 @@ public sealed class ReviewUseCaseTests
         Add(actor.Id, Now.AddTicks(1));
         Add(Guid.NewGuid(), Now.AddDays(-2));
         var first = await Service.DueAsync(actor, 1, 1, default);
+        Assert.Equal(actor.Id, first.AccountId);
         Assert.Equal(2, first.Total);
         Assert.Equal(past.Id, Assert.Single(first.Items).Id);
         Assert.Equal(exact.Id, Assert.Single((await Service.DueAsync(actor, 2, 1, default)).Items).Id);
@@ -186,7 +187,7 @@ public sealed class ReviewUseCaseTests
                 .Select(x => x.Target).OrderBy(x => x.Schedule.DueAt).ThenBy(x => x.Id).ToArray();
             var items = rows.Skip((page - 1) * pageSize).Take(pageSize).Select(x =>
                 new DueVocabularyItem(x.Id, x.Id, "term", "meaning", null, x.Schedule.Stage, x.Schedule.DueAt, x.Revision)).ToArray();
-            return Task.FromResult(new DueVocabularyPage(items, rows.Length, page, pageSize));
+            return Task.FromResult(new DueVocabularyPage(userId, items, rows.Length, page, pageSize));
         }
         public Task<LearningProfile?> FindAsync(Guid userId, CancellationToken ct) => throw new NotSupportedException();
         public Task<bool> ExistsAsync(Guid userId, CancellationToken ct) => Task.FromResult(true);

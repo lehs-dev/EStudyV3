@@ -3,16 +3,14 @@ import { api, ApiError } from '../shared/api';
 
 type Rating = 'Again' | 'Hard' | 'Good' | 'Easy';
 type DueItem = { id: string; entryId: string; displayTerm: string; meaning: string; ipa: string | null; stage: number; dueAt: string; revision: string };
-type DuePage = { items: DueItem[]; total: number; page: number; pageSize: number };
+type DuePage = { accountId: string; items: DueItem[]; total: number; page: number; pageSize: number };
 type ReviewInput = { rating: Rating; requestKey: string; expectedRevision: string };
 type PendingReview = { id: string; input: ReviewInput };
 const labels: Record<Rating, string> = { Again: 'Again — Quên', Hard: 'Hard — Khó', Good: 'Good — Nhớ', Easy: 'Easy — Dễ' };
 const pageSize = 20;
 
-// Mount only in the authenticated, profile-ready Learner workspace once UC-10
-// and the UC-11 endpoints are integrated. Parent must key by actor.id so that
-// pending requests and private queue state cannot leak across account changes.
-export function DueReviewPage() {
+// Parent keys by actor.id so pending requests and queue state cannot cross accounts.
+export function DueReviewPage({ accountId, onUnauthorized }: { accountId: string; onUnauthorized: () => void }) {
   const [page, setPage] = useState(1);
   const [epoch, setEpoch] = useState(0);
   const [data, setData] = useState<DuePage | null>(null);
@@ -37,17 +35,20 @@ export function DueReviewPage() {
     api<DuePage>(`/vocabulary/due?page=${page}&pageSize=${pageSize}`, undefined, controller.signal)
       .then(value => {
         if (controller.signal.aborted) return;
+        if (value.accountId !== accountId) { onUnauthorized(); return; }
         if (!value.items.length && page > 1) { setPage(1); return; }
         setData(value);
       })
       .catch((e: unknown) => {
-        if (!controller.signal.aborted) setError(e instanceof Error ? e.message : 'Không tải được danh sách ôn.');
+        if (controller.signal.aborted) return;
+        if (e instanceof ApiError && e.status === 401) { onUnauthorized(); return; }
+        setError(e instanceof Error ? e.message : 'Không tải được danh sách ôn.');
       })
       .finally(() => { if (!controller.signal.aborted) setLoading(false); });
     return () => controller.abort();
-  }, [page, epoch]);
+  }, [accountId, page, epoch]);
 
-  const reload = () => { setError(''); setEpoch(value => value + 1); };
+  const reload = () => { setError(''); setData(null); setLoading(true); setEpoch(value => value + 1); };
 
   const submit = async (request: PendingReview) => {
     if (lock.current) return;
@@ -63,8 +64,11 @@ export function DueReviewPage() {
       reload();
     } catch (e) {
       if (!alive.current) return;
+      if (e instanceof ApiError && e.status === 401) { setData(null); setPending(null); onUnauthorized(); return; }
       if (e instanceof ApiError && e.status >= 400 && e.status < 500 && e.status !== 408 && e.status !== 429) {
         setPending(null);
+        setData(null);
+        setLoading(true);
         setEpoch(value => value + 1);
       }
       setError(e instanceof Error ? e.message : 'Chưa xác nhận được kết quả. Thử lại cùng yêu cầu.');

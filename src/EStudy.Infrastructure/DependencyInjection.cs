@@ -85,6 +85,15 @@ public static class DependencyInjection
         services.AddScoped<ISessionRepository>(s => s.GetRequiredService<SessionStore>());
         services.AddScoped<ISessionQueries>(s => s.GetRequiredService<SessionStore>());
         services.AddScoped<SessionUseCases>();
+        services.AddScoped<VocabularyStore>();
+        services.AddScoped<EStudy.Application.Retention.IVocabularyRepository>(s => s.GetRequiredService<VocabularyStore>());
+        services.AddScoped<EStudy.Application.Retention.IVocabularyQueries>(s => s.GetRequiredService<VocabularyStore>());
+        services.AddScoped<EStudy.Application.Retention.IVocabularyUnitOfWork>(s => s.GetRequiredService<VocabularyStore>());
+        services.AddScoped<EStudy.Application.Retention.VocabularyUseCases>();
+        services.AddScoped<ReviewStore>();
+        services.AddScoped<EStudy.Application.Retention.IReviewStore>(s => s.GetRequiredService<ReviewStore>());
+        services.AddScoped<EStudy.Application.Retention.IReviewQueries>(s => s.GetRequiredService<ReviewStore>());
+        services.AddScoped<EStudy.Application.Retention.ReviewUseCases>();
         services.AddSingleton(TimeProvider.System);
         return services;
     }
