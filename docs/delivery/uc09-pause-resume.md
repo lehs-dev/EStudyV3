@@ -14,3 +14,6 @@ Base: `6830f277900c284c5d2427775622402dc45ba171`. BR-020/025/027, FR-05, US-04, 
 ## Verification gate
 
 Boundary 119999/120000/120001ms; manual/repeated pause/resume, terminal/foreign, stale revision, heartbeat không refresh; SQL/API race pause-submit-resume-complete, reload cursor/attempts, restart history/one open, Chromium account-switch/multi-tab stale response. Chưa chạy; chưa đủ dependency. CI phải xanh trên head cuối mới đánh dấu hoàn thành.
+
+## Runtime lát cắt độc lập
+API `POST /sessions/{id}/pause` và `/resume` nhận `{revision}`, `GET /sessions/{id}` áp dụng idle và `Cache-Control: no-store`; DTO thêm `pausedAt`, `revision`. UI poll read-only khi visible, xác minh tài khoản qua `/auth/me`, generation guard, BroadcastChannel auth invalidation, URL session để reload. Full attempts/settings chưa có trên base. Không migration: Revision/PausedAt/LastActivityAt đã map. Test xUnit dùng TimeProvider cố định, không sleep ở deadline.
