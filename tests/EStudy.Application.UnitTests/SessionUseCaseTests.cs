@@ -184,6 +184,24 @@ public sealed class SessionUseCaseTests
     }
 
     [Fact]
+    public async Task StartKeyCommittedBetweenLookupsTakesPrecedenceOverModeConflict()
+    {
+        var store = ReadyStore();
+        var winner = Session.Create(Guid.NewGuid(), EnrollmentId, VersionId, Lesson1, SessionMode.Test,
+            "Greetings", "Say hello", "race-key", "hash", 80m, Guid.NewGuid(), Now);
+        store.Sessions.Add(winner);
+        // First key lookup sees nothing; open lookup then sees the winner.
+        store.RaceRequest = SessionStartRequest.Create(Guid.NewGuid(), EnrollmentId, "race-key",
+            winner.Id, PayloadHash(Lesson1, "Test", false), Now);
+        var ex = await Assert.ThrowsAsync<UseCaseException>(() =>
+            Service(store).StartAsync(Learner(), EnrollmentId, Lesson1, "Study", "race-key", false, default));
+        Assert.Equal(409, ex.Status);
+        Assert.Equal("learning.conflicting_request", ex.Code);
+        Assert.Equal(0, store.Commits);
+        Assert.Single(store.Sessions);
+    }
+
+    [Fact]
     public async Task StartCommitRequestKeyConflictReturnsRecordedSession()
     {
         var store = ReadyStore();

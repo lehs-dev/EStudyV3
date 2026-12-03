@@ -8,7 +8,7 @@ M = Must, S = Should, C = Could. Partial = starter subset; Planned = no implemen
 | FR-02 | Learning Profile/onboarding | M | 03,14 | 005–007 | UC-03 and UC-14 complete for the profile, onboarding and goal/timezone settings (PR #16). Daily progress/snapshots and placement assessment remain extensions. |
 | FR-03 | Catalog public/filter/preview | M | 04 | 012 | Partial: public list, title search, Level filter, pagination, preview; Topic deferred to M2 |
 | FR-04 | Enrollment version | M | 05 | 019–020 | UC-05 complete (PR #9): idempotent enrollment pinned to a Published version and my enrollments list. |
-| FR-05 | Learning session start/resume | M | 06,09 | 019–020,025 | Partial (PR #15): onboarding gate, Study/Practice/Test, 80% Global, title/instruction snapshot, idempotent start/reuse and mode mismatch → 409. Full activity snapshot, pause/auto-pause and restore of cursor/submissions/settings pending. |
+| FR-05 | Learning session start/resume | M | 06,09 | 019–020,024–025 | Partial: UC-06 activity snapshot implemented in PR #45 (ordered blocks, pinned rubric/settings/threshold, safe current activity, legacy text, owner/onboarding, idempotency and restart). Course/lesson threshold overrides await approved configuration; UC-09 pause/auto-pause and restore of cursor/submissions remain separate. |
 | FR-06 | Exercise engine: typing, MCQ, fill | M | 07 | 011,021,059 | Planned |
 | FR-07 | Completion, score, progress | M | 08,13 | 022–029 | Planned |
 | FR-08 | Personal vocabulary + SRS | M | 10,11 | 030–036 | Partial: UC-11 pure scheduling policy and unit test. Learner bank, persistence and due/review flow pending. |

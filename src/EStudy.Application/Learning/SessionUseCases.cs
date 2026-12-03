@@ -106,8 +106,14 @@ public sealed class SessionUseCases(
         if (open is not null && !forceNew)
         {
             if (open.Mode != sessionMode)
+            {
+                // The winner may have committed between our first key lookup
+                // and the open-session lookup. A spent key takes precedence.
+                if (await repository.FindRequestAsync(enrollmentId, key, ct) is not null)
+                    return await ResolveKeyConflict(enrollmentId, key, payloadHash, ct);
                 throw new UseCaseException(409, "learning.session_mode_conflict", "An open session for this lesson uses a different mode. Resume it or start over.",
                     new Dictionary<string, object?> { ["existingMode"] = open.Mode.ToString() });
+            }
             repository.AddRequest(SessionStartRequest.Create(Guid.NewGuid(), enrollmentId, key, open.Id, payloadHash, now));
             var resolved = await CommitResolvingKeyConflict(enrollmentId, key, payloadHash, ct);
             return resolved ?? ToDto(open);
