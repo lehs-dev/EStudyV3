@@ -116,6 +116,10 @@ def run_api(url, env):
             else:
                 raise RuntimeError("Development API failed to become ready on loopback.")
             yield
+        except BaseException:
+            log.seek(0)
+            print(log.read().decode(errors="replace"), flush=True)
+            raise
         finally:
             if process.poll() is None:
                 process.terminate()
