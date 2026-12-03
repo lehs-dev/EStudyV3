@@ -58,11 +58,11 @@ def assert_safe(dto):
         assert secret not in raw, f"Preview DTO leaked {secret}"
 
 
-def browser_preview(login):
+def browser_preview(login, unsupported=False):
     # Real API via Vite proxy; no route mocks or synthetic grading.
     with sync_playwright() as p:
         browser = p.chromium.launch()
-        for width in (320, 768, 1280):
+        for width in ((1280,) if unsupported else (320, 768, 1280)):
             page = browser.new_page(viewport={"width": width, "height": 900})
             token = page.request.get(CLIENT + "/api/v1/auth/csrf").json()["token"]
             response = page.request.post(CLIENT + "/api/v1/auth/login", data=login,
@@ -77,6 +77,11 @@ def browser_preview(login):
             expect(region.get_by_text("FEEDBACK_SECRET", exact=True)).to_have_count(0)
             expect(region.get_by_text("TYPING_SECRET", exact=True)).to_have_count(0)
             expect(region.get_by_text("FILL_SECRET", exact=True)).to_have_count(0)
+            if unsupported:
+                expect(region.get_by_role("alert").filter(has_text="Block không hợp lệ hoặc chưa được hỗ trợ.")).to_be_visible()
+                expect(region.get_by_role("textbox", name="Câu trả lời", exact=True)).to_have_count(0)
+                page.close()
+                continue
             region.get_by_role("checkbox", name="Beta", exact=True).check()
             region.get_by_role("button", name="Kiểm tra đáp án").nth(0).click()
             expect(region.get_by_text("Chính xác · 3/3 điểm", exact=True)).to_be_visible()
@@ -95,7 +100,7 @@ def browser_preview(login):
             expect(page.get_by_role("button", name="Xem trước như learner", exact=True)).to_be_visible()
             page.close()
         browser.close()
-    print("PASS: Chromium real preview MCQ/fill-blank/typing at 320/768/1280 px")
+    print("PASS: Chromium unsupported block warning" if unsupported else "PASS: Chromium real preview MCQ/fill-blank/typing at 320/768/1280 px")
 
 
 def verify(env, container, database):
@@ -163,6 +168,7 @@ def verify(env, container, database):
     assert unsupported["activities"][3]["type"] == "unsupported" and unsupported["activities"][3]["error"]
     owner.post(path + "/exercises/" + blocks[3]["exercise"]["id"] + "/submit",
                {"revision": rev, "answer": CASES[2][3]}, H.CONFLICT, "content.unsupported_block")
+    browser_preview(logins[0], unsupported=True)
     sql(container, database, f"UPDATE content.ContentBlocks SET SchemaVersion='typing/1' WHERE Id='{block_id}';")
     locked = owner.post(base + "/submit", {"revision": rev})
     owner.request(path + "?revision=" + locked["revision"], H.CONFLICT, code="content.not_editable")

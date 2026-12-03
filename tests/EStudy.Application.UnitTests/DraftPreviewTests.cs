@@ -98,6 +98,25 @@ public sealed class DraftPreviewTests
     }
 
     [Fact]
+    public void DraftAndPinnedActivityProjectionHaveIdenticalContract()
+    {
+        var (course, _, _) = Fixture();
+        foreach (var block in course.Lessons.Single().Blocks)
+        {
+            var exercise = block.Exercise;
+            var pinned = ActivityViewEncoder.Encode(block.Id, block.Position, block.Type,
+                block.SchemaVersion, block.Payload, exercise?.Id, exercise?.EvaluatorVersion,
+                exercise?.AnswerJson, exercise?.MaxPoints ?? 0, exercise?.Required ?? false);
+            Assert.Equal(JsonSerializer.Serialize(ActivityViewEncoder.Encode(block)), JsonSerializer.Serialize(pinned));
+        }
+        var unknown = ActivityViewEncoder.Encode(Guid.NewGuid(), 1, BlockType.Exercise, "typing/999",
+            """{"prompt":"PROMPT_SECRET"}""", Guid.NewGuid(), "typing/999", """{"expected":"ANSWER_SECRET"}""", 1, true);
+        Assert.Equal("unsupported", unknown.Type);
+        Assert.NotNull(unknown.Error);
+        Assert.DoesNotContain("SECRET", JsonSerializer.Serialize(unknown));
+    }
+
+    [Fact]
     public async Task MalformedAnswerFailsClosedWithoutFeedback()
     {
         var (course, owner, lesson) = Fixture();

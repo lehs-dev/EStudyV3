@@ -14,6 +14,7 @@ Trace: [UC-22](../business/use-cases.md#uc-22--preview), BR-011/037, FR-16,
 - Cả GET/POST: 401 không có actor, 403 thiếu grant `content.create`, 404 không phải owner/lesson/exercise không thuộc resource,
   409 stale revision trước state check, 409 `content.not_editable` nếu không phải Draft/ChangesRequested.
   Locked policy là giả định an toàn theo UC-20, chờ đồng thuận. Không bật assignment chưa có policy.
+- `ActivityViewEncoder.cs` cung cấp overload `Encode(id, position, blockType, schemaVersion, payloadJson, exerciseId, evaluatorVersion, answerJson, maxPoints, required)` cho pinned SessionActivity UC-06; overload ContentBlock gọi cùng hàm. Không cần tạo ContentBlock giả hoặc encoder thứ hai. Legacy instruction dùng saved text, không đọc content hiện tại.
 - ActivityViewDto là allowlist: id, position, type, schemaVersion, exerciseId, evaluatorVersion, text,
   options(id/text), blankCount, maxPoints, required, error; không truyền raw payload, đáp án, rubric, feedback.
   Block lạ/sai schema thành cảnh báo, không gửi raw JSON. Không thay Studio DTO đặc quyền.
