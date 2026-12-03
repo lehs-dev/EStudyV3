@@ -125,9 +125,10 @@ public sealed class VocabularyUseCaseTests
             return Task.CompletedTask;
         }
 
-        public Task<IReadOnlyList<VocabularyEntryDto>> EntriesAsync(string? prefix, int skip, int take, CancellationToken ct) =>
+        public Task<IReadOnlyList<VocabularyEntryDto>> EntriesAsync(string? languageCode, string? prefix, int skip, int take, CancellationToken ct) =>
             Task.FromResult<IReadOnlyList<VocabularyEntryDto>>(new[] { Entry, Second }
-                .Where(e => prefix is null || e.NormalizedTerm.StartsWith(prefix, StringComparison.Ordinal))
+                .Where(e => (languageCode is null || e.LanguageCode == languageCode) &&
+                    (prefix is null || e.NormalizedTerm.StartsWith(prefix, StringComparison.Ordinal)))
                 .Skip(skip).Take(take).Select(VocabularyUseCases.ToDto).ToArray());
         public Task<IReadOnlyList<BankItemDto>> BankAsync(Guid userId, int skip, int take, CancellationToken ct) =>
             Task.FromResult<IReadOnlyList<BankItemDto>>(Rows.Where(x => x.UserId == userId).Skip(skip).Take(take)
