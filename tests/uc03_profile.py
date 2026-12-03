@@ -104,8 +104,10 @@ def main():
                 VALUES ('{version}','{course}','{account}',1,'UC06 fixture','A1','Published',SYSDATETIMEOFFSET(),'{revision}');
                 INSERT content.Sections (Id,Title,Position,IsDefault,CourseVersionId)
                 VALUES ('{section}','Fixture section',1,1,'{version}');
-                INSERT content.Lessons (Id,Title,Instruction,Position,CourseVersionId,SectionId)
-                VALUES ('{lesson}','Fixture lesson','Say hello.',1,'{version}','{section}');
+                INSERT content.Lessons (Id,Title,Position,CourseVersionId,SectionId)
+                VALUES ('{lesson}','Fixture lesson',1,'{version}','{section}');
+                INSERT content.ContentBlocks (Id,LessonId,Type,Position,Payload,SchemaVersion)
+                VALUES (NEWID(),'{lesson}',N'Instruction',1,N'{{"text":"Say hello."}}',N'instruction/1');
             """)
             assert b.request("/catalog/" + version)["lessons"][0]["id"] == lesson
             enrollment = a.post("/enrollments", {"courseVersionId": version})
