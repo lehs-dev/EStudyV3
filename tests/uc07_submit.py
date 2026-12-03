@@ -62,7 +62,7 @@ def browser(learner, title):
                 page = context.new_page()
                 page.goto("http://localhost:5173")
                 page.get_by_role("article").filter(has=page.get_by_role("heading", name=title, exact=True)).get_by_role("button", name="Xem trước", exact=True).click()
-                page.get_by_role("button", name="Học", exact=True).click()
+                page.get_by_role("listitem").filter(has_text="UC07 lesson").get_by_role("button", name="Học", exact=True).click()
                 mcq = page.get_by_role("region", name="Hoạt động 2")
                 expect(mcq.get_by_text("Choose the number")).to_be_visible()
                 expect(page.get_by_text("UC07 feedback secret", exact=True)).to_have_count(0)
@@ -105,6 +105,9 @@ def verify(url, env, opts):
     ]
     for typ, prompt, rubric in exercises:
         course = creator.post(edit + "/lessons/" + lesson + "/exercises", {"revision":course["revision"],"type":typ,"prompt":prompt,"answer":rubric,"feedback":"UC07 feedback secret","maxPoints":5,"required":True})
+    course = creator.post(edit + "/lessons", {"revision":course["revision"],"title":"Another snapshot","instruction":"Different lesson."})
+    other_lesson = next(l["id"] for l in course["lessons"] if l["title"] == "Another snapshot")
+    course = creator.post(edit + "/lessons/" + other_lesson + "/exercises", {"revision":course["revision"],"type":"typing","prompt":{"prompt":"Another exercise"},"answer":{"expected":"OTHER"}})
     course = creator.post(edit + "/submit", {"revision":course["revision"]})
     course = admin.post(review + "/approve", {"revision":course["revision"]})
     course = admin.post(review + "/publish", {"revision":course["revision"]})
@@ -116,6 +119,23 @@ def verify(url, env, opts):
     route = "/sessions/" + sid
     endpoint = route + "/answers"
     mcq, fill, typing = [a["exerciseId"] for a in state["activities"] if a["type"] == "Exercise"]
+    # A real exercise belonging to a different pinned lesson, not merely a random UUID.
+    other = learner.post("/sessions", {"enrollmentId":enrollment["id"],"lessonId":other_lesson,"mode":"Study","requestKey":str(uuid4()),"forceNew":False})
+    other_exercise = next(a["exerciseId"] for a in other["activities"] if a["type"] == "Exercise")
+    # Test additive migration over a populated pre-UC07 snapshot. The DB is
+    # isolated; verify the entire answer table is empty before reverting only
+    # the new migration, then reapply it. No production DB or attempt deletion.
+    sql(opts.sql_container, opts.database, "IF EXISTS (SELECT 1 FROM learning.AnswerSubmissions) THROW 51009, 'Test requires no pre-existing attempts', 1;")
+    root = Path(__file__).resolve().parents[1]
+    def migrate(target=None):
+        cmd = ["dotnet","ef","database","update"] + ([target] if target else []) + [
+            "--project","src/EStudy.Infrastructure","--startup-project","src/EStudy.Api","--context","StudyDbContext","--configuration","Release","--no-build"]
+        subprocess.run(cmd, cwd=root, env=env, check=True, timeout=90)
+    migrate("20261203072735_AddSessionActivitySnapshots")
+    sql(opts.sql_container, opts.database, f"IF OBJECT_ID('learning.AnswerSubmissions') IS NOT NULL OR (SELECT COUNT(*) FROM learning.SessionActivities WHERE SessionId='{sid}') <> 4 THROW 51010, 'Pre-UC07 snapshot not preserved', 1;")
+    migrate()
+    assert learner.request(route) == state
+    print("PASS populated UC07 upgrade: snapshot, revision and start history preserved", flush=True)
     serialized = json.dumps(state, ensure_ascii=False)
     for secret in ("correctOptionIds","acceptedAnswers","UC07 feedback secret","Tạm biệt."):
         assert secret not in serialized
@@ -141,6 +161,7 @@ def verify(url, env, opts):
     complete_profile(foreign)
     foreign.post(endpoint, body(mcq, {"selectedOptionIds":["b"]}), H.NOT_FOUND, "content.not_found")
     learner.post(endpoint, body(str(uuid4()), {"selectedOptionIds":["b"]}), H.NOT_FOUND, "learning.exercise_not_in_snapshot")
+    learner.post(endpoint, body(other_exercise, {"text":"OTHER"}), H.NOT_FOUND, "learning.exercise_not_in_snapshot")
     for ex, invalid in [(mcq, {"selectedOptionIds":["unknown"]}), (mcq, {"selectedOptionIds":["b","b"]}), (fill, {"answers":["café"]}), (typing, {"text":"  "}), (typing, None)]:
         learner.post(endpoint, body(ex, invalid), H.BAD_REQUEST, "learning.invalid_answer")
     no_change(0, state["revision"])
@@ -198,6 +219,9 @@ def verify(url, env, opts):
     count(10)
     result = learner.post("/sessions/" + test_state["id"] + "/answers", body(mcq, {"selectedOptionIds":["b"]}, revision=test_state["revision"]))
     assert result["correct"] is None and result["earnedPoints"] is None and result["feedback"] is None
+    practice = start("Practice", True)
+    result = learner.post("/sessions/" + practice["id"] + "/answers", body(mcq, {"selectedOptionIds":["b"]}, revision=practice["revision"]))
+    assert result["correct"] is True and result["earnedPoints"] == 5 and result["feedback"] == "UC07 feedback secret"
     start("Study", True)
     print("PASS HTTP/SQL: normalization, both latest transitions, malformed, owner, snapshot, state, idle, same/different key races, rollback, Test projection", flush=True)
     browser(learner, title)
