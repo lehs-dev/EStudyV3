@@ -111,8 +111,13 @@ public sealed class SessionUseCases(
         if (open is not null && !forceNew)
         {
             if (open.Mode != sessionMode)
+            {
+                // UC-06 race fix: spent key wins over mode conflict.
+                if (await repository.FindRequestAsync(enrollmentId, key, ct) is not null)
+                    return await ResolveKeyConflict(enrollmentId, key, payloadHash, ct);
                 throw new UseCaseException(409, "learning.session_mode_conflict", "An open session for this lesson uses a different mode. Resume it or start over.",
                     new Dictionary<string, object?> { ["existingMode"] = open.Mode.ToString() });
+            }
             open.AutoPauseIfIdle(now, Guid.NewGuid());
             repository.AddRequest(SessionStartRequest.Create(Guid.NewGuid(), enrollmentId, key, open.Id, payloadHash, now));
             var resolved = await CommitResolvingKeyConflict(enrollmentId, key, payloadHash, ct);
@@ -151,6 +156,13 @@ public sealed class SessionUseCases(
         catch (UseCaseException ex) when (ex.Code == "learning.request_key_conflict")
         {
             return await ResolveKeyConflict(enrollmentId, key, payloadHash, ct);
+        }
+        catch (UseCaseException ex) when (ex.Code == "learning.session_concurrent_update")
+        {
+            // UC-06 same-key restart can lose the old revision race.
+            if (await repository.FindRequestAsync(enrollmentId, key, ct) is not null)
+                return await ResolveKeyConflict(enrollmentId, key, payloadHash, ct);
+            throw;
         }
         return ToDto(session);
     }
@@ -194,8 +206,7 @@ public sealed class SessionUseCases(
 
     private async Task<SessionDto> ObserveAsync(Session session, CancellationToken ct)
     {
-        if (session.AutoPauseIfIdle(clock.GetUtcNow(), Guid.NewGuid()))
-            await unitOfWork.CommitAsync(ct);
+        await SessionIdleGuard.ObserveAsync(session, clock.GetUtcNow(), unitOfWork, ct);
         return ToDto(session);
     }
 
@@ -230,12 +241,19 @@ public sealed class SessionUseCases(
         SubmitAnswerOutcome outcome;
         try
         {
+            var prior = session.FindAnswerReplay(key, hash);
+            if (prior is not null) return AnswerResultDto.From(prior, session.Mode);
+            // Validate request without staging changes. A malformed submission
+            // does not even consume an idle transition or a request key.
+            session.ValidateAnswerForSubmission(exerciseId, revision, responseJson);
+            var now = clock.GetUtcNow();
+            await SessionIdleGuard.RequireActiveAsync(session, now, unitOfWork, ct);
             outcome = session.SubmitAnswer(exerciseId, revision, key, hash, responseJson,
-                Guid.NewGuid(), Guid.NewGuid(), clock.GetUtcNow());
+                Guid.NewGuid(), Guid.NewGuid(), now);
+            if (outcome.Replayed) return AnswerResultDto.From(outcome.Submission!, session.Mode);
+            await unitOfWork.CommitAsync(ct);
         }
         catch (DomainException ex) { throw MapSubmissionError(ex); }
-        if (outcome.Replayed) return AnswerResultDto.From(outcome.Submission!, session.Mode);
-        try { await unitOfWork.CommitAsync(ct); }
         catch (UseCaseException ex) when (ex.Code is "learning.session_concurrent_update" or "learning.answer_concurrent_update")
         {
             // The failed EF save is atomic and the adapter clears tracked state.

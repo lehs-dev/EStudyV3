@@ -22,7 +22,7 @@ public sealed class Session
     public int? SnapshotVersion { get; private set; }
     public int? IdleTimeoutSeconds { get; private set; }
     public string? AttemptSelection { get; private set; }
-    public IReadOnlyList<SessionActivity> Activities => _activities.AsReadOnly();
+    public IReadOnlyList<SessionActivity> Activities => _activities.OrderBy(a => a.Position).ToList().AsReadOnly();
     public Guid Id { get; private set; }
     public Guid EnrollmentId { get; private set; }
     public Guid CourseVersionId { get; private set; }
@@ -108,7 +108,7 @@ public sealed class Session
         return session;
     }
 
-    private static readonly TimeSpan IdleLimit = TimeSpan.FromSeconds(120);
+    private TimeSpan IdleLimit => TimeSpan.FromSeconds(IdleTimeoutSeconds ?? 120);
 
     // P-06 / BR-027: the deadline is inclusive and independent of request
     // arrival frequency. Reads and background heartbeats never refresh it.
@@ -141,6 +141,17 @@ public sealed class Session
         LastActivityAt = resumedAt;
         PausedAt = null;
         return true;
+    }
+
+    // Call only after a learning action is accepted, using the same
+    // server timestamp as the idle guard. A read/poll/replayed key must
+    // never call this method.
+    public void RecordAcceptedActivity(DateTimeOffset now, Guid revision)
+    {
+        if (Status != SessionStatus.Active || now - LastActivityAt >= IdleLimit)
+            throw new DomainException("learning.session_paused", "Resume the session before recording learning activity.");
+        SetRevision(revision, now);
+        if (now > LastActivityAt) LastActivityAt = now;
     }
 
     private void PauseAt(DateTimeOffset pausedAt, DateTimeOffset observedAt, Guid revision)
@@ -203,6 +214,25 @@ public sealed class Session
 
         var replay = FindAnswerReplay(requestKey, payloadHash);
         if (replay is not null) return new(replay, true, false);
+        var (activity, grade) = ValidateNewAnswer(exerciseId, expectedRevision, responseJson);
+        if (AutoPauseIfIdle(now, nextRevision)) return new(null, false, true);
+        var number = checked((LatestValidAttempt(exerciseId)?.AttemptNumber ?? 0) + 1);
+        var acceptedAt = now < LastActivityAt ? LastActivityAt : now;
+        var attempt = AnswerSubmission.Create(submissionId, Id, activity.BlockId, exerciseId,
+            requestKey, payloadHash, number, responseJson, grade, activity.MaxPoints,
+            activity.Feedback, nextRevision, acceptedAt);
+        RecordAcceptedActivity(acceptedAt, nextRevision);
+        _answerSubmissions.Add(attempt);
+        return new(attempt, false, false);
+    }
+
+    // Pure preflight before the shared Application idle guard. This prevents
+    // malformed/foreign-snapshot/stale requests from persisting any mutation.
+    public void ValidateAnswerForSubmission(Guid exerciseId, Guid expectedRevision, string responseJson) =>
+        _ = ValidateNewAnswer(exerciseId, expectedRevision, responseJson);
+
+    private (SessionActivity Activity, ExerciseEvaluation Grade) ValidateNewAnswer(Guid exerciseId, Guid expectedRevision, string responseJson)
+    {
         if (Status != SessionStatus.Active)
             throw new DomainException(Status == SessionStatus.Paused ? "learning.session_paused" :
                 "learning.session_not_open", "Only an active session can accept an answer.");
@@ -219,16 +249,7 @@ public sealed class Session
         // Validate fully before changing session or consuming a request key.
         var grade = ExerciseEvaluator.Evaluate(activity.EvaluatorVersion!, activity.Payload,
             activity.AnswerJson, activity.MaxPoints, responseJson);
-        if (AutoPauseIfIdle(now, nextRevision)) return new(null, false, true);
-        var number = checked((LatestValidAttempt(exerciseId)?.AttemptNumber ?? 0) + 1);
-        var acceptedAt = now < LastActivityAt ? LastActivityAt : now;
-        var attempt = AnswerSubmission.Create(submissionId, Id, activity.BlockId, exerciseId,
-            requestKey, payloadHash, number, responseJson, grade, activity.MaxPoints,
-            activity.Feedback, nextRevision, acceptedAt);
-        SetRevision(nextRevision, acceptedAt);
-        LastActivityAt = acceptedAt;
-        _answerSubmissions.Add(attempt);
-        return new(attempt, false, false);
+        return (activity, grade);
     }
 
     private static string RequireText(string? value, int max)
