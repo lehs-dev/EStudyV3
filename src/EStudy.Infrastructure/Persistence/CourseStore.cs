@@ -60,9 +60,16 @@ internal sealed class CourseStore(StudyDbContext db) : ICourseRepository, ICours
             var lessons = db.ChangeTracker.Entries<Lesson>()
                 .Where(e => e.Property<Guid>("CourseVersionId").CurrentValue == courseId)
                 .Select(e => e.Property(l => l.Position)).ToArray();
-            var offset = sections.SelectMany(p => new[] { p.OriginalValue, p.CurrentValue })
-                .Concat(lessons.SelectMany(p => new[] { p.OriginalValue, p.CurrentValue }))
+            var originalMax = sections.Select(p => p.OriginalValue)
+                .Concat(lessons.Select(p => p.OriginalValue))
                 .DefaultIfEmpty(0).Max();
+            var targetMax = sections.Select(p => p.CurrentValue)
+                .Concat(lessons.Select(p => p.CurrentValue))
+                .DefaultIfEmpty(0).Max();
+            var offset = Math.Max(originalMax, targetMax);
+            if (originalMax > int.MaxValue - offset)
+                throw new UseCaseException(409, "content.reorder_recovery_required", "Existing content positions require recovery before reordering.");
+
             await db.Database.ExecuteSqlInterpolatedAsync($"UPDATE content.Sections SET [Position] = [Position] + {offset} WHERE [CourseVersionId] = {courseId}", ct);
             await db.Database.ExecuteSqlInterpolatedAsync($"UPDATE content.Lessons SET [Position] = [Position] + {offset} WHERE [CourseVersionId] = {courseId}", ct);
             // Raw SQL bypassed EF's snapshots. Align the original positions

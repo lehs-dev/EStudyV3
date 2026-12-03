@@ -10,6 +10,8 @@ Tái hiện độc lập trên code main `6830f277` với test chỉ bổ sung l
 
 Sửa bằng cách khóa root theo revision gốc trong transaction trước staging, chọn offset theo max vị trí gốc/đích, đồng bộ OriginalValue của Position theo giá trị staging (tránh EF phát hiện chu trình unique-index) và buộc EF ghi lại Position mọi hàng đã stage. MoveLesson sắp xếp source/target theo Position trước khi chèn để không phụ thuộc thứ tự materialization của EF. Không nới CHECK Position >= 1 hoặc unique index, revision token vẫn được EF kiểm tra. Lỗi hoặc writer thua rollback. No-op vẫn đổi revision theo contract hiện có. Không tự retry user intent.
 
+Reorder và move kiểm tra miền staging của SQL Server sau khi khóa revision gốc. Nếu vị trí hiện có cộng offset vượt `int.MaxValue`, API trả 409 `content.reorder_recovery_required` trước khi stage hàng con. Revision và dữ liệu giữ nguyên. Studio smoke dùng DB cô lập để kiểm chứng hai giá trị liền kề ngưỡng và thứ tự đọc lại sau khi thao tác thành công. Hai request cùng revision tranh chấp reorder/reorder và reorder/rename phải có đúng một request ghi thành công.
+
 ## BR-011 / UC-20
 
 MCQ/fill-blank/typing nhận JSON object cho prompt và answer; non-object hoặc object không đúng schema trả 400 `content.invalid_exercise`, không tạo block hay đổi revision. Kiểm tra domain và HTTP. UC03 fresh fixture seed ContentBlocks, upgrade fixture vẫn seed Instruction legacy và xác nhận backfill chính xác; giữ các kiểm tra account, grant, lesson, enrollment, session và request key.

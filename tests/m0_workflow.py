@@ -363,6 +363,29 @@ def verify_workflow(url, env, sql_container, database):
     persisted_order(course)
     if sql_container:
         from uc01_registration import sql
+        # The old reorder path could leave large positive positions behind.
+        # Both inputs fit the column, but only the smaller can be staged.
+        extra_id = UUID(extra["id"])
+        course_id = UUID(course["id"])
+        for legacy_position in (1_073_741_824, 1_073_741_823):
+            sql(sql_container, database, f"""
+                UPDATE content.Sections SET Position = {legacy_position}
+                WHERE Id = '{extra_id}' AND CourseVersionId = '{course_id}';
+                IF @@ROWCOUNT <> 1 THROW 50000, 'Expected one test section.', 1;
+            """)
+            before = creator.request(STUDIO)[0]
+            assert before["revision"] == course["revision"]
+            assert before["sections"][-1]["position"] == legacy_position
+            request = {"revision": before["revision"], "ids": section_ids}
+            if legacy_position == 1_073_741_824:
+                creator.post(reorder, request, HTTPStatus.CONFLICT, "content.reorder_recovery_required")
+                assert creator.request(STUDIO)[0] == before
+            else:
+                course = creator.post(reorder, request)
+                assert course["revision"] != before["revision"]
+                persisted_order(course)
+        print("PASS: SQL staging range rejects overflow without persisting changes and accepts the adjacent boundary", flush=True)
+
         # Test-only constraint accepts the existing and staged rows, but
         # rejects the requested final position of Extra. No runtime change.
         sql(sql_container, database, f"""
@@ -377,24 +400,29 @@ def verify_workflow(url, env, sql_container, database):
     from threading import Barrier
     barrier = Barrier(2)
     cookies = tuple(copy(c) for c in creator.cookies)
-    revision = course["revision"]
-    def reorder_race(ids):
+    def race_edit(mutation):
+        route, body = mutation
         session = Session(url)
         for cookie in cookies:
             session.cookies.set_cookie(copy(cookie))
         csrf = session.csrf()
         barrier.wait(timeout=10)
-        return session.request(reorder, (HTTPStatus.OK, HTTPStatus.CONFLICT), {"revision": revision, "ids": ids}, csrf)
-    with ThreadPoolExecutor(max_workers=2) as pool:
-        results = list(pool.map(reorder_race, (section_ids, section_ids[::-1])))
-    winners = [result for result in results if "revision" in result]
-    losers = [result for result in results if "code" in result]
-    assert len(winners) == len(losers) == 1
-    assert losers[0]["code"] in ("content.stale_revision", "content.concurrent_update")
-    persisted_order(winners[0])
-    course = creator.post(reorder, {"revision": winners[0]["revision"], "ids": section_ids})
-    persisted_order(course)
-    print("PASS: UC-19 sections — swap/back/no-op, lesson reorder/move, race, rollback and persisted positions", flush=True)
+        return session.request(route, (HTTPStatus.OK, HTTPStatus.CONFLICT), {"revision": revision, **body}, csrf)
+    for competitor in (
+        (reorder, {"ids": section_ids[::-1]}),
+        (edit + f"/sections/{extra['id']}/rename", {"title": "More practice"}),
+    ):
+        revision = course["revision"]
+        with ThreadPoolExecutor(max_workers=2) as pool:
+            results = list(pool.map(race_edit, ((reorder, {"ids": section_ids}), competitor)))
+        winners = [result for result in results if "revision" in result]
+        losers = [result for result in results if "code" in result]
+        assert len(winners) == len(losers) == 1
+        assert losers[0]["code"] in ("content.stale_revision", "content.concurrent_update")
+        persisted_order(winners[0])
+        course = creator.post(reorder, {"revision": winners[0]["revision"], "ids": section_ids})
+        persisted_order(course)
+    print("PASS: UC-19 sections — swap/back/no-op, lesson reorder/move, competing reorder/edit, rollback and persisted positions", flush=True)
     # UC-20: blocks and exercises — the lesson's instruction is its first block.
     greetings = course["sections"][0]["lessons"][0]
     assert len(greetings["blocks"]) == 1 and greetings["blocks"][0]["type"] == "Instruction"
