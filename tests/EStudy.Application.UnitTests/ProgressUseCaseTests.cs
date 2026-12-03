@@ -128,6 +128,7 @@ public sealed class ProgressUseCaseTests
         private readonly Guid _course = Guid.NewGuid();
         private readonly Guid _lesson = Guid.NewGuid();
         private readonly Guid _otherLesson = Guid.NewGuid();
+        private readonly Guid _newVersionLesson = Guid.NewGuid();
         private readonly Guid _failedSession = Guid.NewGuid();
         private readonly Guid _unscoredSession = Guid.NewGuid();
         private static readonly DateTimeOffset At = DateTimeOffset.UnixEpoch;
@@ -158,7 +159,7 @@ public sealed class ProgressUseCaseTests
             ProgressLessonDto[] rows = enrollmentId == E1
                 ? [new(_otherLesson, "Second", 1, 2, false, false, null, null, null),
                    new(_lesson, "First", 1, 1, true, false, 60m, _unscoredSession, At)]
-                : [];
+                : [new(_newVersionLesson, "First revised", 1, 1, false, false, null, null, null)];
             return Task.FromResult<IReadOnlyList<ProgressLessonDto>?>(Page(rows.OrderBy(x => x.SectionPosition).ThenBy(x => x.LessonPosition).ThenBy(x => x.LessonId), offset, take, ct));
         }
 
