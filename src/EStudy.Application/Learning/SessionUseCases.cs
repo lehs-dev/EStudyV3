@@ -37,7 +37,8 @@ public sealed class SessionUseCases(
     IEnrollmentRepository enrollments,
     ICourseRepository courses,
     IUnitOfWork unitOfWork,
-    TimeProvider clock)
+    TimeProvider clock,
+    LearnerOnboarding onboarding)
 {
     // FR-05 default pass threshold, source Global: no per-course or
     // per-lesson override exists yet (CourseVersion has no threshold field).
@@ -55,6 +56,7 @@ public sealed class SessionUseCases(
         Actor actor, Guid enrollmentId, Guid lessonId, string mode, string requestKey, bool forceNew,
         CancellationToken ct)
     {
+        await onboarding.RequireCompletedAsync(actor, ct);
         if (!TryParseMode(mode, out var sessionMode))
             throw new UseCaseException(400, "learning.invalid_mode", "Mode must be Study, Practice or Test.");
         if (string.IsNullOrWhiteSpace(requestKey) || requestKey.Trim().Length > 64)
@@ -121,6 +123,7 @@ public sealed class SessionUseCases(
 
     public async Task<SessionDto> GetAsync(Actor actor, Guid sessionId, CancellationToken ct)
     {
+        await onboarding.RequireCompletedAsync(actor, ct);
         var dto = sessionId == Guid.Empty
             ? null
             : await queries.GetAsync(sessionId, actor.Id, ct);

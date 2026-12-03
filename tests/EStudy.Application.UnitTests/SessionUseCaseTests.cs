@@ -295,6 +295,26 @@ public sealed class SessionUseCaseTests
         Assert.Equal("content.not_found", ex.Code);
     }
 
+    [Fact]
+    public async Task Incomplete_onboarding_blocks_start_and_read_existing_session()
+    {
+        var store = ReadyStore();
+        var service = Service(store);
+        var session = await service.StartAsync(Learner(), EnrollmentId, Lesson1, "Study", Guid.NewGuid().ToString(), false, default);
+        var commits = store.Commits;
+        store.HasProfile = false;
+        var start = await Assert.ThrowsAsync<UseCaseException>(() =>
+            service.StartAsync(Learner(), EnrollmentId, Lesson1, "Practice", Guid.NewGuid().ToString(), true, default));
+        var read = await Assert.ThrowsAsync<UseCaseException>(() => service.GetAsync(Learner(), session.Id, default));
+        Assert.Equal("profile.onboarding_required", start.Code);
+        Assert.Equal(403, start.Status);
+        Assert.Equal("profile.onboarding_required", read.Code);
+        Assert.Equal(403, read.Status);
+        Assert.Equal(commits, store.Commits);
+        Assert.Single(store.Sessions);
+        Assert.Equal(SessionStatus.Active, store.Sessions[0].Status);
+    }
+
     private static Store ReadyStore()
     {
         var store = new Store { Course = PublishedCourse() };
@@ -319,10 +339,16 @@ public sealed class SessionUseCaseTests
         return Convert.ToHexString(sha.ComputeHash(System.Text.Encoding.UTF8.GetBytes($"{lessonId:D}|{mode}|{forceNew}"))).ToLowerInvariant();
     }
 
-    private static SessionUseCases Service(Store store) => new(store, store, store, store, store, TimeProvider.System);
+    private static SessionUseCases Service(Store store) => new(store, store, store, store, store, TimeProvider.System, new LearnerOnboarding(store));
 
-    private sealed class Store : ISessionRepository, ISessionQueries, IEnrollmentRepository, ICourseRepository, IUnitOfWork
+    private sealed class Store : ISessionRepository, ISessionQueries, IEnrollmentRepository, ICourseRepository, IUnitOfWork, ILearningProfileRepository
     {
+        public bool HasProfile { get; set; } = true;
+        Task<LearningProfile?> ILearningProfileRepository.FindAsync(Guid userId, CancellationToken ct) => Task.FromResult<LearningProfile?>(null);
+        public Task<bool> ExistsAsync(Guid userId, CancellationToken ct) => Task.FromResult(HasProfile);
+        public Task<bool> CanUseLearnerProfileAsync(Guid userId, CancellationToken ct) => Task.FromResult(true);
+        public void Add(LearningProfile profile) => throw new NotSupportedException();
+
         public CourseVersion? Course { get; set; }
         public List<Enrollment> Enrollments { get; } = new();
         public List<Session> Sessions { get; } = new();

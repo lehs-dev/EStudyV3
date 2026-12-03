@@ -25,7 +25,8 @@ public sealed class EnrollmentUseCases(
     IEnrollmentQueries queries,
     ICourseRepository courses,
     IUnitOfWork unitOfWork,
-    TimeProvider clock)
+    TimeProvider clock,
+    LearnerOnboarding onboarding)
 {
     // UC-05 (FR-04, BR-019): any signed-in Learner may enroll in a
     // Published version. Enrolling twice returns the same enrollment
@@ -35,6 +36,7 @@ public sealed class EnrollmentUseCases(
     // winner created instead of failing.
     public async Task<EnrollmentDto> EnrollAsync(Actor actor, Guid courseVersionId, CancellationToken ct)
     {
+        await onboarding.RequireCompletedAsync(actor, ct);
         var version = courseVersionId == Guid.Empty
             ? null
             : await courses.FindAsync(courseVersionId, ct);
@@ -54,8 +56,11 @@ public sealed class EnrollmentUseCases(
         return ToDto(enrollment, version);
     }
 
-    public Task<IReadOnlyList<EnrollmentDto>> ListAsync(Actor actor, CancellationToken ct) =>
-        queries.ListAsync(actor.Id, ct);
+    public async Task<IReadOnlyList<EnrollmentDto>> ListAsync(Actor actor, CancellationToken ct)
+    {
+        await onboarding.RequireCompletedAsync(actor, ct);
+        return await queries.ListAsync(actor.Id, ct);
+    }
 
     private static EnrollmentDto ToDto(Enrollment enrollment, CourseVersion version) => new(
         enrollment.Id, enrollment.CourseVersionId, version.CourseId, version.Title,

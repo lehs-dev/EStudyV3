@@ -20,6 +20,8 @@ def verify(browser, base, width):
                 route.fulfill(json={"id": "00000000-0000-0000-0000-000000000001", "permissions": []})
             else:
                 route.fulfill(status=401, json={"title": "Unauthorized"})
+        elif path == "/profile/me":
+            route.fulfill(json={"accountId": "00000000-0000-0000-0000-000000000001", "profile": {"revision": "fixture-ready"}})
         elif path == "/enrollments":
             route.fulfill(json=[])
         elif path == "/catalog":
@@ -138,6 +140,8 @@ def verify_session_races(browser, base, width):
                 route.fulfill(status=401, json={"title": "Unauthorized"})
         elif path == "/catalog":
             route.fulfill(json={"items": [], "total": 0, "page": 1, "pageSize": 30, "totalPages": 0})
+        elif path == "/profile/me":
+            route.fulfill(json={"accountId": actor, "profile": {"revision": "fixture-ready"}})
         elif path == "/enrollments":
             rows = [{"id": "enrollment-" + actor, "courseVersionId": "version-" + actor,
                      "courseId": "course-" + actor, "title": "Private enrollment " + actor,
