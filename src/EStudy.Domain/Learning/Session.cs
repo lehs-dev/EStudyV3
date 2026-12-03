@@ -179,6 +179,8 @@ public sealed class Session
     public void Abandon(DateTimeOffset now, Guid revision)
     {
         RequireOpen();
+        if (revision == Revision)
+            throw new DomainException("learning.invalid_id", "A new revision is required.");
         SetRevision(revision, now);
         Status = SessionStatus.Abandoned;
         EndedAt = UpdatedAt;
