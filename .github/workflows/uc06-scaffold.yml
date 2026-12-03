@@ -1,0 +1,38 @@
+# Temporary UC-06 migration scaffolding, restricted to the owned feature branch.
+name: uc06 scaffold
+on:
+  push:
+    branches: [chatgpt/uc06-activity-snapshot-6830f27]
+permissions:
+  contents: write
+jobs:
+  scaffold:
+    if: github.ref == 'refs/heads/chatgpt/uc06-activity-snapshot-6830f27'
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '10.0.x'
+      - run: dotnet restore EStudy.slnx
+      - run: dotnet build EStudy.slnx -c Release --no-restore
+      - run: dotnet tool restore
+      - run: |
+          dotnet ef migrations add AddSessionActivitySnapshots --project src/EStudy.Infrastructure --startup-project src/EStudy.Api --context StudyDbContext --configuration Release --no-build --output-dir Persistence/Migrations
+          dotnet build EStudy.slnx -c Release --no-restore
+          dotnet ef migrations has-pending-model-changes --project src/EStudy.Infrastructure --startup-project src/EStudy.Api --context StudyDbContext --configuration Release --no-build
+          dotnet ef migrations script --idempotent --project src/EStudy.Infrastructure --startup-project src/EStudy.Api --context StudyDbContext --configuration Release --no-build --output /tmp/uc06-migrations.sql
+      - uses: actions/upload-artifact@v4
+        with:
+          name: uc06-generated-migration
+          path: |
+            src/EStudy.Infrastructure/Persistence/Migrations
+            /tmp/uc06-migrations.sql
+      - run: |
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git add src/EStudy.Infrastructure/Persistence/Migrations
+          git diff --cached --stat
+          git commit -m 'feat(persistence): scaffold session activity snapshot migration'
+          git push origin HEAD:refs/heads/chatgpt/uc06-activity-snapshot-6830f27
