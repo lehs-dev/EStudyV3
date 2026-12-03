@@ -69,7 +69,7 @@ class Session:
             response = error
         with response:
             payload = response.read()
-            assert response.status == status, (
+            assert response.status in (status if isinstance(status, tuple) else (status,)), (
                 f"{request.get_method()} {route}: expected {status}, got "
                 f"{response.status}"
             )
@@ -312,19 +312,77 @@ def verify_workflow(url, env, sql_container, database):
     assert [s["title"] for s in course["sections"]] == ["Bài học", "Basics"]
     default = course["sections"][0]
     basics = course["sections"][1]
+    def persisted_order(expected):
+        actual = creator.request(STUDIO)[0]
+        assert actual == expected, "Reorder response differs from persisted course"
+        assert [s["position"] for s in actual["sections"]] == list(range(1, len(actual["sections"]) + 1))
+        for section in actual["sections"]:
+            assert [l["position"] for l in section["lessons"]] == list(range(1, len(section["lessons"]) + 1))
+    lesson_ids = [l["id"] for l in default["lessons"]]
+    lesson_reorder = edit + f"/sections/{default['id']}/lessons/reorder"
+    for ids in (lesson_ids[::-1], lesson_ids, lesson_ids):
+        course = creator.post(lesson_reorder, {"revision": course["revision"], "ids": ids})
+        persisted_order(course)
+    course = creator.post(edit + "/sections", {"revision": course["revision"], "title": "Extra"})
+    extra = course["sections"][2]
     farewells = [lesson for lesson in course["lessons"] if lesson["title"] == "Farewells"][0]
     course = creator.post(edit + f"/lessons/{farewells['id']}/move", {"revision": course["revision"], "sectionId": basics["id"], "position": 1})
     assert [lesson["title"] for lesson in course["sections"][0]["lessons"]] == ["Greetings"]
     assert [lesson["title"] for lesson in course["sections"][1]["lessons"]] == ["Farewells"]
+    persisted_order(course)
     course = creator.post(edit + f"/sections/{basics['id']}/rename", {"revision": course["revision"], "title": "Getting started", "objective": None})
     assert course["sections"][1]["title"] == "Getting started"
-    course = creator.post(edit + "/sections/reorder", {"revision": course["revision"], "ids": [basics["id"], default["id"]]})
-    assert [s["title"] for s in course["sections"]] == ["Getting started", "Bài học"]
+    course = creator.post(edit + "/sections/reorder", {"revision": course["revision"], "ids": [basics["id"], default["id"], extra["id"]]})
+    assert [s["title"] for s in course["sections"]] == ["Getting started", "Bài học", "Extra"]
     assert [lesson["title"] for lesson in course["lessons"]] == ["Farewells", "Greetings"]
+    persisted_order(course)
     # Reorder back so the published preview keeps the original lesson order.
-    course = creator.post(edit + "/sections/reorder", {"revision": course["revision"], "ids": [default["id"], basics["id"]]})
+    course = creator.post(edit + "/sections/reorder", {"revision": course["revision"], "ids": [default["id"], basics["id"], extra["id"]]})
     assert [lesson["title"] for lesson in course["lessons"]] == ["Greetings", "Farewells"]
-    print("PASS: UC-19 sections — default section, move, rename, reorder", flush=True)
+    persisted_order(course)
+    section_ids = [default["id"], basics["id"], extra["id"]]
+    reorder = edit + "/sections/reorder"
+    course = creator.post(reorder, {"revision": course["revision"], "ids": section_ids})
+    persisted_order(course)
+    creator.post(reorder, {"revision": course["revision"], "ids": section_ids[:-1]}, HTTPStatus.BAD_REQUEST, "content.invalid_order")
+    creator.post(reorder, {"revision": str(uuid4()), "ids": section_ids[::-1]}, HTTPStatus.CONFLICT, "content.stale_revision")
+    persisted_order(course)
+    if sql_container:
+        from uc01_registration import sql
+        # Test-only trigger on the isolated database: fail the final write.
+        sql(sql_container, database, f"""
+            CREATE TRIGGER content.TestReorderRollback ON content.Sections AFTER UPDATE AS
+            BEGIN
+                IF EXISTS (SELECT 1 FROM inserted WHERE CourseVersionId='{course_id}' AND Position=1)
+                    THROW 51001, 'Injected reorder rollback', 1;
+            END
+        """)
+        try:
+            creator.post(reorder, {"revision": course["revision"], "ids": section_ids[::-1]}, HTTPStatus.INTERNAL_SERVER_ERROR)
+            persisted_order(course)
+        finally:
+            sql(sql_container, database, "DROP TRIGGER content.TestReorderRollback;")
+    from threading import Barrier
+    barrier = Barrier(2)
+    cookies = tuple(copy(c) for c in creator.cookies)
+    revision = course["revision"]
+    def reorder_race(ids):
+        session = Session(url)
+        for cookie in cookies:
+            session.cookies.set_cookie(copy(cookie))
+        csrf = session.csrf()
+        barrier.wait(timeout=10)
+        return session.request(reorder, (HTTPStatus.OK, HTTPStatus.CONFLICT), {"revision": revision, "ids": ids}, csrf)
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        results = list(pool.map(reorder_race, (section_ids, section_ids[::-1])))
+    winners = [result for result in results if "revision" in result]
+    losers = [result for result in results if "code" in result]
+    assert len(winners) == len(losers) == 1
+    assert losers[0]["code"] in ("content.stale_revision", "content.concurrent_update")
+    persisted_order(winners[0])
+    course = creator.post(reorder, {"revision": winners[0]["revision"], "ids": section_ids})
+    persisted_order(course)
+    print("PASS: UC-19 sections — swap/back/no-op, lesson reorder/move, race, rollback and persisted positions", flush=True)
     # UC-20: blocks and exercises — the lesson's instruction is its first block.
     greetings = course["sections"][0]["lessons"][0]
     assert len(greetings["blocks"]) == 1 and greetings["blocks"][0]["type"] == "Instruction"
@@ -360,7 +418,22 @@ def verify_workflow(url, env, sql_container, database):
     })
     assert len(course["sections"][1]["lessons"][0]["blocks"]) == 2
     assert course["sections"][1]["lessons"][0]["blocks"][1]["exercise"]["maxPoints"] == 1
-    print("PASS: UC-20 blocks and exercises — instruction block, MCQ, typing, invalid schema rejected", flush=True)
+    for exercise_type, prompt, invalid_object in (
+        ("mcq", {"prompt": "Pick one", "options": [{"id": "a", "text": "A"}, {"id": "b", "text": "B"}]}, {"correctOptionIds": ["z"]}),
+        ("fill-blank", {"prompt": "The cat ___."}, {"acceptedAnswers": []}),
+    ):
+        for answer in (None, [], 42, True, False, {}, invalid_object):
+            creator.post(edit + f"/lessons/{greetings['id']}/exercises", {
+                "revision": course["revision"], "type": exercise_type, "prompt": prompt, "answer": answer,
+            }, HTTPStatus.BAD_REQUEST, "content.invalid_exercise")
+            assert creator.request(STUDIO) == [course], "Invalid exercise changed revision or blocks"
+    course = creator.post(edit + f"/lessons/{greetings['id']}/exercises", {
+        "revision": course["revision"], "type": "fill-blank",
+        "prompt": {"prompt": "The cat ___."}, "answer": {"acceptedAnswers": [["sits"]]},
+    })
+    assert course["sections"][0]["lessons"][0]["blocks"][-1]["schemaVersion"] == "fill-blank/1"
+    assert creator.request(STUDIO) == [course]
+    print("PASS: UC-20 blocks and exercises — instruction, MCQ, fill-blank, typing and invalid answers", flush=True)
     course = creator.post(edit + "/submit", {"revision": course["revision"]})
     assert course["status"] == "InReview" and course["reviewNote"] is None
     assert [lesson["title"] for lesson in course["lessons"]] == ["Greetings", "Farewells"]
