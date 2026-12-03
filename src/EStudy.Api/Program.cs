@@ -163,10 +163,16 @@ sessions.MapPost("", async (StartSessionInput input, ClaimsPrincipal user, IIden
 sessions.MapGet("/{id:guid}", async (Guid id, ClaimsPrincipal user, IIdentityAccess identity, SessionUseCases useCases, CancellationToken ct) =>
     await useCases.GetAsync(await GetActor(user, identity, ct), id, ct));
 var dictionary = api.MapGroup("/dictionary").RequireAuthorization();
-dictionary.MapGet("", async (string? q, int? limit, ClaimsPrincipal user, IIdentityAccess identity, DictionaryUseCases useCases, CancellationToken ct) =>
-    await useCases.SearchAsync(await GetActor(user, identity, ct), q, limit ?? 20, ct));
-dictionary.MapGet("/{id:guid}", async (Guid id, ClaimsPrincipal user, IIdentityAccess identity, DictionaryUseCases useCases, CancellationToken ct) =>
-    await useCases.DetailAsync(await GetActor(user, identity, ct), id, ct));
+dictionary.MapGet("", async (HttpContext context, string? q, int? limit, ClaimsPrincipal user, IIdentityAccess identity, DictionaryUseCases useCases, CancellationToken ct) =>
+{
+    context.Response.Headers.CacheControl = "no-store";
+    return await useCases.SearchAsync(await GetActor(user, identity, ct), q, limit ?? 20, ct);
+});
+dictionary.MapGet("/{id:guid}", async (HttpContext context, Guid id, ClaimsPrincipal user, IIdentityAccess identity, DictionaryUseCases useCases, CancellationToken ct) =>
+{
+    context.Response.Headers.CacheControl = "no-store";
+    return await useCases.DetailAsync(await GetActor(user, identity, ct), id, ct);
+});
 
 var studio = api.MapGroup("/studio/courses").RequireAuthorization();
 studio.MapGet("", async (ClaimsPrincipal user, IIdentityAccess identity, CourseUseCases useCases, CancellationToken ct) => await useCases.OwnAsync(await GetActor(user, identity, ct), ct));

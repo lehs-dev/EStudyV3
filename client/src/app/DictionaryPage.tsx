@@ -5,7 +5,7 @@ import { api, ApiError } from '../shared/api';
 // Mirrors UC-10 VocabularyEntryDto and LearnerVocabularyDto. Do not own a second bank.
 type Sense = { id: string; displayTerm: string; languageCode: string; senseKey: string; meaning: string; partOfSpeech: string | null; ipa: string | null; example: string | null; source: string; licenseCode: string; attribution: string; audioUrl: string | null; audioAccent: string | null; audioSource: string | null; audioLicenseCode: string | null; audioAttribution: string | null };
 type SearchPage = { accountId: string; items: Sense[]; hasMore: boolean };
-type SavedItem = { id: string; entryId: string; stage: number; dueAt: string; addedAt: string; policyVersion: string; isSuspended: boolean };
+type SavedItem = { id: string; entryId: string; stage: number; dueAt: string; addedAt: string; policyVersion: string; isSuspended: boolean; revision: string };
 
 export function DictionaryPage({ accountId, onUnauthorized }: { accountId: string; onUnauthorized: () => void }) {
   const [query, setQuery] = useState('');

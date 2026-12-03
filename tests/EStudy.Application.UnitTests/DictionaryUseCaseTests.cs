@@ -31,7 +31,7 @@ public sealed class DictionaryUseCaseTests
     [Fact]
     public void NormalizesCaseWhitespaceAndUnicode()
     {
-        Assert.Equal("mivora   café", DictionaryQuery.Normalize("  MIVORA   CAFE\u0301  "));
+        Assert.Equal("mivora café", DictionaryQuery.Normalize("  MIVORA   CAFE\u0301  "));
         Assert.Equal(200, DictionaryQuery.Normalize(new string('a', 200)).Length);
         Assert.Throws<UseCaseException>(() => DictionaryQuery.Normalize(new string('a', 201)));
     }
@@ -128,13 +128,36 @@ public sealed class DictionaryUseCaseTests
         Assert.Equal(503, ex.Status);
     }
 
-    private static DictionaryUseCases UseCases(Catalogue catalogue, bool eligible = true) =>
-        new(catalogue, new LearnerOnboarding(new Profiles(eligible)));
+    [Fact]
+    public async Task IncompleteOnboardingCannotReadCatalogue()
+    {
+        var adapter = new Catalogue();
+        var useCases = UseCases(adapter, completed: false);
+        var ex = await Assert.ThrowsAsync<UseCaseException>(() => useCases.SearchAsync(Learner, "mi", 1, default));
+        Assert.Equal((403, "profile.onboarding_required"), (ex.Status, ex.Code));
+        Assert.Equal(0, adapter.Calls);
+    }
 
-    private sealed class Profiles(bool eligible) : ILearningProfileRepository
+    [Fact]
+    public async Task DuplicateSenseIdAndMissingLookaheadRightsFailClosed()
+    {
+        var sense = Sense("1");
+        var adapter = new Catalogue { Rows = [sense, sense] };
+        var useCases = UseCases(adapter);
+        var duplicate = await Assert.ThrowsAsync<UseCaseException>(() => useCases.SearchAsync(Learner, "mi", 1, default));
+        Assert.Equal(503, duplicate.Status);
+        adapter.Rows = [sense, Sense("2") with { Attribution = "" }];
+        var unlicensed = await Assert.ThrowsAsync<UseCaseException>(() => useCases.SearchAsync(Learner, "mi", 1, default));
+        Assert.Equal(503, unlicensed.Status);
+    }
+
+    private static DictionaryUseCases UseCases(Catalogue catalogue, bool eligible = true, bool completed = true) =>
+        new(catalogue, new LearnerOnboarding(new Profiles(eligible, completed)));
+
+    private sealed class Profiles(bool eligible, bool completed) : ILearningProfileRepository
     {
         public Task<bool> CanUseLearnerProfileAsync(Guid userId, CancellationToken ct) => Task.FromResult(eligible);
-        public Task<bool> ExistsAsync(Guid userId, CancellationToken ct) => Task.FromResult(true);
+        public Task<bool> ExistsAsync(Guid userId, CancellationToken ct) => Task.FromResult(completed);
         public Task<LearningProfile?> FindAsync(Guid userId, CancellationToken ct) => throw new NotSupportedException();
         public void Add(LearningProfile profile) => throw new NotSupportedException();
     }

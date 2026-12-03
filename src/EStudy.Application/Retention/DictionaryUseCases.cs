@@ -39,7 +39,8 @@ public static class DictionaryQuery
             query.Any(c => char.IsControl(c) || char.IsSurrogate(c)))
             throw Invalid();
 
-        var normalized = query.Trim().Normalize(NormalizationForm.FormC).ToLowerInvariant();
+        var normalized = string.Join(' ', query.Trim().Normalize(NormalizationForm.FormC)
+            .Split(' ', StringSplitOptions.RemoveEmptyEntries)).ToLowerInvariant();
         if (normalized.Length is < 1 or > MaxLength ||
             !normalized.Any(char.IsLetter) ||
             normalized.Any(c => !char.IsLetterOrDigit(c) &&

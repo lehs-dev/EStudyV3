@@ -9,6 +9,7 @@ def verify(browser, base, width):
     actor = "fixture-learner"
     writes = []
     bank = {}
+    stale = False
     senses = [
         {"id": "00000000-0000-0000-0000-000000000001", "displayTerm": "Mivora",
          "meaning": "Synthetic sense one", "partOfSpeech": "noun", "ipa": "/mɪˈvɔːrə/",
@@ -41,10 +42,13 @@ def verify(browser, base, width):
             body = request.post_data_json
             assert body == {"expectedAccountId": actor}
             assert entry_id == senses[0]["id"]
+            if stale:
+                route.fulfill(status=409, json={"title": "Account changed. Reload before saving.", "code": "retention.account_changed"})
+                return
             writes.append((actor, entry_id))
             item = bank.setdefault((actor, entry_id), {"id": "fixture-bank-item", "entryId": entry_id,
                 "stage": 0, "dueAt": "2026-12-03T00:00:00Z", "addedAt": "2026-12-03T00:00:00Z",
-                "policyVersion": "srs.p05.v1", "isSuspended": False})
+                "policyVersion": "P-05/v1", "isSuspended": False, "revision": "fixture-rev"})
             route.fulfill(json=item)
         elif path.startswith("/media/"):
             route.fulfill(status=404)
@@ -102,6 +106,11 @@ def verify(browser, base, width):
     expect(dictionary.get_by_text("Đã lưu đúng nghĩa này vào kho cá nhân.")).to_be_visible()
     assert writes == [(actor, senses[0]["id"])] * 2
     assert len(bank) == 1, "Mock contract returns the same sense bank row on retry"
+    stale = True
+    save.click()
+    expect(dictionary.get_by_role("alert")).to_have_text("Account changed. Reload before saving.")
+    expect(dictionary.get_by_text("Đã lưu đúng nghĩa này vào kho cá nhân.")).not_to_be_visible()
+    assert len(bank) == 1 and len(writes) == 2
     dictionary.get_by_role("button", name="Mivora — Synthetic sense two").click()
     audio = dictionary.locator("audio")
     expect(audio).to_be_visible()
