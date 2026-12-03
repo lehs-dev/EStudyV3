@@ -20,7 +20,7 @@ internal sealed class VocabularyStore(StudyDbContext db) : IVocabularyRepository
     {
         var query = db.Set<VocabularyEntry>().AsNoTracking().Where(e => e.RetiredAt == null);
         if (normalizedPrefix is not null) query = query.Where(e => e.NormalizedTerm.StartsWith(normalizedPrefix));
-        var rows = await query.OrderBy(e => e.NormalizedTerm).ThenBy(e => e.LanguageCode).ThenBy(e => e.Id)
+        var rows = await query.OrderBy(e => e.NormalizedTerm).ThenBy(e => e.LanguageCode).ThenBy(e => e.SenseKey).ThenBy(e => e.Id)
             .Skip(skip).Take(take).ToListAsync(ct);
         return rows.Select(VocabularyUseCases.ToDto).ToArray();
     }

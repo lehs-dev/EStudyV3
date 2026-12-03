@@ -5,7 +5,7 @@ namespace EStudy.Domain.Retention;
 // UC-10 creates this aggregate; UC-11 owns review transitions and logs.
 public sealed class LearnerVocabulary
 {
-    public const string InitialPolicyVersion = "srs.p05.v1";
+    public const string InitialPolicyVersion = "P-05/v1";
     private LearnerVocabulary() { }
     public Guid Id { get; private set; }
     public Guid UserId { get; private set; }
@@ -16,7 +16,7 @@ public sealed class LearnerVocabulary
     public DateTimeOffset? LastReviewedAt { get; private set; }
     public bool IsSuspended { get; private set; }
     public string PolicyVersion { get; private set; } = null!;
-    public Guid Rev { get; private set; }
+    public Guid Revision { get; private set; }
 
     public static LearnerVocabulary Add(Guid id, Guid userId, VocabularyEntry entry, Guid revision, DateTimeOffset now)
     {
@@ -28,7 +28,7 @@ public sealed class LearnerVocabulary
         return new LearnerVocabulary
         {
             Id = id, UserId = userId, EntryId = entry.Id, Stage = schedule.Stage,
-            DueAt = schedule.DueAt, AddedAt = schedule.DueAt, PolicyVersion = InitialPolicyVersion, Rev = revision
+            DueAt = schedule.DueAt, AddedAt = schedule.DueAt, PolicyVersion = InitialPolicyVersion, Revision = revision
         };
     }
 }

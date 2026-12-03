@@ -5,11 +5,11 @@ import { api, ApiError } from '../shared/api';
 type Entry = {
   id: string; displayTerm: string; languageCode: string; senseKey: string; meaning: string;
   partOfSpeech: string | null; ipa: string | null; example: string | null;
-  source: string; licenseCode: string; attribution: string;
+  source: string; licenseCode: string; attribution: string; licenseEvidence: string;
   audioUrl: string | null; audioAccent: string | null; audioSource: string | null;
-  audioLicenseCode: string | null; audioAttribution: string | null;
+  audioLicenseCode: string | null; audioAttribution: string | null; audioLicenseEvidence: string | null;
 };
-type Item = { id: string; entryId: string; stage: number; dueAt: string; addedAt: string; policyVersion: string; isSuspended: boolean };
+type Item = { id: string; entryId: string; stage: number; dueAt: string; addedAt: string; policyVersion: string; isSuspended: boolean; revision: string };
 type BankItem = { item: Item; entry: Entry | null };
 type Page<T> = { accountId: string; items: T[]; hasMore: boolean };
 
@@ -40,7 +40,7 @@ export function VocabularyPage({ accountId, onUnauthorized }: { accountId: strin
     const abort = new AbortController();
     setEntries(null); setError('');
     void api<Page<Entry>>('/vocabulary/entries?q=' + encodeURIComponent(prefix) + '&page=' + page, undefined, abort.signal)
-      .then(value => { if (!abort.signal.aborted && value.accountId === accountId) setEntries(value); })
+      .then(value => { if (!abort.signal.aborted) { if (value.accountId === accountId) setEntries(value); else unauthorizedRef.current(); } })
       .catch(e => { if (!abort.signal.aborted) fail(e); });
     return () => abort.abort();
   }, [accountId, prefix, page, reload]);
@@ -48,13 +48,13 @@ export function VocabularyPage({ accountId, onUnauthorized }: { accountId: strin
     const abort = new AbortController();
     setBank(null);
     void api<Page<BankItem>>('/vocabulary?page=' + bankPage, undefined, abort.signal)
-      .then(value => { if (!abort.signal.aborted && value.accountId === accountId) setBank(value); })
+      .then(value => { if (!abort.signal.aborted) { if (value.accountId === accountId) setBank(value); else unauthorizedRef.current(); } })
       .catch(e => { if (!abort.signal.aborted) fail(e); });
     return () => abort.abort();
   }, [accountId, bankPage, reload]);
 
   const choose = (entry: Entry) => { setSelected(entry); setRecall(false); setAudioError(false); setNotice(''); };
-  const search = (e: FormEvent) => { e.preventDefault(); setPage(1); setPrefix(query.trim()); setSelected(null); setReload(x => x + 1); };
+  const search = (e: FormEvent) => { e.preventDefault(); setPage(1); setPrefix(query.trim()); setSelected(null); setRecall(false); setReload(x => x + 1); };
   const add = async () => {
     if (!selected || savingRef.current) return;
     savingRef.current = true; setSaving(true); setError(''); setNotice('');
@@ -74,15 +74,15 @@ export function VocabularyPage({ accountId, onUnauthorized }: { accountId: strin
     {notice && <p role="status" className="notice">{notice}</p>}
     <form className="panel" onSubmit={search}>
       <label>Tìm từ<input type="search" maxLength={200} value={query} onChange={e => setQuery(e.target.value)} /></label>
-      <button>Tìm</button>
+      <button disabled={saving}>Tìm</button>
     </form>
     {!entries && !error && <p role="status">Đang tải mục từ…</p>}
     {entries && !entries.items.length && <p>Không có mục từ phù hợp.</p>}
-    {entries && <><ul>{entries.items.map(e => <li key={e.id}>
+    {entries && !recall && <><ul>{entries.items.map(e => <li key={e.id}>
       <button type="button" className="secondary" disabled={saving} onClick={() => choose(e)}>{e.displayTerm} · {e.partOfSpeech ?? e.senseKey} · {e.meaning}</button>
     </li>)}</ul><div className="actions">
-      <button className="secondary" disabled={page === 1} onClick={() => { setPage(p => p - 1); setSelected(null); }}>Trang trước</button>
-      <button className="secondary" disabled={!entries.hasMore} onClick={() => { setPage(p => p + 1); setSelected(null); }}>Trang sau</button>
+      <button className="secondary" disabled={saving || page === 1} onClick={() => { setPage(p => p - 1); setSelected(null); }}>Trang trước</button>
+      <button className="secondary" disabled={saving || !entries.hasMore} onClick={() => { setPage(p => p + 1); setSelected(null); }}>Trang sau</button>
     </div></>}
     {selected && <article className="panel" aria-label="Chi tiết mục từ">
       <h3>{selected.displayTerm} · {selected.partOfSpeech ?? selected.senseKey}</h3>
@@ -91,7 +91,7 @@ export function VocabularyPage({ accountId, onUnauthorized }: { accountId: strin
         <p>{selected.meaning}</p>
         <p>IPA: {selected.ipa ?? 'Chưa có phiên âm'}</p>
         {selected.example && <p>{selected.example}</p>}
-        {selected.audioUrl && !audioError ? <audio key={selected.id} controls preload="none" src={selected.audioUrl} onError={() => setAudioError(true)} aria-label={'Phát âm ' + selected.displayTerm} /> : <p>Chưa có audio khả dụng.</p>}
+        {selected.audioUrl && /^\/api\/v1\/media\/[0-9a-f-]{36}$/i.test(selected.audioUrl) && !audioError ? <audio key={selected.id} controls preload="none" src={selected.audioUrl} onError={() => setAudioError(true)} aria-label={'Phát âm ' + selected.displayTerm} /> : <p>Chưa có audio khả dụng.</p>}
         {selected.audioUrl && <p className="muted">Audio {selected.audioAccent ?? ''}: {selected.audioAttribution} · {selected.audioLicenseCode} · {selected.audioSource}</p>}
         <p className="muted">Nguồn: {selected.source} · {selected.licenseCode} · {selected.attribution}</p>
       </>}
@@ -100,12 +100,12 @@ export function VocabularyPage({ accountId, onUnauthorized }: { accountId: strin
     <h2>Kho từ cá nhân</h2>
     {!bank && !error && <p role="status">Đang tải kho…</p>}
     {bank && !bank.items.length && <p>Kho từ đang trống.</p>}
-    {bank && <><ul>{bank.items.map(({ item, entry }) => <li key={item.id}>
+    {bank && !recall && <><ul>{bank.items.map(({ item, entry }) => <li key={item.id}>
       {entry ? <button type="button" className="secondary" disabled={saving} onClick={() => choose(entry)}>{entry.displayTerm} · {entry.meaning}</button> : <span>Mục từ không còn khả dụng</span>}
       <p>Stage {item.stage} · Đến hạn {new Date(item.dueAt).toLocaleString('vi-VN')}</p>
     </li>)}</ul><div className="actions">
-      <button className="secondary" disabled={bankPage === 1} onClick={() => setBankPage(p => p - 1)}>Kho: trang trước</button>
-      <button className="secondary" disabled={!bank.hasMore} onClick={() => setBankPage(p => p + 1)}>Kho: trang sau</button>
+      <button className="secondary" disabled={saving || bankPage === 1} onClick={() => setBankPage(p => p - 1)}>Kho: trang trước</button>
+      <button className="secondary" disabled={saving || !bank.hasMore} onClick={() => setBankPage(p => p + 1)}>Kho: trang sau</button>
     </div></>}
   </section>;
 }

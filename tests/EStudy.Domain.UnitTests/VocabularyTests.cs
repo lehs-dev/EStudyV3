@@ -8,8 +8,9 @@ public sealed class VocabularyTests
     private static VocabularyEntry Entry(string sense = "noun-1", string? license = "test-only",
         string? audioUrl = null, string? audioLicense = null) =>
         VocabularyEntry.Create(Guid.NewGuid(), "EN", sense, "Bank", "Synthetic meaning",
-            "Synthetic fixture (not for import)", license!, "Test fixture", Guid.NewGuid(), ipa: "bæŋk",
+            "Synthetic fixture (not for import)", license!, "Test fixture", "synthetic evidence", Guid.NewGuid(), ipa: "bæŋk",
             audioUrl: audioUrl, audioSource: audioUrl is null ? null : "Test source",
+            audioAccent: audioUrl is null ? null : "US", audioLicenseEvidence: audioUrl is null ? null : "synthetic evidence",
             audioLicenseCode: audioLicense, audioAttribution: audioUrl is null ? null : "Test fixture");
 
     [Fact]
@@ -43,7 +44,7 @@ public sealed class VocabularyTests
     [Fact]
     public void AudioRequiresItsOwnLicense() =>
         Assert.Equal("retention.invalid_audio_license", Assert.Throws<DomainException>(() =>
-            Entry(audioUrl: "https://example.invalid/test.ogg")).Code);
+            Entry(audioUrl: "/api/v1/media/33333333-3333-3333-3333-333333333333")).Code);
 
     [Fact]
     public void AudioCannotUseAnUnsafeScheme() =>
