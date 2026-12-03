@@ -1,0 +1,43 @@
+using System.Text.Json;
+using EStudy.Application.Content;
+
+namespace EStudy.Infrastructure.Persistence;
+
+internal sealed class GovernanceAuditLog
+{
+    private GovernanceAuditLog() { }
+
+    internal GovernanceAuditLog(CourseReviewAudit audit)
+    {
+        Id = Guid.NewGuid();
+        ActorId = audit.ActorId;
+        Action = audit.Action switch
+        {
+            CourseReviewAction.Approve => "content.review.approve",
+            CourseReviewAction.Return => "content.review.return",
+            CourseReviewAction.Publish => "content.publish",
+            _ => throw new ArgumentOutOfRangeException(nameof(audit))
+        };
+        TargetType = "CourseVersion";
+        TargetId = audit.VersionId;
+        Outcome = "Succeeded";
+        OccurredAt = audit.OccurredAt;
+        CorrelationId = audit.Revision.ToString("D");
+        SafeDetails = JsonSerializer.Serialize(new
+        {
+            reviewRequestId = audit.ReviewRequestId,
+            expectedRevision = audit.ExpectedRevision,
+            revision = audit.Revision
+        });
+    }
+
+    public Guid Id { get; private set; }
+    public Guid? ActorId { get; private set; }
+    public string Action { get; private set; } = null!;
+    public string TargetType { get; private set; } = null!;
+    public Guid? TargetId { get; private set; }
+    public string Outcome { get; private set; } = null!;
+    public DateTimeOffset OccurredAt { get; private set; }
+    public string CorrelationId { get; private set; } = null!;
+    public string? SafeDetails { get; private set; }
+}

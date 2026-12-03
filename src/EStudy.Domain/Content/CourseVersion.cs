@@ -34,7 +34,21 @@ public sealed class CourseVersion
     public IReadOnlyList<Lesson> Lessons => _lessons.AsReadOnly();
     public IReadOnlyList<Topic> Topics => _topics.AsReadOnly();
     public IReadOnlyList<ReviewRequest> ReviewRequests => _reviewRequests.AsReadOnly();
+    public Guid? OpenReviewRequestId => OpenReviewRequest?.Id;
+    public Guid? ApprovedReviewRequestId => ApprovedReviewRequest?.Id;
     public Section? DefaultSection => _sections.FirstOrDefault(s => s.IsDefault);
+
+    private ReviewRequest? LatestReviewRequest => _reviewRequests.MaxBy(request => request.Round);
+    private ReviewRequest? OpenReviewRequest =>
+        Status == PublicationStatus.InReview && LatestReviewRequest is { Status: ReviewRequestStatus.Open } request
+        && request.CourseVersionId == Id && request.SubmittedRevision == Revision && request.Revision == Revision
+            ? request : null;
+    private ReviewRequest? ApprovedReviewRequest =>
+        Status == PublicationStatus.Approved && LatestReviewRequest is { Status: ReviewRequestStatus.Approved } request
+        && request.CourseVersionId == Id && request.Revision == Revision && request.DecidedAt.HasValue
+        && request.DecidedBy is { } reviewer && reviewer == ReviewerId && IsIndependent(reviewer)
+        && request.Reason is null && ReviewNote is null
+            ? request : null;
 
     public static CourseVersion Create(Guid courseId, Guid versionId, Guid authorId, string title, ProficiencyLevel level, Guid revision,
         string? summary = null, string? objective = null, IReadOnlyList<Topic>? topics = null)
@@ -263,35 +277,37 @@ public sealed class CourseVersion
         Status = PublicationStatus.InReview; ReviewNote = null; ReviewerId = null; Revision = revision;
     }
 
-    public void Approve(Guid reviewer, Guid revision, DateTimeOffset now)
+    public void Approve(Guid reviewer, Guid revision, DateTimeOffset now, Guid? requestId = null)
     {
         RequireReview(reviewer); CheckRevision(revision);
-        CloseReview(reviewer, null, revision, now);
-        Status = PublicationStatus.Approved; ReviewerId = reviewer; Revision = revision;
+        RequireReviewRequest(OpenReviewRequest, requestId).Decide(reviewer, null, revision, now);
+        Status = PublicationStatus.Approved; ReviewerId = reviewer; ReviewNote = null; Revision = revision;
     }
 
-    public void RequestChanges(Guid reviewer, string note, Guid revision, DateTimeOffset now)
+    public void RequestChanges(Guid reviewer, string note, Guid revision, DateTimeOffset now, Guid? requestId = null)
     {
         RequireReview(reviewer); var validated = Required(note, 2000); CheckRevision(revision);
-        CloseReview(reviewer, validated, revision, now);
+        // A legacy return lets the author resubmit without fabricating a historical round.
+        if (_reviewRequests.Count > 0 || requestId.HasValue)
+            RequireReviewRequest(OpenReviewRequest, requestId).Decide(reviewer, validated, revision, now);
         Status = PublicationStatus.ChangesRequested; ReviewNote = validated; ReviewerId = reviewer; Revision = revision;
     }
 
-    private void CloseReview(Guid reviewer, string? reason, Guid revision, DateTimeOffset now)
+    private ReviewRequest RequireReviewRequest(ReviewRequest? current, Guid? requestId)
     {
-        // M0 stored only the current status/reviewer/note, not a submission
-        // timestamp or round. A legacy InReview can still be decided without
-        // fabricating a submission. Once tracked, every decision closes its round.
-        if (_reviewRequests.Count == 0) return;
-        var open = _reviewRequests.SingleOrDefault(r => r.Status == ReviewRequestStatus.Open)
-            ?? throw new DomainException("content.invalid_transition", "No open review request.");
-        open.Decide(reviewer, reason, revision, now);
+        if (_reviewRequests.Count == 0 && !requestId.HasValue)
+            throw new DomainException("content.review_round_required", "Submit the version for a new review round.");
+        if (current is null || (requestId.HasValue && requestId.Value != current.Id))
+            throw new DomainException("content.review_request_mismatch", "The review request does not match the current version.");
+        return current;
     }
 
-    public void Publish(DateTimeOffset now, Guid revision)
+    public void Publish(Guid publisher, DateTimeOffset now, Guid revision, Guid? requestId = null)
     {
         if (Status != PublicationStatus.Approved) throw new DomainException("content.invalid_transition", "Approval is required before publication.");
+        if (!IsIndependent(publisher)) throw new DomainException("content.self_publish", "Contributors cannot publish this content.");
         CheckRevision(revision);
+        RequireReviewRequest(ApprovedReviewRequest, requestId);
         Status = PublicationStatus.Published; PublishedAt = now; Revision = revision;
     }
 
@@ -303,8 +319,11 @@ public sealed class CourseVersion
     private void RequireReview(Guid reviewer)
     {
         if (Status != PublicationStatus.InReview) throw new DomainException("content.invalid_transition", "Version is not under review.");
-        if (reviewer == Guid.Empty || reviewer == AuthorId) throw new DomainException("content.self_review", "Authors cannot review their own content.");
+        if (!IsIndependent(reviewer)) throw new DomainException("content.self_review", "Contributors cannot review this content.");
     }
+
+    private bool IsIndependent(Guid actor) => actor != Guid.Empty && actor != AuthorId
+        && !_reviewRequests.Any(request => request.SubmittedBy == actor);
     private void CheckRevision(Guid revision)
     {
         if (revision == Guid.Empty || revision == Revision) throw new DomainException("content.invalid_revision", "A new revision is required.");

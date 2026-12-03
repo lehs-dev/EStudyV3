@@ -9,7 +9,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        suite: [review, upgrade, m0]
+        suite: [review, upgrade, m0, publication]
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-dotnet@v4
@@ -44,11 +44,11 @@ jobs:
             python3 tests/uc23_upgrade.py --sql-container "$container" --database "$database"
           else
             dotnet ef database update --project src/EStudy.Infrastructure --startup-project src/EStudy.Api --context StudyDbContext --configuration Release --no-build
-            if [ "$SUITE" = review ]; then
-              python3 tests/uc23_review_rounds.py --sql-container "$container" --database "$database"
-            else
-              python3 tests/m0_workflow.py --sql-container "$container" --database "$database"
-            fi
+            case "$SUITE" in
+              review) python3 tests/uc23_review_rounds.py --sql-container "$container" --database "$database" ;;
+              publication) python3 tests/uc27_publication_audit.py --sql-container "$container" --database "$database" ;;
+              m0) python3 tests/m0_workflow.py --sql-container "$container" --database "$database" ;;
+            esac
           fi
       - name: Stop isolated containers
         if: always()

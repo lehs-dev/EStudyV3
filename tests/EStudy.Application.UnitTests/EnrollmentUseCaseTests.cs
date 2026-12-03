@@ -130,7 +130,7 @@ public sealed class EnrollmentUseCaseTests
         course.AddLesson(Guid.NewGuid(), "Hello", "Say hello", Guid.NewGuid(), null, Guid.NewGuid(), Guid.NewGuid());
         course.SubmitForReview(Guid.NewGuid(), Guid.NewGuid(), DateTimeOffset.UnixEpoch);
         course.Approve(Guid.NewGuid(), Guid.NewGuid(), DateTimeOffset.UnixEpoch);
-        course.Publish(DateTimeOffset.UnixEpoch, Guid.NewGuid());
+        course.Publish(Guid.NewGuid(), DateTimeOffset.UnixEpoch, Guid.NewGuid());
         return course;
     }
 

@@ -6,6 +6,7 @@ from http import HTTPStatus as H
 import json
 import os
 from pathlib import Path
+import re
 import subprocess
 import tempfile
 import time
@@ -13,7 +14,7 @@ import unicodedata
 from urllib.error import HTTPError
 from urllib.parse import urlencode
 from urllib.request import Request, urlopen
-from uuid import uuid4
+from uuid import UUID, uuid4
 
 from m0_workflow import Session, run_api, require_isolated_db, confirm_registration, complete_profile, seed_roles
 from uc01_registration import credentials, register, sql
@@ -46,6 +47,90 @@ def is_session_start(request, mode, force_new):
         return False
     body = request.post_data_json
     return body["mode"] == mode and body["forceNew"] is force_new
+
+
+def verify_populated_upgrade(env, opts, state):
+    # Recreate the real, API-authored snapshot at the historical schema in a
+    # second database. Copy fixture identities without credentials and leave
+    # the main acceptance database, including its review audits, untouched.
+    source_db = opts.database
+    upgrade_db = "EStudyM0UC07Upgrade_" + uuid4().hex
+    connection = env.get("ConnectionStrings__StudyDb")
+    if not re.fullmatch(r"EStudyM0[A-Za-z0-9_]{1,120}", source_db) or not connection:
+        raise SystemExit("Configure an explicit SQL Server connection to an isolated EStudyM0 test database.")
+    upgrade_env = env | {"ConnectionStrings__StudyDb": f"{connection.rstrip(';')};Initial Catalog={upgrade_db}"}
+    require_isolated_db(upgrade_env, upgrade_db)
+    sql(opts.sql_container, "master", f"IF DB_ID(N'{upgrade_db}') IS NOT NULL THROW 51009, 'Upgrade database already exists.', 1;")
+
+    root = Path(__file__).resolve().parents[1]
+
+    def migrate(target=None):
+        cmd = ["dotnet", "ef", "database", "update"] + ([target] if target else []) + [
+            "--project", "src/EStudy.Infrastructure", "--startup-project", "src/EStudy.Api",
+            "--context", "StudyDbContext", "--configuration", "Release", "--no-build",
+        ]
+        subprocess.run(cmd, cwd=root, env=upgrade_env, check=True, timeout=90)
+
+    migrate("20261203072735_AddSessionActivitySnapshots")
+    session_id = UUID(state["id"])
+    enrollment_id = UUID(state["enrollmentId"])
+    version_id = UUID(state["courseVersionId"])
+    lesson_id = UUID(state["lessonId"])
+    source = f"[{source_db}]"
+    # Explicit projections use only columns present in AddSessionActivitySnapshots.
+    projections = (
+        ("dbo.AspNetUsers", "Id UserName NormalizedUserName Email NormalizedEmail EmailConfirmed PhoneNumberConfirmed "
+         "TwoFactorEnabled LockoutEnabled AccessFailedCount", f"Id IN (SELECT AuthorId FROM {source}.content.CourseVersions "
+         f"WHERE Id='{version_id}' UNION SELECT ReviewerId FROM {source}.content.CourseVersions WHERE Id='{version_id}' "
+         f"UNION SELECT UserId FROM {source}.learning.Enrollments WHERE Id='{enrollment_id}')"),
+        ("content.CourseVersions", "Id CourseId AuthorId Number Title Level Status ReviewNote ReviewerId PublishedAt Revision "
+         "Summary Objective", f"Id='{version_id}'"),
+        ("content.Sections", "Id CourseVersionId Title Objective Position IsDefault",
+         f"Id IN (SELECT SectionId FROM {source}.content.Lessons WHERE Id='{lesson_id}')"),
+        ("content.Lessons", "Id CourseVersionId SectionId Title Position", f"Id='{lesson_id}'"),
+        ("content.ContentBlocks", "Id LessonId Type Position Payload SchemaVersion", f"LessonId='{lesson_id}'"),
+        ("content.Exercises", "Id BlockId EvaluatorVersion AnswerJson Feedback Required MaxPoints",
+         f"BlockId IN (SELECT Id FROM {source}.content.ContentBlocks WHERE LessonId='{lesson_id}')"),
+        ("learning.Enrollments", "Id UserId CourseVersionId Status EnrolledAt EndedAt Revision", f"Id='{enrollment_id}'"),
+        ("learning.Sessions", "Id EnrollmentId CourseVersionId LessonId Mode Status Cursor EffectivePassThreshold "
+         "ThresholdSource LessonTitle LessonInstruction StartRequestKey StartPayloadHash StartedAt LastActivityAt PausedAt "
+         "UpdatedAt CompletedAt EndedAt Revision AttemptSelection IdleTimeoutSeconds SnapshotVersion", f"Id='{session_id}'"),
+        ("learning.SessionActivities", "SessionId BlockId ExerciseId Position Type Payload SchemaVersion EvaluatorVersion "
+         "AnswerJson Feedback Required MaxPoints", f"SessionId='{session_id}'"),
+        ("learning.SessionStartRequests", "Id EnrollmentId RequestKey SessionId PayloadHash CreatedAt", f"SessionId='{session_id}'"),
+    )
+    inserts = []
+    comparisons = []
+    binary_columns = {"Payload", "AnswerJson", "Feedback", "StartRequestKey", "StartPayloadHash", "RequestKey", "PayloadHash"}
+    for table, columns, predicate in projections:
+        names = ", ".join(f"[{name}]" for name in columns.split())
+        inserts.append(f"INSERT {table} ({names}) SELECT {names} FROM {source}.{table} WHERE {predicate};")
+        values = ", ".join(f"CONVERT(varbinary(max), [{name}])" if name in binary_columns else f"[{name}]"
+                           for name in columns.split())
+        historical = f"SELECT {values} FROM {table}"
+        original = f"SELECT {values} FROM {source}.{table} WHERE {predicate}"
+        comparisons.append(f"IF EXISTS ({historical} EXCEPT {original}) OR EXISTS ({original} EXCEPT {historical}) "
+                           f"THROW 51010, 'Historical projection changed for {table}.', 1;")
+
+    sql(opts.sql_container, upgrade_db, "\n".join([
+        "SET XACT_ABORT ON;",
+        "IF OBJECT_ID(N'learning.AnswerSubmissions') IS NOT NULL OR OBJECT_ID(N'learning.SessionCompletions') IS NOT NULL "
+        "THROW 51011, 'Expected the pre-UC07 schema.', 1;",
+        "BEGIN TRANSACTION;", *inserts, *comparisons,
+        f"IF (SELECT COUNT(*) FROM learning.SessionActivities WHERE SessionId='{session_id}') <> 4 OR "
+        f"(SELECT COUNT(*) FROM learning.SessionStartRequests WHERE SessionId='{session_id}') <> 1 "
+        "THROW 51012, 'Expected the four saved activities and original start request.', 1;",
+        "COMMIT TRANSACTION;",
+    ]))
+    migrate()
+    sql(opts.sql_container, upgrade_db, "\n".join([
+        *comparisons,
+        "IF EXISTS (SELECT 1 FROM learning.AnswerSubmissions) OR EXISTS (SELECT 1 FROM learning.SessionCompletions) "
+        "OR EXISTS (SELECT 1 FROM learning.SessionAssistance) "
+        "THROW 51013, 'Upgrade invented attempts, completions or assistance.', 1;",
+    ]))
+    print("PASS populated UC07 upgrade: copied API snapshot, exercise rubrics, revision and start history preserved", flush=True)
+
 
 def browser(learner, title, completion_title, screenshot_dir):
     from playwright.sync_api import sync_playwright, expect
@@ -369,20 +454,8 @@ def verify(url, env, opts):
     # A real exercise belonging to a different pinned lesson, not merely a random UUID.
     other = learner.post("/sessions", {"enrollmentId":enrollment["id"],"lessonId":other_lesson,"mode":"Study","requestKey":str(uuid4()),"forceNew":False})
     other_exercise = next(a["exerciseId"] for a in other["activities"] if a["type"] == "Exercise")
-    # Test additive migration over a populated pre-UC07 snapshot. The DB is
-    # isolated; verify the entire answer table is empty before reverting only
-    # the new migration, then reapply it. No production DB or attempt deletion.
-    sql(opts.sql_container, opts.database, "IF EXISTS (SELECT 1 FROM learning.AnswerSubmissions) THROW 51009, 'Test requires no pre-existing attempts', 1;")
-    root = Path(__file__).resolve().parents[1]
-    def migrate(target=None):
-        cmd = ["dotnet","ef","database","update"] + ([target] if target else []) + [
-            "--project","src/EStudy.Infrastructure","--startup-project","src/EStudy.Api","--context","StudyDbContext","--configuration","Release","--no-build"]
-        subprocess.run(cmd, cwd=root, env=env, check=True, timeout=90)
-    migrate("20261203072735_AddSessionActivitySnapshots")
-    sql(opts.sql_container, opts.database, f"IF OBJECT_ID('learning.AnswerSubmissions') IS NOT NULL OR (SELECT COUNT(*) FROM learning.SessionActivities WHERE SessionId='{sid}') <> 4 THROW 51010, 'Pre-UC07 snapshot not preserved', 1;")
-    migrate()
+    verify_populated_upgrade(env, opts, state)
     assert learner.request(route) == state
-    print("PASS populated UC07 upgrade: snapshot, revision and start history preserved", flush=True)
     serialized = json.dumps(state, ensure_ascii=False)
     for secret in ("correctOptionIds","acceptedAnswers","UC07 feedback secret","Tạm biệt."):
         assert secret not in serialized

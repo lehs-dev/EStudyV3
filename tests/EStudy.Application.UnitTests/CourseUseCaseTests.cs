@@ -297,16 +297,57 @@ public sealed class CourseUseCaseTests
         Assert.Equal("Read again.", result.Lessons[0].Blocks[1].Payload.GetProperty("text").GetString());
         Assert.Equal(3, store.Commits);
     }
+    [Fact]
+    public async Task IndependentApprovalAndPublicationStageOneAuditPerAcceptedRevision()
+    {
+        var store = new Store();
+        var service = Service(store);
+        var author = Creator();
+        var admin = new Actor(Guid.NewGuid(), new HashSet<string> { Permissions.AdminAccess, Permissions.Approve, Permissions.Publish });
+        var course = await service.CreateAsync(author, "Travel", "A1", default);
+        course = await service.AddLessonAsync(author, course.Id, course.Revision, "Hello", "Say hello", default);
+        course = await service.SubmitAsync(author, course.Id, course.Revision, default);
+        var submittedRevision = course.Revision;
+        var round = Assert.Single(store.Course!.ReviewRequests).Id;
+
+        var wrongRound = await Assert.ThrowsAsync<UseCaseException>(() =>
+            service.ApproveAsync(admin, course.Id, submittedRevision, default, Guid.NewGuid()));
+        Assert.Equal("content.review_request_mismatch", wrongRound.Code);
+        Assert.Empty(store.Reviews);
+
+        var approved = await service.ApproveAsync(admin, course.Id, submittedRevision, default, round);
+        var approval = Assert.Single(store.Reviews);
+        Assert.Equal((admin.Id, CourseReviewAction.Approve, course.Id, round, submittedRevision, approved.Revision),
+            (approval.ActorId, approval.Action, approval.VersionId, approval.ReviewRequestId!.Value, approval.ExpectedRevision, approval.Revision));
+        var dualRoleAuthor = new Actor(author.Id, admin.Permissions);
+        var denied = await Assert.ThrowsAsync<UseCaseException>(() =>
+            service.PublishAsync(dualRoleAuthor, course.Id, approved.Revision, default, round));
+        Assert.Equal("content.self_publish", denied.Code);
+        Assert.Single(store.Reviews);
+
+        var published = await service.PublishAsync(admin, course.Id, approved.Revision, default, round);
+        Assert.Equal(5, store.Commits);
+        Assert.Collection(store.Reviews, item => Assert.Equal(approval, item), item =>
+        {
+            Assert.Equal(CourseReviewAction.Publish, item.Action);
+            Assert.Equal(approved.Revision, item.ExpectedRevision);
+            Assert.Equal(published.Revision, item.Revision);
+            Assert.Equal(round, item.ReviewRequestId);
+        });
+    }
+
     private static Actor Creator() => new(Guid.NewGuid(), new HashSet<string> { Permissions.Create });
-    private static CourseUseCases Service(Store store) => new(store, store, store, TimeProvider.System);
-    private sealed class Store : ICourseRepository, ICourseQueries, IUnitOfWork
+    private static CourseUseCases Service(Store store) => new(store, store, store, TimeProvider.System, store);
+    private sealed class Store : ICourseRepository, ICourseQueries, IUnitOfWork, ICourseReviewAuditWriter
     {
         public CourseVersion? Course { get; private set; }
         public int Commits { get; private set; }
         public CatalogFilter? LastFilter { get; private set; }
         public CatalogPage Page { get; } = new([], 0, 1, 30, 0);
         public CoursePreview? Preview { get; set; }
+        public List<CourseReviewAudit> Reviews { get; } = [];
         public void Add(CourseVersion version) => Course = version;
+        public void Add(CourseReviewAudit audit) => Reviews.Add(audit);
         public Task<CourseVersion?> FindAsync(Guid id, CancellationToken ct) => Task.FromResult(Course?.Id == id ? Course : null);
         public Task CommitAsync(CancellationToken ct) { Commits++; return Task.CompletedTask; }
         public Task CommitReorderAsync(Guid courseId, CancellationToken ct) { Commits++; return Task.CompletedTask; }

@@ -243,15 +243,37 @@ def verify(options, env):
         if options.screenshot_dir:
             options.screenshot_dir.mkdir(parents=True, exist_ok=True)
             detail.screenshot(path=options.screenshot_dir / "admin-review-round-1280.png")
+
+        # Restore the existing admin grants and exercise both mutations via the
+        # already-open browser session. The request must carry the selected round.
+        seed_roles(env, creator_login["email"], admin_login["email"])
+        page.get_by_role("button", name="Làm mới", exact=True).click()
+        queue.get_by_role("button", name="Xem chi tiết A UC26 pending").click()
+        with page.expect_response(lambda response: response.request.method == "POST"
+                                  and response.url.endswith(f"/api/v1{ADMIN}/{resubmitted['id']}/approve")) as approval:
+            page.get_by_role("button", name="Phê duyệt", exact=True).click()
+        assert approval.value.ok
+        assert approval.value.request.post_data_json["reviewRequestId"] == row["reviewRequestId"]
+        queue.get_by_label("Trạng thái").select_option("Approved")
+        queue.get_by_role("button", name="Xem chi tiết A UC26 pending").click()
+        expect(detail).to_contain_text("Vòng duyệt 2")
+        with page.expect_response(lambda response: response.request.method == "POST"
+                                  and response.url.endswith(f"/api/v1{ADMIN}/{resubmitted['id']}/publish")) as publication:
+            page.get_by_role("button", name="Xuất bản", exact=True).click()
+        assert publication.value.ok
+        assert publication.value.request.post_data_json["reviewRequestId"] == row["reviewRequestId"]
+        assert guest.request(f"/catalog/{resubmitted['id']}")["title"] == "A UC26 pending"
+        expect(queue.get_by_role("button", name="Xem chi tiết A UC26 pending")).to_have_count(0)
+
         revoke(options, "content.review")
         assert_denied(admin, current_route)
-        assert set(admin.request("/auth/me")["permissions"]) == {"admin.access"}
+        assert set(admin.request("/auth/me")["permissions"]) == {"admin.access", "content.approve", "content.publish"}
         page.get_by_role("button", name="Làm mới hàng chờ", exact=True).click()
         expect(navigation).to_have_count(0)
         expect(detail).to_have_count(0)
         expect(queue).to_have_count(0)
         browser.close()
-    print("PASS: real Chromium Admin pagination/filter/read-only detail and grant revocation on existing cookie", flush=True)
+    print("PASS: real Chromium Admin pagination/filter/exact round, approve/publish and live grant revocation", flush=True)
 
 
 def main():

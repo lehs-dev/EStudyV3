@@ -196,3 +196,10 @@ Candidate tích hợp `35f40379be36c6c5f11d0a4baadec5bc21bbc3e5` từ #31 và #4
 - Nâng cấp chéo dùng script idempotent từ `20261202235644_LearningProfile` đến `20261203195407_AddSessionAssistance`. Learning → combined giữ nguyên hash 23 bảng, có đúng legacy evidence từ dữ liệu cũ và không sinh review round giả. Review → combined giữ nguyên projection 22 bảng, gồm round Open/Returned và hai submission audit. Cả hai chạy script hai lượt trên SQL Server cô lập.
 - Commit `42f075969be6ee1e741c5e1a6e5e35780e3396c1` đạt 7/7 workflow. Job UC-28 giữ artifact riêng; bản trước đạt bước test rồi thất bại upload ảnh Catalog sai suite. [Verify](https://github.com/lehs-dev/EStudyV3/actions/runs/47193102597) · [UC-23](https://github.com/lehs-dev/EStudyV3/actions/runs/47193102562) · [UC-26](https://github.com/lehs-dev/EStudyV3/actions/runs/47193102424)
 - UC-26 round-aware đạt local trên SQL Server, HTTP và Chromium 1280 px, 305/305 xUnit và TypeScript/Vite. [Hợp đồng và lệnh](uc26-admin-queue.md#candidate-hợp-nhất)
+
+### UC-27 quyết định và xuất bản có audit
+
+- Release build 0 cảnh báo/lỗi, 312/312 xUnit, TypeScript/Vite và EF không drift.
+- `tests/uc27_publication_audit.py` đạt SQL Server/HTTP. Audit insert lỗi cho Return, Approve và Publish đều rollback. Hai approval đồng thời tạo một quyết định và một audit. Author publish, sai vòng và stale revision bị từ chối. Legacy InReview có đường Return để nộp lại.
+- `tests/uc26_admin_queue.py` đạt Chromium 1280 px: chọn round 2, approve, publish, catalog công khai và quyền bị thu hồi trên cookie đang dùng. UC-23, M0 smoke và UC-07 SQL/HTTP/Chromium 1280/390 px đạt lại. Fixture nâng cấp UC-07 dùng DB lịch sử riêng, đối chiếu snapshot do API tạo và giữ audit của DB luồng chính.
+- `AddGovernanceAuditLogs` đạt fresh. Script delta idempotent chạy hai lượt, giữ nguyên hash version, review rounds, submission audit và legacy evidence. SQL Server từ chối downgrade khi đã có audit. Hash audit và lịch sử migration giữ nguyên. [UC-27](uc27-review-publication.md)

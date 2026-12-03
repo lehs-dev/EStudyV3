@@ -110,7 +110,11 @@ export function AdminReviewQueue({ accountId, permissions, refreshKey, onDenied 
     if (!detail || busy) return;
     setBusy(true); setDetailError('');
     try {
-      await api(`/admin/courses/${detail.item.courseVersionId}/${action}`, { revision: detail.item.revision, ...(note === undefined ? {} : { note }) });
+      await api(`/admin/courses/${detail.item.courseVersionId}/${action}`, {
+        revision: detail.item.revision,
+        reviewRequestId: detail.item.reviewRequestId,
+        ...(note === undefined ? {} : { note })
+      });
       refresh();
     } catch (e) {
       if (e instanceof ApiError && (e.status === 401 || e.status === 403)) {
@@ -150,13 +154,18 @@ export function AdminReviewQueue({ accountId, permissions, refreshKey, onDenied 
       <section className="panel" aria-label="Quyết định kiểm duyệt M0">
         <h3>Quyết định kiểm duyệt (UC-27)</h3>
         {detail.item.status === 'InReview' && <>
-          {permissions.includes('content.approve') && <button disabled={busy} onClick={() => void decide('approve')}>Phê duyệt</button>}
+          {detail.item.reviewRequestId && permissions.includes('content.approve') &&
+            <button disabled={busy} onClick={() => void decide('approve')}>Phê duyệt</button>}
           <form onSubmit={(e: FormEvent<HTMLFormElement>) => {
             e.preventDefault(); const note = String(new FormData(e.currentTarget).get('note') ?? '');
             void decide('return', note);
           }}><label>Lý do yêu cầu sửa<textarea name="note" required maxLength={2000} /></label><button disabled={busy}>Trả lại</button></form>
         </>}
-        {detail.item.status === 'Approved' && permissions.includes('content.publish') && <button disabled={busy} onClick={() => void decide('publish')}>Xuất bản</button>}
+        {detail.item.status === 'Approved' && detail.item.reviewRequestId && permissions.includes('content.publish') &&
+          <button disabled={busy} onClick={() => void decide('publish')}>Xuất bản</button>}
+        {!detail.item.reviewRequestId && <p>
+          {detail.item.status === 'InReview' ? 'Trả lại để tác giả nộp lại và tạo vòng duyệt.' : 'Cần xác minh bằng chứng duyệt của phiên bản legacy.'}
+        </p>}
       </section>
     </>}
   </>;

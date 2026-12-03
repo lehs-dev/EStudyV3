@@ -254,12 +254,12 @@ admin.MapGet("/{id:guid}/review-detail", async (Guid id, Guid revision, Guid? re
     return await queue.DetailAsync(await GetActor(user, identity, ct), id, revision, requestId, ct);
 });
 admin.MapGet("", async (ClaimsPrincipal user, IIdentityAccess identity, CourseUseCases useCases, CancellationToken ct) => await useCases.PendingAsync(await GetActor(user, identity, ct), ct));
-admin.MapPost("/{id:guid}/approve", async (Guid id, RevisionInput input, ClaimsPrincipal user, IIdentityAccess identity, CourseUseCases useCases, CancellationToken ct) =>
-    await useCases.ApproveAsync(await GetActor(user, identity, ct), id, input.Revision, ct));
+admin.MapPost("/{id:guid}/approve", async (Guid id, ReviewDecisionInput input, ClaimsPrincipal user, IIdentityAccess identity, CourseUseCases useCases, CancellationToken ct) =>
+    await useCases.ApproveAsync(await GetActor(user, identity, ct), id, input.Revision, ct, input.ReviewRequestId));
 admin.MapPost("/{id:guid}/return", async (Guid id, ReturnInput input, ClaimsPrincipal user, IIdentityAccess identity, CourseUseCases useCases, CancellationToken ct) =>
-    await useCases.ReturnAsync(await GetActor(user, identity, ct), id, input.Revision, input.Note, ct));
-admin.MapPost("/{id:guid}/publish", async (Guid id, RevisionInput input, ClaimsPrincipal user, IIdentityAccess identity, CourseUseCases useCases, CancellationToken ct) =>
-    await useCases.PublishAsync(await GetActor(user, identity, ct), id, input.Revision, ct));
+    await useCases.ReturnAsync(await GetActor(user, identity, ct), id, input.Revision, input.Note, ct, input.ReviewRequestId));
+admin.MapPost("/{id:guid}/publish", async (Guid id, ReviewDecisionInput input, ClaimsPrincipal user, IIdentityAccess identity, CourseUseCases useCases, CancellationToken ct) =>
+    await useCases.PublishAsync(await GetActor(user, identity, ct), id, input.Revision, ct, input.ReviewRequestId));
 app.Run();
 
 static bool ValidCredentials(Credentials c) => c.Email is { Length: > 0 and <= 254 } && new System.ComponentModel.DataAnnotations.EmailAddressAttribute().IsValid(c.Email.Trim()) && c.Password is { Length: >= 8 and <= 128 };
@@ -288,5 +288,6 @@ record ReorderInput(Guid Revision, IReadOnlyList<Guid> Ids);
 record MoveLesson(Guid Revision, Guid SectionId, int? Position = null);
 record DraftPreviewAnswer(Guid Revision, JsonElement Answer);
 record RevisionInput(Guid Revision);
-record ReturnInput(Guid Revision, string Note);
+record ReviewDecisionInput(Guid Revision, Guid? ReviewRequestId = null);
+record ReturnInput(Guid Revision, string Note, Guid? ReviewRequestId = null);
 public partial class Program { }

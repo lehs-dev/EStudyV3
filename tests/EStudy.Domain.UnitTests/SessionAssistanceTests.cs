@@ -232,7 +232,7 @@ public sealed class SessionAssistanceTests
                 Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid());
         course.SubmitForReview(Guid.NewGuid(), Guid.NewGuid(), Now);
         course.Approve(Guid.NewGuid(), Guid.NewGuid(), Now);
-        course.Publish(Now, Guid.NewGuid());
+        course.Publish(Guid.NewGuid(), Now, Guid.NewGuid());
         return Session.CreateFromLesson(Guid.NewGuid(), Guid.NewGuid(), course, lesson, mode,
             "start", "hash", 80, ThresholdSource.Global, Guid.NewGuid(), Now);
     }

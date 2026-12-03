@@ -30,7 +30,8 @@ public interface ICourseQueries
     Task<IReadOnlyList<CourseDto>> OwnAsync(Guid authorId, CancellationToken ct);
     Task<IReadOnlyList<CourseDto>> PendingAsync(CancellationToken ct);
 }
-public sealed class CourseUseCases(ICourseRepository repository, ICourseQueries queries, IUnitOfWork unitOfWork, TimeProvider clock)
+public sealed class CourseUseCases(ICourseRepository repository, ICourseQueries queries, IUnitOfWork unitOfWork,
+    TimeProvider clock, ICourseReviewAuditWriter reviewAudit)
 {
     // UC-04 (FR-03, BR-012): public catalog. Guest and Learner see the same
     // Published-only list. Optional filters combine using AND.
@@ -170,12 +171,27 @@ public sealed class CourseUseCases(ICourseRepository repository, ICourseQueries 
     }
     public Task<CourseDto> SubmitAsync(Actor actor, Guid id, Guid revision, CancellationToken ct) =>
         MutateAsync(actor, id, revision, Permissions.Create, true, c => c.SubmitForReview(Guid.NewGuid(), Guid.NewGuid(), clock.GetUtcNow()), ct);
-    public Task<CourseDto> ApproveAsync(Actor actor, Guid id, Guid revision, CancellationToken ct) =>
-        MutateAsync(actor, id, revision, Permissions.Approve, false, c => c.Approve(actor.Id, Guid.NewGuid(), clock.GetUtcNow()), ct);
-    public Task<CourseDto> ReturnAsync(Actor actor, Guid id, Guid revision, string note, CancellationToken ct) =>
-        MutateAsync(actor, id, revision, Permissions.Review, false, c => c.RequestChanges(actor.Id, note, Guid.NewGuid(), clock.GetUtcNow()), ct);
-    public Task<CourseDto> PublishAsync(Actor actor, Guid id, Guid revision, CancellationToken ct) =>
-        MutateAsync(actor, id, revision, Permissions.Publish, false, c => c.Publish(clock.GetUtcNow(), Guid.NewGuid()), ct);
+    public Task<CourseDto> ApproveAsync(Actor actor, Guid id, Guid revision, CancellationToken ct, Guid? requestId = null) =>
+        RecordReviewAsync(actor, id, revision, Permissions.Approve, CourseReviewAction.Approve,
+            (course, next, now) => course.Approve(actor.Id, next, now, requestId), ct);
+
+    public Task<CourseDto> ReturnAsync(Actor actor, Guid id, Guid revision, string note, CancellationToken ct, Guid? requestId = null) =>
+        RecordReviewAsync(actor, id, revision, Permissions.Review, CourseReviewAction.Return,
+            (course, next, now) => course.RequestChanges(actor.Id, note, next, now, requestId), ct);
+
+    public Task<CourseDto> PublishAsync(Actor actor, Guid id, Guid revision, CancellationToken ct, Guid? requestId = null) =>
+        RecordReviewAsync(actor, id, revision, Permissions.Publish, CourseReviewAction.Publish,
+            (course, next, now) => course.Publish(actor.Id, now, next, requestId), ct);
+
+    private Task<CourseDto> RecordReviewAsync(Actor actor, Guid id, Guid expectedRevision, string permission,
+        CourseReviewAction action, Action<CourseVersion, Guid, DateTimeOffset> transition, CancellationToken ct) =>
+        MutateAsync(actor, id, expectedRevision, permission, false, course =>
+        {
+            var round = action == CourseReviewAction.Publish ? course.ApprovedReviewRequestId : course.OpenReviewRequestId;
+            var now = clock.GetUtcNow();
+            transition(course, Guid.NewGuid(), now);
+            reviewAudit.Add(new(actor.Id, action, course.Id, round, expectedRevision, course.Revision, now));
+        }, ct);
     private async Task<CourseDto> MutateAsync(Actor actor, Guid id, Guid revision, string permission, bool ownerOnly, Action<CourseVersion> change, CancellationToken ct, bool reorderCommit = false)
     {
         if (ownerOnly) Require(actor, permission); else RequireAdmin(actor, permission);

@@ -6,7 +6,7 @@ using Microsoft.EntityFrameworkCore;
 
 namespace EStudy.Infrastructure.Persistence;
 
-internal sealed class CourseStore(StudyDbContext db) : ICourseRepository, ICourseQueries, IUnitOfWork
+internal sealed class CourseStore(StudyDbContext db) : ICourseRepository, ICourseQueries, IUnitOfWork, ICourseReviewAuditWriter
 {
     public Task<CourseVersion?> FindAsync(Guid id, CancellationToken ct) => db.CourseVersions.Include(c => c.Lessons).Include(c => c.Sections).ThenInclude(s => s.Lessons).ThenInclude(l => l.Blocks).ThenInclude(b => b.Exercise).Include(c => c.Topics).Include(c => c.ReviewRequests).SingleOrDefaultAsync(c => c.Id == id, ct);
     public void Add(CourseVersion version)
@@ -16,6 +16,7 @@ internal sealed class CourseStore(StudyDbContext db) : ICourseRepository, ICours
         foreach (var topic in version.Topics) db.Attach(topic);
         db.CourseVersions.Add(version);
     }
+    void ICourseReviewAuditWriter.Add(CourseReviewAudit audit) => db.Set<GovernanceAuditLog>().Add(new GovernanceAuditLog(audit));
     public async Task CommitAsync(CancellationToken ct)
     {
         try { await db.SaveChangesAsync(ct); }

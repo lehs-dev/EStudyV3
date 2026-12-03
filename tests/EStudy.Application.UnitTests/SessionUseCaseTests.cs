@@ -491,7 +491,7 @@ public sealed class SessionUseCaseTests
             null, 3, false, Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid());
         course.SubmitForReview(Guid.NewGuid(), Guid.NewGuid(), Now);
         course.Approve(Guid.NewGuid(), Guid.NewGuid(), Now);
-        course.Publish(Now, Guid.NewGuid());
+        course.Publish(Guid.NewGuid(), Now, Guid.NewGuid());
         return course;
     }
 
