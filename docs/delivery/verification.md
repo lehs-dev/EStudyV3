@@ -89,3 +89,20 @@ Smoke trình duyệt chạy với Chrome for Testing `156.0.8078.4` qua Playwrig
 - Main `422250c` (PR #15), merge commit `d370d47`; EF migration `20261202235644_LearningProfile` thay draft `20261202231911_LearningProfile`. Không sửa migration đã merge, chỉ tạo LearningProfiles; snapshot giữ Sessions và SessionStartRequests. [EF generation](https://github.com/lehs-dev/EStudyV3/actions/runs/46999023708): Release build, 127/127 .NET (44 Domain, 81 Application, 1 Architecture, 1 Infrastructure), EF consistency, targeted format không diff. Guard UC03 tại session start/read, giữ UC06 và ba review fixes. [CI](https://github.com/lehs-dev/EStudyV3/actions/runs/46999241930): backend/frontend pass.
 - [Merged verification](https://github.com/lehs-dev/EStudyV3/actions/runs/46999277319): Chromium UC03/UC02 ở 320/768/1280px và targeted formatter pass. SQL upgrade fixture dừng vì reserved SQL identifier Cursor chưa escape; sửa fixture tại `52284f4` (không đổi schema, runtime hoặc bỏ test). [SQL rerun](https://github.com/lehs-dev/EStudyV3/actions/runs/46999586376): đang chạy lúc ghi nhận, chưa claim pass. Upgrade fixture kiểm tra session + request key; standalone UC06 HTTP fixture kiểm tra start/read/replay, incomplete/foreign deny, không phụ thuộc UC19 reorder.
 - PR branch mergeable, behind=0 tại thời điểm kiểm tra; không merge. UC19 reorder baseline 500 chưa được sửa ngoài scope. Cloud live E2E chưa chạy. DB review đã apply migration UC03 draft cũ cần DB cô lập mới hoặc kế hoạch upgrade riêng; không apply chồng draft mới.
+
+## Kiểm tra main `0b7313b` — 03/12/2026
+
+Pull fast-forward đến PR #18 (UC-20). Xem [trạng thái UC-01–30](uc-status.md) và [prompt theo thứ tự PR](chatgpt-pr-prompts.md).
+
+| Kiểm tra | Kết quả |
+|---|---|
+| GitHub Actions `verify` trên đúng SHA | **Đạt.** Restore, Release build 0 cảnh báo/lỗi, 147/147 xUnit, EF model drift và TypeScript/Vite build. Workflow có hai job backend/frontend. [Run #332](https://github.com/lehs-dev/EStudyV3/actions/runs/47002205362) |
+| Cục bộ | **Đạt.** Restore/Release build, 147/147 xUnit, EF `has-pending-model-changes`, `npm ci` và `npm run build`. Restore/build cục bộ có cảnh báo `NU1900` do không truy cập được NuGet vulnerability feed trong sandbox. |
+| `dotnet format EStudy.slnx --verify-no-changes --no-restore` | Báo 18 diagnostics có sẵn trên `main` về whitespace, dòng cuối và encoding. |
+| SQL Server + Mailpit, UC-01 và UC-02 | **Đạt.** Chạy `tests/uc01_registration.py` và `tests/uc02_authentication.py` trên hai database fresh riêng đã migrate. |
+| SQL Server + Mailpit, `tests/m0_workflow.py` | **Lỗi.** Qua login, quyền động, CSRF, ownership, revision/state guards. Lần thứ hai `POST …/sections/reorder` trả 500 (dòng 325), khiến smoke dừng trước UC-20 và các bước sau. |
+| SQL Server, `tests/uc03_profile.py` và `tests/uc03_upgrade.py` | **Lỗi fixture.** Cả hai gặp `Invalid column name 'Instruction'` sau khi áp dụng migration UC-20. Profile test vẫn insert vào cột cũ; upgrade test vẫn query cột cũ ở bước kiểm tra sau migration. |
+| SQL Server + Mailpit, kiểm chứng UC-03/UC-06 | **Đạt với bản sao fixture tạm.** Profile seed instruction block ở schema hiện hành. Upgrade giữ seed legacy và kiểm tra chính xác block sau backfill. Giữ kiểm tra onboarding, race, UC-06 start/read/replay, quyền, account, enrollment, session và request key. Hai script gốc vẫn đỏ như ghi ở trên. |
+| UC-20 malformed answer | Probe .NET gọi validator hiện tại xác nhận MCQ/fill-blank ném `InvalidOperationException` với JSON `null`, mảng, số hoặc boolean. API hiện ánh xạ exception ngoài các nhóm đã xử lý thành 500. Cần ca HTTP regression độc lập trong PR đầu tiên. |
+
+[Run SQL được ghi là đang chạy ở mục PR #16](https://github.com/lehs-dev/EStudyV3/actions/runs/46999586376/job/143888223539) đã kết thúc. Trước khi tích hợp UC-20, upgrade populated UC06, UC03 HTTP/UC06 standalone, UC02 và UC01 đều đạt; full M0 smoke dừng ở chính lần reorder thứ hai. Các ca SQL cục bộ trên `0b7313b` dùng container tạm, loopback và database riêng cho từng script. Chromium chưa chạy lại trong lần đối chiếu này.

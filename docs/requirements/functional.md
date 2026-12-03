@@ -1,26 +1,26 @@
 # Functional Requirements / Traceability
 
-M = Must, S = Should, C = Could. Partial = starter subset; Planned = no implementation. Runtime evidence for the starter is in the [M0 report](../delivery/verification.md).
+M = Must, S = Should, C = Could. Partial = starter subset; Planned = no implementation. See the [UC-01–30 status](../delivery/uc-status.md) and [verification evidence](../delivery/verification.md).
 
 | FR | Capability | Priority | UC | Rules | Status |
 |---|---|---|---|---|---|
-| FR-01 | Register/login/logout, session protection | M | 01,02 | 001–004 | UC-01 merged; UC-02 feature branch: login/Remember Me, password recovery and session stamp revocation; see verification notes before release |
-| FR-02 | Learning Profile/onboarding | M | 03,14 | 005–007 | UC-03 feature: mandatory onboarding/settings; UC-14 daily progress/snapshots pending |
+| FR-01 | Register/login/logout, session protection | M | 01,02 | 001–004 | UC-01 and UC-02 complete for email accounts (PR #5, #10): confirmation/resend, login/Remember Me, password recovery and session stamp revocation. Admin MFA and Teacher account flows are separate release work. |
+| FR-02 | Learning Profile/onboarding | M | 03,14 | 005–007 | UC-03 and UC-14 complete for the profile, onboarding and goal/timezone settings (PR #16). Daily progress/snapshots and placement assessment remain extensions. |
 | FR-03 | Catalog public/filter/preview | M | 04 | 012 | Partial: public list, title search, Level filter, pagination, preview; Topic deferred to M2 |
-| FR-04 | Enrollment version | M | 05 | 019–020 | Partial: enroll pinned version + my enrollments list; session/progress are UC-06+ |
-| FR-05 | Learning session start/resume | M | 06,09 | 019–020,025 | Partial: UC-03 onboarding gate; start/resume with 3 modes (Study/Practice/Test), pinned threshold 80% Global, lesson snapshot, idempotent requestKey recorded for create and resume, mode mismatch → 409 (P-02); complete/pause/auto-pause are UC-09+ |
+| FR-04 | Enrollment version | M | 05 | 019–020 | UC-05 complete (PR #9): idempotent enrollment pinned to a Published version and my enrollments list. |
+| FR-05 | Learning session start/resume | M | 06,09 | 019–020,025 | Partial (PR #15): onboarding gate, Study/Practice/Test, 80% Global, title/instruction snapshot, idempotent start/reuse and mode mismatch → 409. Full activity snapshot, pause/auto-pause and restore of cursor/submissions/settings pending. |
 | FR-06 | Exercise engine: typing, MCQ, fill | M | 07 | 011,021,059 | Planned |
 | FR-07 | Completion, score, progress | M | 08,13 | 022–029 | Planned |
-| FR-08 | Personal vocabulary + SRS | M | 10,11 | 030–036 | Partial: pure scheduling policy |
+| FR-08 | Personal vocabulary + SRS | M | 10,11 | 030–036 | Partial: UC-11 pure scheduling policy and unit test. Learner bank, persistence and due/review flow pending. |
 | FR-09 | Dictionary and audio | S | 12 | 017,030 | Planned |
 | FR-10 | Goal, XP, streak | S | 14,15 | 037–044 | Planned |
 | FR-11 | AI assist | C | 16 | 053–059 | Deferred: architecture only, no integration M0–M7 |
 | FR-12 | Review/report | C | 17,29 | 048–051 | Planned |
-| FR-13 | Course draft | M | 18 | 010,013 | M2: draft có Summary/Objective tùy chọn và tối đa 3 Topics có sẵn (UC-18, PR #6) |
-| FR-14 | Section/lesson/block builder | M | 19,20 | 008–011 | M2: add/rename section, add/edit lesson, reorder sections/lessons, move lesson across sections; default section "Bài học" (UC-19). Blocks: instruction/exercise block, 3 loại exercise mcq/fill-blank/typing, validate schema (UC-20). |
+| FR-13 | Course draft | M | 18 | 010,013 | UC-18 complete in current Creator Studio (PR #8): draft with optional Summary/Objective and up to three predefined Topics. |
+| FR-14 | Section/lesson/block builder | M | 19,20 | 008–011 | Partial. UC-19 merged (PR #13), with a SQL reorder regression. UC-20 merged (PR #18) with instruction blocks and MCQ/fill-blank/typing; malformed-answer validation and SQL fixture updates remain open. |
 | FR-15 | Media management | S | 21 | 017 | Planned |
-| FR-16 | Preview mode | M | 22 | 011,037 | Planned |
-| FR-17 | Review lifecycle | M | 23,26,27 | 012,018,045–047 | Partial: starter review and publication verified in M0 |
+| FR-16 | Preview mode | M | 22 | 011,037 | Partial: Studio shows a visual preview. Shared learner renderer and evaluator pending. |
+| FR-17 | Review lifecycle | M | 23,26,27 | 012,018,045–047 | Partial: starter submit/queue/approve/return/publish. Durable review rounds, scoped queue/detail and decision history/audit pending. |
 | FR-18 | Versioning/archival | M/S | 24 | 014–016 | Partial: published immutable, branch/archive planned |
 | FR-19 | Creator analytics | S | 25 | 052 | Planned |
 | FR-20 | Dynamic role permission management | M | 28 | AUTH-001–012 | Partial: DB role grants + local seed only; Teacher role separate; Admin assignment approved, permission codes pending |

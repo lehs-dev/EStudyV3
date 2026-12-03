@@ -1,0 +1,60 @@
+# Tiến độ UC-01–30 trên main — 03/12/2026
+
+Mốc đối chiếu là [`0b7313b`](https://github.com/lehs-dev/EStudyV3/commit/0b7313b235e85005690cb229a8bba32636bc10b0). Các tiêu chí lấy từ [Use Cases](../business/use-cases.md), [quy tắc nghiệp vụ](../business/rules.md) và [quyết định đã duyệt](../architecture/database/policies-rollout.md). Xem [prompt giao việc trên GitHub](chatgpt-pr-prompts.md) để xử lý các phần còn lại.
+
+**6 hoàn thành · 12 một phần · 11 chưa triển khai · 1 hoãn.** ✅ là luồng chính được triển khai trong phạm vi ghi rõ. 🟡 là đã có nền tảng hoặc có lỗi hồi quy cần sửa. ⬜ là chưa có luồng chạy. ⏸ là hoãn theo quyết định sản phẩm. Các mốc phát hành public có tiêu chí riêng.
+
+## Nhóm 1 — Identity, Governance & Admin · ChatGPT
+
+| UC | Trạng thái và bằng chứng | Prompt |
+|---|---|---|
+| UC-01 Đăng ký | ✅ Learner, xác thực email, gửi lại link. [PR #5](https://github.com/lehs-dev/EStudyV3/pull/5) · [Ghi chú và test](uc01-registration.md) | — |
+| UC-02 Đăng nhập | ✅ Email, Remember Me, logout, reset mật khẩu và vô hiệu phiên cũ. Teacher username/recovery và Admin MFA là luồng riêng. [PR #10](https://github.com/lehs-dev/EStudyV3/pull/10) · [Ghi chú và test](uc02-authentication.md) | — |
+| UC-03 Profile | ✅ Onboarding và Settings cho CEFR, goal, accent, IANA timezone và privacy. Placement Test là extension đã ghi riêng. Leaderboard chưa có projection. [PR #16](https://github.com/lehs-dev/EStudyV3/pull/16) · [Ghi chú và test](uc03-learning-profile.md) | — |
+| UC-28 Quản lý role/user | 🟡 Có quyền động đọc DB và kiểm tra tài khoản bị suspend. Role editor, cấp/thu hồi, thao tác suspend, last-super-admin và audit chưa có. [IdentityAccess](../../src/EStudy.Infrastructure/Identity/IdentityAccess.cs) · [API](../../src/EStudy.Api/Program.cs) | [01](chatgpt-pr-prompts.md#01--uc-28-roleuser-management-và-audit) |
+| UC-29 Xử lý report | ⬜ Chờ hợp đồng chung và nguồn report từ UC-17. [UC-29](../business/use-cases.md#uc-29--xử-lý-report) | [05](chatgpt-pr-prompts.md#05--uc-29-admin-xử-lý-report) |
+| UC-30 Cấu hình/thống kê | ⬜ Chưa có màn hình/API thống kê và versioned policy. [UC-30](../business/use-cases.md#uc-30--cấu-hìnhthống-kê) | [04](chatgpt-pr-prompts.md#04--uc-30-thống-kê-và-cấu-hình) |
+
+**Admin MFA** ⬜ còn là điều kiện trước public. **Teacher Partnership** là hạng mục phối hợp M1–M2 ngoài 30 UC. PR thiết kế database [#3](https://github.com/lehs-dev/EStudyV3/pull/3) đã merge; một số chính sách vẫn chờ duyệt trước khi đưa vào vận hành. Xem [02 — MFA](chatgpt-pr-prompts.md#02--admin-mfa) và [03 — Teacher Partnership](chatgpt-pr-prompts.md#03--teacher-partnership-và-ownership).
+
+## Nhóm 2 — Soạn nội dung & Duyệt · Muse 2
+
+| UC | Trạng thái và bằng chứng | Prompt |
+|---|---|---|
+| UC-18 Tạo course | ✅ Tạo course và draft trong Creator Studio hiện tại, gồm title, level, Summary/Objective và tối đa ba Topic. Teacher workspace và assignment thuộc hạng mục chuyển tiếp riêng. [PR #8](https://github.com/lehs-dev/EStudyV3/pull/8) · [Test](../../tests/EStudy.Application.UnitTests/CourseUseCaseTests.cs) | — |
+| UC-19 Section/lesson | 🟡 Thêm/sửa/chuyển bài và API reorder đã merge. SQL smoke trả 500 khi đảo section lần thứ hai. [PR #13](https://github.com/lehs-dev/EStudyV3/pull/13) · [Smoke test](../../tests/m0_workflow.py) | [00](chatgpt-pr-prompts.md#00--khôi-phục-sql-ci-uc-19uc-20) |
+| UC-20 Tạo exercise | 🟡 Có instruction/exercise block, MCQ, fill-blank, typing và migration. Probe .NET trên validator xác nhận MCQ/fill-blank ném `InvalidOperationException` với đáp án JSON `null`, mảng, số hoặc boolean. Fixture UC-03 còn tham chiếu cột `Lessons.Instruction` đã được migration UC-20 thay bằng block. [PR #18](https://github.com/lehs-dev/EStudyV3/pull/18) · [Validator](../../src/EStudy.Domain/Content/ContentBlock.cs) | [00](chatgpt-pr-prompts.md#00--khôi-phục-sql-ci-uc-19uc-20) |
+| UC-21 Media | ⬜ Chưa có upload, quyền sử dụng, quarantine và attach. [BR-017](../business/rules.md#content) | [09](chatgpt-pr-prompts.md#09--uc-21-media-và-quyền-sử-dụng) |
+| UC-22 Preview | 🟡 Studio có bản xem nhanh. Preview tương tác dùng chung renderer và evaluator của Learner còn thiếu. [Studio](../../client/src/app/App.tsx) | [12](chatgpt-pr-prompts.md#12--uc-07-chấm-bài-và-uc-22-preview-thật) |
+| UC-23 Gửi xét duyệt | 🟡 UC này có trong đặc tả. Luồng M0 chuyển `InReview` và khóa sửa; cần review request theo từng vòng và kiểm tra tính hợp lệ nội dung trước submit. [Use case runtime](../../src/EStudy.Application/Content/CourseUseCases.cs) · [UC-23](../business/use-cases.md#uc-23--gửi-xét-duyệt) | [06](chatgpt-pr-prompts.md#06--uc-23uc-26-gửi-duyệt-và-hàng-chờ) |
+| UC-24 Versioning | 🟡 Published bất biến trong luồng hiện tại. Còn thiếu clone, chuyển publication và kiểm chứng lịch sử qua nhiều version. [Aggregate](../../src/EStudy.Domain/Content/CourseVersion.cs) | [08](chatgpt-pr-prompts.md#08--uc-24-clone-và-phát-hành-version-mới) |
+| UC-25 Analytics | ⬜ Chờ dữ liệu từ engine/progress, phạm vi Teacher và quy tắc ẩn cohort nhỏ. [BR-052](../business/rules.md#governance) | [10](chatgpt-pr-prompts.md#10--uc-25-teacher-analytics) |
+| UC-26 Hàng chờ duyệt | 🟡 Admin có danh sách starter. Còn thiếu phân trang, xem chi tiết theo vòng duyệt và phạm vi được cấp nếu có assignment. [Query](../../src/EStudy.Infrastructure/Persistence/CourseStore.cs) | [06](chatgpt-pr-prompts.md#06--uc-23uc-26-gửi-duyệt-và-hàng-chờ) |
+| UC-27 Duyệt/trả lại/publish | 🟡 Starter có đủ ba thao tác, với grant riêng và chặn tác giả tự approve/return. Cần review history, audit, xét contributor và xác nhận điều kiện self-publish. [M0 verification](verification.md) · [API](../../src/EStudy.Api/Program.cs) | [07](chatgpt-pr-prompts.md#07--uc-27-quyết-định-và-publish) |
+
+## Nhóm 3 — Học tập, Ghi nhớ & Tương tác · Muse 1
+
+| UC | Trạng thái và bằng chứng | Prompt |
+|---|---|---|
+| UC-04 Catalog | 🟡 Published catalog, preview, tìm title, filter level và phân trang. Topic filter còn thiếu. [PR #4](https://github.com/lehs-dev/EStudyV3/pull/4) · [Query](../../src/EStudy.Infrastructure/Persistence/CourseStore.cs) | [11](chatgpt-pr-prompts.md#11--uc-04-lọc-catalog-theo-topic) |
+| UC-05 Enroll | ✅ Onboarding guard, unique enrollment theo version, concurrent retry trả enrollment hiện có, danh sách ghi danh của mình. [PR #9](https://github.com/lehs-dev/EStudyV3/pull/9) · [Test](../../tests/EStudy.Application.UnitTests/EnrollmentUseCaseTests.cs) | — |
+| UC-06 Bắt đầu bài | 🟡 Có Study/Practice/Test, pin enrollment/lesson, request key và snapshot title/instruction. Còn thiếu snapshot đầy đủ và activity đầu từ engine. [PR #15](https://github.com/lehs-dev/EStudyV3/pull/15) · [Session use cases](../../src/EStudy.Application/Learning/SessionUseCases.cs) | [13](chatgpt-pr-prompts.md#13--uc-06-snapshot-activity-khi-bắt-đầu-bài) |
+| UC-07 Trả lời | ⬜ Chưa có evaluate, submission và feedback của Learner. [UC-07](../business/use-cases.md#uc-07--trả-lời-câu-hỏi) | [12](chatgpt-pr-prompts.md#12--uc-07-chấm-bài-và-uc-22-preview-thật) · [14](chatgpt-pr-prompts.md#14--uc-07-submit-answer) |
+| UC-08 Hoàn thành | ⬜ Chưa có complete, result và progress bền vững. [BR-022–029](../business/rules.md#learning) | [16](chatgpt-pr-prompts.md#16--uc-08uc-13-hoàn-thành-và-tiến-độ) |
+| UC-09 Resume | 🟡 Đọc và dùng lại session đang mở. Còn thiếu pause/auto-pause, lưu và khôi phục cursor, submissions và settings. [Session](../../src/EStudy.Domain/Learning/Session.cs) | [15](chatgpt-pr-prompts.md#15--uc-09-pause-và-resume) |
+| UC-10 Học từ vựng | ⬜ Chưa có entry/sense, kho cá nhân và luồng recall. [UC-10](../business/use-cases.md#uc-10--học-từ-vựng) | [17](chatgpt-pr-prompts.md#17--uc-10uc-12-từ-vựng-và-từ-điển) |
+| UC-11 SRS | 🟡 Có hàm tính lịch và unit test. Chưa có hàng đợi đến hạn, review log, storage và UI. [ReviewSchedule](../../src/EStudy.Domain/Retention/ReviewSchedule.cs) · [Unit test](../../tests/EStudy.Domain.UnitTests/CourseTests.cs) | [18](chatgpt-pr-prompts.md#18--uc-11-srs-đến-hạn) |
+| UC-12 Tra từ điển | ⬜ Chưa có search entry/sense, audio và lưu về kho. [UC-12](../business/use-cases.md#uc-12--tra-từ-điển) | [17](chatgpt-pr-prompts.md#17--uc-10uc-12-từ-vựng-và-từ-điển) |
+| UC-13 Tiến độ | ⬜ Chưa có projection tiến độ, score và activity để Learner tra cứu. [UC-13](../business/use-cases.md#uc-13--xem-tiến-độ) | [16](chatgpt-pr-prompts.md#16--uc-08uc-13-hoàn-thành-và-tiến-độ) |
+| UC-14 Đặt mục tiêu | ✅ Cài phút/ngày (5–180) và IANA timezone đã có trong Settings. Theo dõi mục tiêu, snapshot theo ngày và daily plan còn mở ở M5. [PR #16](https://github.com/lehs-dev/EStudyV3/pull/16) · [US-02](../requirements/user-stories.md) | [19 cho M5](chatgpt-pr-prompts.md#19--uc-15-và-theo-dõi-mục-tiêu) |
+| UC-15 XP/streak/check-in | ⬜ Chưa có ledger, streak và check-in. [BR-037–044](../business/rules.md#engagement) | [19](chatgpt-pr-prompts.md#19--uc-15-và-theo-dõi-mục-tiêu) |
+| UC-16 AI | ⏸ Chỉ thiết kế tương lai theo quyết định đã duyệt. [Chính sách AI](../architecture/database/policies-rollout.md#54-ai--deferred-architecture-only-approved) | [M6](chatgpt-pr-prompts.md#m6--grammar-ipa-video-leaderboard-và-uc-16) |
+| UC-17 Review/report | ⬜ Chưa có rating upsert và report intake. [BR-048–052](../business/rules.md#governance) | [20](chatgpt-pr-prompts.md#20--uc-17-learner-review-và-report) |
+
+Grammar, IPA, video và leaderboard là phạm vi mở rộng. Leaderboard chờ XP ledger và chính sách hiển thị còn mở. Xem [prompt M6](chatgpt-pr-prompts.md#m6--grammar-ipa-video-leaderboard-và-uc-16).
+
+## Kiểm chứng
+
+[GitHub Actions trên đúng main `0b7313b`](https://github.com/lehs-dev/EStudyV3/actions/runs/47002205362) xanh. Job backend chạy 147/147 xUnit (58 Domain, 87 Application, 1 Architecture, 1 Infrastructure), Release build và EF model check. Frontend qua `npm ci` và TypeScript/Vite build. Workflow này chỉ có hai job `backend` và `frontend`.
+
+[Run SQL/Mailpit trước khi merge UC-20](https://github.com/lehs-dev/EStudyV3/actions/runs/46999586376/job/143888223539) đã qua upgrade fixture có dữ liệu UC-06, UC-03/UC-06 standalone, UC-02 và UC-01. Full smoke dừng tại lần thứ hai `POST …/sections/reorder` (HTTP 500). Xem [nhật ký xác minh](verification.md) cho kết quả sau khi pull.

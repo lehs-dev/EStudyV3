@@ -2,6 +2,8 @@
 
 Each milestone implement vertical slices, update traceability, include tests and acceptance. Agent reads AGENTS.md, relevant skills, rules, UC and ADR. No invented APIs or unapproved business rule changes.
 
+See the [UC-01–30 status on main](uc-status.md) and [GitHub PR prompts with CI acceptance](chatgpt-pr-prompts.md) for the current delivery order.
+
 | Milestone | Deliverables / dependency | Exit criteria |
 |---|---|---|
 | M0 Foundation | four layers, EF migration, local Identity, React shell, docs, CI, content slice | Restore/build/test, SQL Server, demo and authorization checks recorded in the [M0 report](verification.md) |
