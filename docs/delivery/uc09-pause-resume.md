@@ -17,3 +17,6 @@ Boundary 119999/120000/120001ms; manual/repeated pause/resume, terminal/foreign,
 
 ## Runtime lát cắt độc lập
 API `POST /sessions/{id}/pause` và `/resume` nhận `{revision}`, `GET /sessions/{id}` áp dụng idle và `Cache-Control: no-store`; DTO thêm `pausedAt`, `revision`. UI poll read-only khi visible, xác minh tài khoản qua `/auth/me`, generation guard, BroadcastChannel auth invalidation, URL session để reload. Full attempts/settings chưa có trên base. Không migration: Revision/PausedAt/LastActivityAt đã map. Test xUnit dùng TimeProvider cố định, không sleep ở deadline.
+
+## CI regression
+Workflow `.github/workflows/uc09.yml` dùng SQL Server 2022, Mailpit, API thật, Vite và Playwright Chromium thật; test `python3 tests/uc09_pause_resume.py --sql-container ... --database EStudyM0UC09` trên DB cô lập đã migrate. Boundary chính xác 119999/120000/120001ms dùng fake server TimeProvider tại Application/Domain; SQL test backdate 90/121s tránh race wall-clock. Cursor 3 là fixture SQL vì UC-07 chưa có accepted cursor mutation; không coi là đã test attempt restore. Chưa quan sát kết quả workflow trên head cuối.
