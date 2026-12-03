@@ -156,7 +156,7 @@ Precondition, main flow, alternate/exception, postcondition (trạng thái cuố
 
 **Main flow / success outcome:** Render draft bằng engine thật, không progress/XP.
 
-**Exceptions / alternate:** Invalid block cảnh báo. Khi lỗi không commit trạng thái dở dang. **Rules:** BR-011,037.
+**Exceptions / alternate:** Invalid block cảnh báo. Khi lỗi không commit trạng thái dở dang. **Rules:** BR-011,037. Xem [ghi chú triển khai UC-22](../delivery/uc22-draft-preview.md) (Draft, chưa hoàn thành tích hợp UC-07).
 
 ## UC-23 — Gửi xét duyệt
 **Actor:** Creator. **Trigger:** actor chọn gửi xét duyệt. **Preconditions:** Owner, hợp lệ.
