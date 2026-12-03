@@ -2,6 +2,7 @@ using EStudy.Application.Common;
 using EStudy.Application.Content;
 using EStudy.Application.Identity;
 using EStudy.Application.Learning;
+using EStudy.Application.Retention;
 using EStudy.Infrastructure.Identity;
 using EStudy.Infrastructure.Persistence;
 using Microsoft.AspNetCore.Identity;
@@ -94,6 +95,15 @@ public static class DependencyInjection
         services.AddScoped<SessionUseCases>();
         services.AddScoped<IProgressQueries, ProgressStore>();
         services.AddScoped<ProgressUseCases>();
+        services.AddScoped<VocabularyStore>();
+        services.AddScoped<IVocabularyRepository>(s => s.GetRequiredService<VocabularyStore>());
+        services.AddScoped<IVocabularyQueries>(s => s.GetRequiredService<VocabularyStore>());
+        services.AddScoped<IVocabularyUnitOfWork>(s => s.GetRequiredService<VocabularyStore>());
+        services.AddScoped<VocabularyUseCases>();
+        services.AddScoped<ReviewStore>();
+        services.AddScoped<IReviewStore>(s => s.GetRequiredService<ReviewStore>());
+        services.AddScoped<IReviewQueries>(s => s.GetRequiredService<ReviewStore>());
+        services.AddScoped<ReviewUseCases>();
         services.AddSingleton(TimeProvider.System);
         return services;
     }

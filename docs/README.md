@@ -47,3 +47,7 @@ BR/AUTH, [chính sách rollout](architecture/database/policies-rollout.md) và A
 - UC-23 ghi review request theo vòng và giữ provenance của dữ liệu lịch sử. [Hợp đồng và kiểm thử](delivery/uc23-review-rounds.md)
 
 - UC-26 cung cấp hàng chờ phân trang và chi tiết chỉ đọc theo version M0. [Hợp đồng, kiểm thử và phần còn lại](delivery/uc26-admin-queue.md)
+
+- [UC-10 Vocabulary](delivery/uc10-vocabulary.md) ghi hợp đồng canonical sense, kho từ và quyền nội dung.
+
+- [UC-11 SRS](delivery/uc11-srs.md) ghi cách ôn, migration và kiểm chứng.

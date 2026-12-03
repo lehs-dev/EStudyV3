@@ -924,6 +924,171 @@ namespace EStudy.Infrastructure.Persistence.Migrations
                     b.ToTable("SessionStartRequests", "learning");
                 });
 
+            modelBuilder.Entity("EStudy.Domain.Retention.LearnerVocabulary", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<DateTimeOffset>("AddedAt")
+                        .HasColumnType("datetimeoffset");
+
+                    b.Property<DateTimeOffset>("DueAt")
+                        .HasColumnType("datetimeoffset");
+
+                    b.Property<Guid>("EntryId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<bool>("IsSuspended")
+                        .HasColumnType("bit");
+
+                    b.Property<DateTimeOffset?>("LastReviewedAt")
+                        .HasColumnType("datetimeoffset");
+
+                    b.Property<string>("PolicyVersion")
+                        .IsRequired()
+                        .HasMaxLength(128)
+                        .HasColumnType("nvarchar(128)");
+
+                    b.Property<Guid>("Revision")
+                        .IsConcurrencyToken()
+                        .HasColumnType("uniqueidentifier")
+                        .HasColumnName("Rev");
+
+                    b.Property<int>("Stage")
+                        .HasColumnType("int");
+
+                    b.Property<Guid>("UserId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("EntryId");
+
+                    b.HasIndex("UserId", "EntryId")
+                        .IsUnique()
+                        .HasDatabaseName("UX_LearnerVocabulary_UserId_EntryId");
+
+                    b.HasIndex("UserId", "IsSuspended", "DueAt", "Id");
+
+                    b.ToTable("LearnerVocabulary", "retention", t =>
+                        {
+                            t.HasCheckConstraint("CK_LearnerVocabulary_Stage", "[Stage] BETWEEN 0 AND 6");
+
+                            t.HasCheckConstraint("CK_LearnerVocabulary_Utc", "DATEPART(TZOFFSET, [DueAt]) = 0 AND DATEPART(TZOFFSET, [AddedAt]) = 0 AND ([LastReviewedAt] IS NULL OR DATEPART(TZOFFSET, [LastReviewedAt]) = 0)");
+                        });
+                });
+
+            modelBuilder.Entity("EStudy.Domain.Retention.VocabularyEntry", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<string>("Attribution")
+                        .IsRequired()
+                        .HasMaxLength(1000)
+                        .HasColumnType("nvarchar(1000)");
+
+                    b.Property<string>("AudioAccent")
+                        .HasMaxLength(32)
+                        .HasColumnType("nvarchar(32)");
+
+                    b.Property<string>("AudioAttribution")
+                        .HasMaxLength(1000)
+                        .HasColumnType("nvarchar(1000)");
+
+                    b.Property<string>("AudioLicenseCode")
+                        .HasMaxLength(128)
+                        .HasColumnType("nvarchar(128)");
+
+                    b.Property<string>("AudioLicenseEvidence")
+                        .HasMaxLength(1000)
+                        .HasColumnType("nvarchar(1000)");
+
+                    b.Property<string>("AudioSource")
+                        .HasMaxLength(1000)
+                        .HasColumnType("nvarchar(1000)");
+
+                    b.Property<string>("AudioUrl")
+                        .HasMaxLength(1000)
+                        .HasColumnType("nvarchar(1000)");
+
+                    b.Property<string>("DisplayTerm")
+                        .IsRequired()
+                        .HasMaxLength(200)
+                        .HasColumnType("nvarchar(200)");
+
+                    b.Property<string>("Example")
+                        .HasMaxLength(2000)
+                        .HasColumnType("nvarchar(2000)");
+
+                    b.Property<string>("Ipa")
+                        .HasMaxLength(200)
+                        .HasColumnType("nvarchar(200)");
+
+                    b.Property<string>("LanguageCode")
+                        .IsRequired()
+                        .HasMaxLength(16)
+                        .HasColumnType("nvarchar(16)")
+                        .UseCollation("Latin1_General_100_BIN2");
+
+                    b.Property<string>("LicenseCode")
+                        .IsRequired()
+                        .HasMaxLength(128)
+                        .HasColumnType("nvarchar(128)");
+
+                    b.Property<string>("LicenseEvidence")
+                        .IsRequired()
+                        .HasMaxLength(1000)
+                        .HasColumnType("nvarchar(1000)");
+
+                    b.Property<string>("Meaning")
+                        .IsRequired()
+                        .HasMaxLength(2000)
+                        .HasColumnType("nvarchar(2000)");
+
+                    b.Property<string>("NormalizedTerm")
+                        .IsRequired()
+                        .HasMaxLength(200)
+                        .HasColumnType("nvarchar(200)")
+                        .UseCollation("Latin1_General_100_BIN2");
+
+                    b.Property<string>("PartOfSpeech")
+                        .HasMaxLength(32)
+                        .HasColumnType("nvarchar(32)");
+
+                    b.Property<DateTimeOffset?>("RetiredAt")
+                        .HasColumnType("datetimeoffset");
+
+                    b.Property<Guid>("Rev")
+                        .IsConcurrencyToken()
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<string>("SenseKey")
+                        .IsRequired()
+                        .HasMaxLength(128)
+                        .HasColumnType("nvarchar(128)")
+                        .UseCollation("Latin1_General_100_BIN2");
+
+                    b.Property<string>("Source")
+                        .IsRequired()
+                        .HasMaxLength(1000)
+                        .HasColumnType("nvarchar(1000)");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("NormalizedTerm");
+
+                    b.HasIndex("LanguageCode", "NormalizedTerm", "SenseKey")
+                        .IsUnique();
+
+                    b.ToTable("VocabularyEntries", "retention", t =>
+                        {
+                            t.HasCheckConstraint("CK_VocabularyEntries_AudioRights", "([AudioUrl] IS NULL AND [AudioAccent] IS NULL AND [AudioSource] IS NULL AND [AudioLicenseCode] IS NULL AND [AudioAttribution] IS NULL AND [AudioLicenseEvidence] IS NULL) OR ([AudioUrl] IS NOT NULL AND [AudioUrl] LIKE '/api/v1/media/%' AND LEN([AudioUrl]) = 50 AND TRY_CONVERT(uniqueidentifier, SUBSTRING([AudioUrl],15,36)) IS NOT NULL AND [AudioAccent] IS NOT NULL AND LEN(LTRIM(RTRIM([AudioAccent]))) > 0 AND [AudioSource] IS NOT NULL AND LEN(LTRIM(RTRIM([AudioSource]))) > 0 AND [AudioLicenseCode] IS NOT NULL AND LEN(LTRIM(RTRIM([AudioLicenseCode]))) > 0 AND [AudioAttribution] IS NOT NULL AND LEN(LTRIM(RTRIM([AudioAttribution]))) > 0 AND [AudioLicenseEvidence] IS NOT NULL AND LEN(LTRIM(RTRIM([AudioLicenseEvidence]))) > 0)");
+
+                            t.HasCheckConstraint("CK_VocabularyEntries_Rights", "LEN(LTRIM(RTRIM([Source]))) > 0 AND LEN(LTRIM(RTRIM([LicenseCode]))) > 0 AND LEN(LTRIM(RTRIM([Attribution]))) > 0 AND LEN(LTRIM(RTRIM([LicenseEvidence]))) > 0");
+                        });
+                });
+
             modelBuilder.Entity("EStudy.Infrastructure.Identity.AccountState", b =>
                 {
                     b.Property<Guid>("UserId")
@@ -1029,6 +1194,80 @@ namespace EStudy.Infrastructure.Persistence.Migrations
                     b.ToTable("AuditLogs", "governance", t =>
                         {
                             t.HasCheckConstraint("CK_AuditLogs_SafeDetails", "[SafeDetails] IS NULL OR ISJSON([SafeDetails]) = 1");
+                        });
+                });
+
+            modelBuilder.Entity("EStudy.Infrastructure.Persistence.ReviewLog", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<Guid>("LearnerVocabularyId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<DateTimeOffset>("NextDueAt")
+                        .HasColumnType("datetimeoffset");
+
+                    b.Property<int>("NextStage")
+                        .HasColumnType("int");
+
+                    b.Property<string>("PayloadHash")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .IsUnicode(false)
+                        .HasColumnType("char(64)")
+                        .IsFixedLength();
+
+                    b.Property<string>("PolicyVersion")
+                        .IsRequired()
+                        .HasMaxLength(128)
+                        .HasColumnType("nvarchar(128)");
+
+                    b.Property<DateTimeOffset>("PreviousDueAt")
+                        .HasColumnType("datetimeoffset");
+
+                    b.Property<int>("PreviousStage")
+                        .HasColumnType("int");
+
+                    b.Property<string>("Rating")
+                        .IsRequired()
+                        .HasMaxLength(16)
+                        .HasColumnType("nvarchar(16)")
+                        .UseCollation("Latin1_General_100_BIN2");
+
+                    b.Property<string>("RequestKey")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .IsUnicode(false)
+                        .HasColumnType("varchar(64)")
+                        .UseCollation("Latin1_General_100_BIN2");
+
+                    b.Property<DateTimeOffset>("ReviewedAt")
+                        .HasColumnType("datetimeoffset");
+
+                    b.Property<Guid>("Revision")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<bool>("WasDue")
+                        .HasColumnType("bit");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("LearnerVocabularyId", "RequestKey")
+                        .IsUnique()
+                        .HasDatabaseName("UX_ReviewLogs_Item_RequestKey");
+
+                    b.HasIndex("LearnerVocabularyId", "ReviewedAt", "Id");
+
+                    b.ToTable("ReviewLogs", "retention", t =>
+                        {
+                            t.HasCheckConstraint("CK_ReviewLogs_Due", "[NextDueAt] >= [ReviewedAt] AND (([WasDue] = 1 AND [PreviousDueAt] <= [ReviewedAt]) OR ([WasDue] = 0 AND [PreviousDueAt] > [ReviewedAt]))");
+
+                            t.HasCheckConstraint("CK_ReviewLogs_Rating", "[Rating] IN ('Again','Hard','Good','Easy')");
+
+                            t.HasCheckConstraint("CK_ReviewLogs_Stages", "[PreviousStage] BETWEEN 0 AND 6 AND [NextStage] BETWEEN 0 AND 6");
+
+                            t.HasCheckConstraint("CK_ReviewLogs_Utc", "DATEPART(TZOFFSET, [PreviousDueAt]) = 0 AND DATEPART(TZOFFSET, [NextDueAt]) = 0 AND DATEPART(TZOFFSET, [ReviewedAt]) = 0");
                         });
                 });
 
@@ -1440,6 +1679,21 @@ namespace EStudy.Infrastructure.Persistence.Migrations
                         .IsRequired();
                 });
 
+            modelBuilder.Entity("EStudy.Domain.Retention.LearnerVocabulary", b =>
+                {
+                    b.HasOne("EStudy.Domain.Retention.VocabularyEntry", null)
+                        .WithMany()
+                        .HasForeignKey("EntryId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("Microsoft.AspNetCore.Identity.IdentityUser<System.Guid>", null)
+                        .WithMany()
+                        .HasForeignKey("UserId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+                });
+
             modelBuilder.Entity("EStudy.Infrastructure.Identity.AccountState", b =>
                 {
                     b.HasOne("Microsoft.AspNetCore.Identity.IdentityUser<System.Guid>", null)
@@ -1460,6 +1714,15 @@ namespace EStudy.Infrastructure.Persistence.Migrations
                         .WithMany()
                         .HasForeignKey("ActorId")
                         .OnDelete(DeleteBehavior.Restrict);
+                });
+
+            modelBuilder.Entity("EStudy.Infrastructure.Persistence.ReviewLog", b =>
+                {
+                    b.HasOne("EStudy.Domain.Retention.LearnerVocabulary", null)
+                        .WithMany()
+                        .HasForeignKey("LearnerVocabularyId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
                 });
 
             modelBuilder.Entity("Microsoft.AspNetCore.Identity.IdentityRoleClaim<System.Guid>", b =>

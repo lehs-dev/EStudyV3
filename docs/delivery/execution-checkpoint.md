@@ -25,3 +25,7 @@ Compose project `estudy-demo-20261204` dùng SQL Server/Mailpit riêng. Mỗi su
 UC-23 fresh/populated historical, Studio smoke và UC-26 đã qua SQL Server/HTTP/Chromium. Nâng cấp chéo learning/review và lặp script idempotent giữ dữ liệu cả hai chiều. UC-26 hiện đọc đúng round/revision, legacy cần evidence. 305 xUnit và build Release/TypeScript đạt. Tiếp theo triển khai C03 independent publish và kiểm tích hợp retention #48/#50/#33; publication switch, takedown và quyền Teacher liên quan còn mở.
 
 **Verified local UC-27** — Approve, Return và Publish xác nhận vòng/revision và ghi audit cùng transaction. 312 xUnit, SQL/HTTP rollback/race, Admin Chromium 1280 px và learning/Studio regression đạt. `AddGovernanceAuditLogs` qua fresh, delta upgrade và downgrade guard. C03 còn linked identities và contributor của editor được giao; publication switch, clone và takedown chưa mở. Tiếp tục độc lập với retention `9903bc1` trên cùng candidate khi CI chạy. [Kiểm chứng](verification.md#uc-27-quyết-định-và-xuất-bản-có-audit)
+
+## Retention
+
+Tích hợp `9903bc1afab325600a1a135475dcd9553e66d17a` (#48/#50/#33). Giữ thứ tự `VocabularyBank` → `ReviewLogs`, EF CLI tạo lại snapshot hợp nhất. Release và frontend build, 362 xUnit, EF drift, UC-10 populated upgrade, UC-10/11 fresh SQL/HTTP/Chromium đều đạt local. Script delta chạy lặp giữ 27 bảng dữ liệu cũ. Tiếp theo tích hợp seed bằng nội dung gốc EStudy và Dictionary SQL nối cùng kho từ đã kiểm. [Kiểm chứng](verification.md#retention-source)

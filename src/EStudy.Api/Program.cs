@@ -5,6 +5,7 @@ using EStudy.Application.Common;
 using EStudy.Application.Content;
 using EStudy.Application.Identity;
 using EStudy.Application.Learning;
+using EStudy.Application.Retention;
 using EStudy.Infrastructure;
 using EStudy.Infrastructure.Identity;
 using Microsoft.AspNetCore.Antiforgery;
@@ -202,6 +203,37 @@ progress.MapGet("/{id:guid}/lessons", async (Guid id, ClaimsPrincipal user, IIde
 progress.MapGet("/{id:guid}/activity", async (Guid id, ClaimsPrincipal user, IIdentityAccess identity,
     ProgressUseCases useCases, CancellationToken ct, int page = 1, int pageSize = ProgressUseCases.DefaultPageSize) =>
     await useCases.ActivityAsync(await GetActor(user, identity, ct), id, page, pageSize, ct));
+var vocabulary = api.MapGroup("/vocabulary").RequireAuthorization();
+vocabulary.MapGet("/entries", async (HttpContext context, string? q, int? page, ClaimsPrincipal user, IIdentityAccess identity, VocabularyUseCases useCases, CancellationToken ct) =>
+{
+    context.Response.Headers.CacheControl = "no-store";
+    return await useCases.EntriesAsync(await GetActor(user, identity, ct), q, page ?? 1, ct);
+});
+vocabulary.MapGet("/entries/{entryId:guid}", async (HttpContext context, Guid entryId, ClaimsPrincipal user, IIdentityAccess identity, VocabularyUseCases useCases, CancellationToken ct) =>
+{
+    context.Response.Headers.CacheControl = "no-store";
+    return await useCases.EntryAsync(await GetActor(user, identity, ct), entryId, ct);
+});
+vocabulary.MapGet("", async (HttpContext context, int? page, ClaimsPrincipal user, IIdentityAccess identity, VocabularyUseCases useCases, CancellationToken ct) =>
+{
+    context.Response.Headers.CacheControl = "no-store";
+    return await useCases.BankAsync(await GetActor(user, identity, ct), page ?? 1, ct);
+});
+vocabulary.MapPost("/{entryId:guid}/add", async (HttpContext context, Guid entryId, VocabularyAddInput input, ClaimsPrincipal user, IIdentityAccess identity, VocabularyUseCases useCases, CancellationToken ct) =>
+{
+    context.Response.Headers.CacheControl = "no-store";
+    return Results.Ok(await useCases.AddAsync(await GetActor(user, identity, ct), entryId, input, ct));
+});
+vocabulary.MapGet("/due", async (HttpContext context, int? page, int? pageSize, ClaimsPrincipal user, IIdentityAccess identity, ReviewUseCases useCases, CancellationToken ct) =>
+{
+    context.Response.Headers.CacheControl = "no-store";
+    return await useCases.DueAsync(await GetActor(user, identity, ct), page ?? 1, pageSize ?? 20, ct);
+});
+vocabulary.MapPost("/{id:guid}/review", async (HttpContext context, Guid id, ReviewInput input, ClaimsPrincipal user, IIdentityAccess identity, ReviewUseCases useCases, CancellationToken ct) =>
+{
+    context.Response.Headers.CacheControl = "no-store";
+    return Results.Ok(await useCases.ReviewAsync(await GetActor(user, identity, ct), id, input, ct));
+});
 var studio = api.MapGroup("/studio/courses").RequireAuthorization();
 studio.MapGet("", async (ClaimsPrincipal user, IIdentityAccess identity, CourseUseCases useCases, CancellationToken ct) => await useCases.OwnAsync(await GetActor(user, identity, ct), ct));
 studio.MapPost("", async (CreateCourse input, ClaimsPrincipal user, IIdentityAccess identity, CourseUseCases useCases, CancellationToken ct) =>

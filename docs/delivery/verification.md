@@ -203,3 +203,9 @@ Candidate tích hợp `35f40379be36c6c5f11d0a4baadec5bc21bbc3e5` từ #31 và #4
 - `tests/uc27_publication_audit.py` đạt SQL Server/HTTP. Audit insert lỗi cho Return, Approve và Publish đều rollback. Hai approval đồng thời tạo một quyết định và một audit. Author publish, sai vòng và stale revision bị từ chối. Legacy InReview có đường Return để nộp lại.
 - `tests/uc26_admin_queue.py` đạt Chromium 1280 px: chọn round 2, approve, publish, catalog công khai và quyền bị thu hồi trên cookie đang dùng. UC-23, M0 smoke và UC-07 SQL/HTTP/Chromium 1280/390 px đạt lại. Fixture nâng cấp UC-07 dùng DB lịch sử riêng, đối chiếu snapshot do API tạo và giữ audit của DB luồng chính.
 - `AddGovernanceAuditLogs` đạt fresh. Script delta idempotent chạy hai lượt, giữ nguyên hash version, review rounds, submission audit và legacy evidence. SQL Server từ chối downgrade khi đã có audit. Hash audit và lịch sử migration giữ nguyên. [UC-27](uc27-review-publication.md)
+
+### Retention source
+
+`9903bc1afab325600a1a135475dcd9553e66d17a` chứa #48, #50 và #33. Source đạt populated upgrade, SQL Server/HTTP, Chromium thật, build và EF. Cùng một canonical sense dùng cho catalogue và personal bank. [Verify nguồn](https://github.com/lehs-dev/EStudyV3/actions/runs/47072454539) · [Retention nguồn](https://github.com/lehs-dev/EStudyV3/actions/runs/47072454606)
+
+Candidate hợp nhất giữ một lần mỗi migration `VocabularyBank` rồi `ReviewLogs`. EF CLI tạo snapshot từ model đã ghép, hai migration lịch sử giữ nguyên. Release build 0 cảnh báo/lỗi, 362/362 xUnit, TypeScript/Vite và EF drift đạt. `uc10_upgrade.py` giữ dữ liệu populated baseline. `uc10_vocabulary.py` và `uc11_review.py` đạt fresh SQL Server, HTTP concurrency và Chromium 1.56.0. Chạy hai lượt script idempotent từ LearningProfile trên DB có governance và review giữ nguyên hash 27 bảng, thêm retention rỗng.
