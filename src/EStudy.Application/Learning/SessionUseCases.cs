@@ -57,7 +57,7 @@ public interface ISessionQueries
     Task<SessionDto?> GetAsync(Guid sessionId, Guid userId, CancellationToken ct);
 }
 
-public sealed class SessionUseCases(
+public sealed partial class SessionUseCases(
     ISessionRepository repository,
     ISessionQueries queries,
     IEnrollmentRepository enrollments,

@@ -43,6 +43,7 @@ public sealed class Session
     public DateTimeOffset? CompletedAt { get; private set; }
     public DateTimeOffset? EndedAt { get; private set; }
     public Guid Revision { get; private set; }
+    public SessionCompletion? Completion { get; private set; }
 
     public bool IsOpen => Status is SessionStatus.Active or SessionStatus.Paused;
 
@@ -203,6 +204,84 @@ public sealed class Session
         _answerSubmissions.Where(a => a.ExerciseId == exerciseId)
             .MaxBy(a => a.AttemptNumber);
 
+    public bool HasAcknowledgmentReplay(Guid blockId, Guid expectedRevision, string requestKey)
+    {
+        var prior = _activities.SingleOrDefault(a => string.Equals(a.AcknowledgmentKey, requestKey, StringComparison.Ordinal));
+        if (prior is null) return false;
+        if (prior.BlockId != blockId || prior.AcknowledgmentExpectedRevision != expectedRevision)
+            throw new DomainException("learning.conflicting_request", "The request key was used for another acknowledgment.");
+        return true;
+    }
+
+    public void ValidateAcknowledgment(Guid blockId, Guid expectedRevision) =>
+        _ = InstructionForAcknowledgment(blockId, expectedRevision);
+
+    public void AcknowledgeInstruction(Guid blockId, Guid expectedRevision, string requestKey, Guid revision, DateTimeOffset now)
+    {
+        RequireNewCommand(requestKey, revision);
+        if (HasAcknowledgmentReplay(blockId, expectedRevision, requestKey)) return;
+        var block = InstructionForAcknowledgment(blockId, expectedRevision);
+        RecordAcceptedActivity(now, revision);
+        block.Acknowledge(LastActivityAt, requestKey, expectedRevision);
+    }
+
+    private SessionActivity InstructionForAcknowledgment(Guid blockId, Guid expectedRevision)
+    {
+        RequireActiveSnapshot(expectedRevision);
+        var block = _activities.SingleOrDefault(a => a.BlockId == blockId && a.RequiresAcknowledgment)
+            ?? throw new DomainException("learning.instruction_not_in_snapshot", "Required instruction not found.");
+        if (block.AcknowledgedAt is not null)
+            throw new DomainException("learning.instruction_already_acknowledged", "Instruction already acknowledged.");
+        return block;
+    }
+
+    public bool HasCompletionReplay(Guid expectedRevision, string requestKey)
+    {
+        if (Completion is null || !string.Equals(Completion.RequestKey, requestKey, StringComparison.Ordinal)) return false;
+        if (Completion.ExpectedRevision != expectedRevision)
+            throw new DomainException("learning.conflicting_request", "The request key was used for another completion.");
+        return true;
+    }
+
+    public void ValidateCompletion(Guid expectedRevision) => _ = ScoreForCompletion(expectedRevision);
+
+    public void Complete(Guid expectedRevision, string requestKey, Guid revision, DateTimeOffset now)
+    {
+        RequireNewCommand(requestKey, revision);
+        var score = ScoreForCompletion(expectedRevision);
+        RecordAcceptedActivity(now, revision);
+        Status = SessionStatus.Completed;
+        EndedAt = CompletedAt = UpdatedAt;
+        Completion = new SessionCompletion(Id, requestKey, expectedRevision, score);
+    }
+
+    private CompletionScore ScoreForCompletion(Guid expectedRevision)
+    {
+        RequireActiveSnapshot(expectedRevision);
+        if (_activities.Any(a => a.RequiresAcknowledgment && a.AcknowledgedAt is null))
+            throw new DomainException("learning.required_activity_incomplete", "Acknowledge the required instructions before completing.");
+        return CompletionScoring.Calculate(
+            _activities.Where(a => a.ExerciseId.HasValue).Select(a =>
+                new CompletionExercise(a.ExerciseId!.Value, a.Required, a.MaxPoints)),
+            _answerSubmissions.Select(a => new CompletionAttempt(a.ExerciseId, a.AttemptNumber, true, a.EarnedPoints)),
+            EffectivePassThreshold);
+    }
+
+    private void RequireActiveSnapshot(Guid expectedRevision)
+    {
+        RequireActiveRevision(expectedRevision);
+        if (SnapshotVersion != 1)
+            throw new DomainException("learning.snapshot_required", "Start a new session to use these activities.");
+    }
+
+    private void RequireNewCommand(string requestKey, Guid revision)
+    {
+        if (revision == Guid.Empty || revision == Revision)
+            throw new DomainException("learning.invalid_id", "A new revision is required.");
+        if (string.IsNullOrWhiteSpace(requestKey) || requestKey.Length > 64 || requestKey != requestKey.Trim())
+            throw new DomainException("learning.invalid_request_key", "A valid request key is required.");
+    }
+
     public SubmitAnswerOutcome SubmitAnswer(Guid exerciseId, Guid expectedRevision, string requestKey,
         string payloadHash, string responseJson, Guid submissionId, Guid nextRevision, DateTimeOffset now)
     {
@@ -235,11 +314,7 @@ public sealed class Session
 
     private (SessionActivity Activity, ExerciseEvaluation Grade) ValidateNewAnswer(Guid exerciseId, Guid expectedRevision, string responseJson)
     {
-        if (Status != SessionStatus.Active)
-            throw new DomainException(Status == SessionStatus.Paused ? "learning.session_paused" :
-                "learning.session_not_open", "Only an active session can accept an answer.");
-        if (Revision != expectedRevision)
-            throw new DomainException("learning.session_concurrent_update", "Refresh the session and retry.");
+        RequireActiveRevision(expectedRevision);
         var activity = SnapshotVersion == 1
             ? _activities.SingleOrDefault(a => a.Type == BlockType.Exercise && a.ExerciseId == exerciseId)
             : null;
@@ -254,6 +329,15 @@ public sealed class Session
         var grade = ExerciseEvaluator.Evaluate(activity.EvaluatorVersion!, activity.Payload,
             activity.AnswerJson, activity.MaxPoints, responseJson);
         return (activity, grade);
+    }
+
+    private void RequireActiveRevision(Guid expectedRevision)
+    {
+        if (Status != SessionStatus.Active)
+            throw new DomainException(Status == SessionStatus.Paused ? "learning.session_paused" :
+                "learning.session_not_open", "Only an active session can change.");
+        if (Revision != expectedRevision)
+            throw new DomainException("learning.session_concurrent_update", "Refresh the session and retry.");
     }
 
     private static string RequireText(string? value, int max)

@@ -7,7 +7,8 @@ using EStudy.Domain.Common;
 namespace EStudy.Application.Content;
 
 public sealed record ExerciseDto(Guid Id, string Type, string EvaluatorVersion, JsonElement Answer, string? Feedback, bool Required, int MaxPoints);
-public sealed record ContentBlockDto(Guid Id, string Type, int Position, string SchemaVersion, JsonElement Payload, ExerciseDto? Exercise);
+public sealed record ContentBlockDto(Guid Id, string Type, int Position, string SchemaVersion, JsonElement Payload,
+    ExerciseDto? Exercise, bool RequiresAcknowledgment = false);
 public sealed record LessonDto(Guid Id, Guid SectionId, string Title, int Position, IReadOnlyList<ContentBlockDto> Blocks);
 public sealed record SectionDto(Guid Id, string Title, string? Objective, int Position, bool IsDefault, IReadOnlyList<LessonDto> Lessons);
 public sealed record TopicDto(string Slug, string Name);
@@ -120,8 +121,10 @@ public sealed class CourseUseCases(ICourseRepository repository, ICourseQueries 
     // lesson. The exercise type is parsed here (unknown type -> 400); the
     // per-type schema validation lives in the Domain (ExerciseSchema) and a
     // failure leaves nothing behind. Points default to 1, required to true.
-    public Task<CourseDto> AddInstructionBlockAsync(Actor actor, Guid id, Guid lessonId, Guid revision, string text, CancellationToken ct) =>
-        MutateAsync(actor, id, revision, Permissions.Create, true, c => c.AddInstructionBlock(lessonId, text, Guid.NewGuid(), Guid.NewGuid()), ct);
+    public Task<CourseDto> AddInstructionBlockAsync(Actor actor, Guid id, Guid lessonId, Guid revision, string text,
+        CancellationToken ct, bool requiresAcknowledgment = false) =>
+        MutateAsync(actor, id, revision, Permissions.Create, true,
+            c => c.AddInstructionBlock(lessonId, text, Guid.NewGuid(), Guid.NewGuid(), requiresAcknowledgment), ct);
     public Task<CourseDto> AddExerciseAsync(Actor actor, Guid id, Guid lessonId, Guid revision, string type, string promptJson, string answerJson, string? feedback, int? maxPoints, bool? required, CancellationToken ct) =>
         MutateAsync(actor, id, revision, Permissions.Create, true, c => c.AddExercise(lessonId, ParseExerciseType(type), promptJson, answerJson, feedback, maxPoints ?? 1, required ?? true, Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid()), ct);
     private static ExerciseType ParseExerciseType(string? type) => type?.Trim().ToLowerInvariant() switch
@@ -198,7 +201,8 @@ public sealed class CourseUseCases(ICourseRepository repository, ICourseQueries 
     private static void RequireAdmin(Actor actor, string permission) { Require(actor, Permissions.AdminAccess); Require(actor, permission); }
     private static LessonDto ToLessonDto(Lesson l) => new(l.Id, l.SectionId, l.Title, l.Position,
         l.Blocks.OrderBy(b => b.Position).Select(b => new ContentBlockDto(b.Id, b.Type.ToString(), b.Position, b.SchemaVersion, Json(b.Payload),
-            b.Exercise is null ? null : new ExerciseDto(b.Exercise.Id, b.SchemaVersion.Split('/')[0], b.Exercise.EvaluatorVersion, Json(b.Exercise.AnswerJson), b.Exercise.Feedback, b.Exercise.Required, b.Exercise.MaxPoints))).ToArray());
+            b.Exercise is null ? null : new ExerciseDto(b.Exercise.Id, b.SchemaVersion.Split('/')[0], b.Exercise.EvaluatorVersion,
+                Json(b.Exercise.AnswerJson), b.Exercise.Feedback, b.Exercise.Required, b.Exercise.MaxPoints), b.RequiresAcknowledgment)).ToArray());
     private static JsonElement Json(string json) => JsonDocument.Parse(json).RootElement.Clone();
     public static CourseDto ToDto(CourseVersion c) => new(c.Id, c.CourseId, c.Title, c.Level.ToString(), c.Status.ToString(), c.Revision, c.ReviewNote,
         c.Sections.OrderBy(s => s.Position).SelectMany(s => s.Lessons.OrderBy(l => l.Position)).Select(ToLessonDto).ToArray(),

@@ -3,7 +3,8 @@ using EStudy.Domain.Content;
 
 namespace EStudy.Domain.Learning;
 
-// Frozen authored block. Only the server uses AnswerJson and Feedback.
+// Frozen authored block with an optional learner acknowledgment.
+// Only the server uses AnswerJson and Feedback.
 // Activity identity is (SessionId, BlockId); position is one-based.
 public sealed class SessionActivity
 {
@@ -19,7 +20,18 @@ public sealed class SessionActivity
     public string? AnswerJson { get; private set; }
     public string? Feedback { get; private set; }
     public bool Required { get; private set; }
+    public bool RequiresAcknowledgment { get; private set; }
     public int MaxPoints { get; private set; }
+    public DateTimeOffset? AcknowledgedAt { get; private set; }
+    public string? AcknowledgmentKey { get; private set; }
+    public Guid? AcknowledgmentExpectedRevision { get; private set; }
+
+    internal void Acknowledge(DateTimeOffset now, string requestKey, Guid expectedRevision)
+    {
+        AcknowledgedAt = now;
+        AcknowledgmentKey = requestKey;
+        AcknowledgmentExpectedRevision = expectedRevision;
+    }
 
     internal static SessionActivity Capture(Guid sessionId, ContentBlock block)
     {
@@ -45,6 +57,7 @@ public sealed class SessionActivity
             AnswerJson = exercise?.AnswerJson,
             Feedback = exercise?.Feedback,
             Required = exercise?.Required ?? false,
+            RequiresAcknowledgment = block.RequiresAcknowledgment,
             MaxPoints = exercise?.MaxPoints ?? 0
         };
     }

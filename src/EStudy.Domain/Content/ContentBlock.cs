@@ -15,14 +15,19 @@ public enum ExerciseType { Mcq, FillBlank, Typing }
 public sealed class ContentBlock
 {
     private ContentBlock() { }
-    internal ContentBlock(Guid id, Guid lessonId, BlockType type, int position, string payload, string schemaVersion)
-    { Id = id; LessonId = lessonId; Type = type; Position = position; Payload = payload; SchemaVersion = schemaVersion; }
+    internal ContentBlock(Guid id, Guid lessonId, BlockType type, int position, string payload, string schemaVersion,
+        bool requiresAcknowledgment = false)
+    {
+        Id = id; LessonId = lessonId; Type = type; Position = position; Payload = payload;
+        SchemaVersion = schemaVersion; RequiresAcknowledgment = requiresAcknowledgment;
+    }
     public Guid Id { get; private set; }
     public Guid LessonId { get; private set; }
     public BlockType Type { get; private set; }
     public int Position { get; private set; }
     public string Payload { get; private set; } = null!;
     public string SchemaVersion { get; private set; } = null!;
+    public bool RequiresAcknowledgment { get; private set; }
     public Exercise? Exercise { get; private set; }
     internal void SetPosition(int position) => Position = position;
     internal void UpdatePayload(string payload) => Payload = payload;

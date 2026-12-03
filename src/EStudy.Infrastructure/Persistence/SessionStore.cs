@@ -7,11 +7,12 @@ namespace EStudy.Infrastructure.Persistence;
 internal sealed class SessionStore(StudyDbContext db) : ISessionRepository, ISessionQueries
 {
     public Task<Session?> FindOpenAsync(Guid enrollmentId, Guid lessonId, CancellationToken ct) =>
-        db.Sessions.Include(s => s.Activities).Include(s => s.AnswerSubmissions).AsSingleQuery().SingleOrDefaultAsync(
+        db.Sessions.Include(s => s.Activities).Include(s => s.AnswerSubmissions).Include(s => s.Completion).AsSingleQuery().SingleOrDefaultAsync(
             s => s.EnrollmentId == enrollmentId && s.LessonId == lessonId && s.EndedAt == null, ct);
 
     public Task<Session?> FindByIdAsync(Guid sessionId, CancellationToken ct) =>
-        db.Sessions.Include(s => s.Activities).Include(s => s.AnswerSubmissions).AsSingleQuery().SingleOrDefaultAsync(s => s.Id == sessionId, ct);
+        db.Sessions.Include(s => s.Activities).Include(s => s.AnswerSubmissions).Include(s => s.Completion)
+            .AsSingleQuery().SingleOrDefaultAsync(s => s.Id == sessionId, ct);
 
     public Task<SessionStartRequest?> FindRequestAsync(Guid enrollmentId, string requestKey, CancellationToken ct) =>
         db.SessionStartRequests.AsNoTracking()

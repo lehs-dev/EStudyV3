@@ -40,7 +40,7 @@ def parallel(client, route, bodies):
     with ThreadPoolExecutor(max_workers=2) as pool:
         return list(pool.map(send, bodies))
 
-def browser(learner, title):
+def browser(learner, title, completion_title):
     from playwright.sync_api import sync_playwright, expect
     root = Path(__file__).resolve().parents[1]
     with tempfile.TemporaryFile() as log:
@@ -56,7 +56,7 @@ def browser(learner, title):
                 raise AssertionError("Vite not ready")
             with sync_playwright() as p:
                 chromium = p.chromium.launch(headless=True)
-                context = chromium.new_context()
+                context = chromium.new_context(viewport={"width":1280,"height":900})
                 context.add_cookies([{"name":c.name,"value":c.value,"url":"http://localhost:5173",
                                       "httpOnly":c.has_nonstandard_attr("HttpOnly")} for c in learner.cookies])
                 page = context.new_page()
@@ -84,7 +84,10 @@ def browser(learner, title):
                 page.get_by_role("button", name="Đóng", exact=True).click()
                 lesson.get_by_role("button", name="Kiểm tra", exact=True).click()
                 mode_conflict = page.get_by_role("alert").filter(has_text="Đã có phiên đang mở")
-                mode_conflict.get_by_role("button", name="Học lại từ đầu", exact=True).click()
+                with page.expect_response(lambda r: r.url.endswith("/api/v1/sessions") and r.request.method == "POST") as restart:
+                    mode_conflict.get_by_role("button", name="Học lại từ đầu", exact=True).click()
+                restarted = restart.value
+                assert restarted.ok and restarted.json()["mode"] == "Test", f"Restart HTTP {restarted.status}"
                 mcq.get_by_role("checkbox", name="Three").check()
                 mcq.get_by_role("button", name="Kiểm tra đáp án").click()
                 expect(mcq.get_by_role("status")).to_contain_text("Đã ghi nhận")
@@ -98,11 +101,182 @@ def browser(learner, title):
                 expect(mcq.get_by_text("Lần trả lời 1: Đã ghi nhận")).to_be_visible()
                 expect(mcq.get_by_role("checkbox", name="Four")).to_be_disabled()
                 expect(fill.get_by_role("textbox", name="Chỗ trống 1")).to_be_enabled()
+                browser_completion(chromium, learner.url, completion_title, expect)
                 chromium.close()
         finally:
             vite.terminate()
             vite.wait(timeout=15)
     print("PASS browser Chromium: Study MCQ/fill/typing feedback and Test final answer locks on submit/reopen", flush=True)
+
+def browser_completion(chromium, api_url, title, expect):
+    context = chromium.new_context(viewport={"width":390,"height":844})
+    page = context.new_page()
+    base = "http://localhost:5173"
+    registration = credentials()
+    page.goto(base)
+    page.get_by_role("button", name="Đăng ký", exact=True).click()
+    dialog = page.get_by_role("dialog")
+    dialog.get_by_label("Email", exact=True).fill(registration["email"])
+    dialog.get_by_label("Mật khẩu", exact=True).fill(registration["password"])
+    dialog.get_by_label("Xác nhận mật khẩu").fill(registration["password"])
+    with page.expect_response(lambda r: r.url.endswith("/api/v1/auth/register") and r.request.method == "POST") as response:
+        dialog.locator("form").get_by_role("button", name="Đăng ký", exact=True).press("Enter")
+    assert response.value.ok
+    mail = Session(api_url)
+    mail.post("/auth/confirm-email", confirm_registration(mail, registration), H.NO_CONTENT)
+    page.goto(base)
+    page.get_by_role("button", name="Đăng nhập", exact=True).click()
+    dialog.get_by_label("Email", exact=True).fill(registration["email"])
+    dialog.get_by_label("Mật khẩu", exact=True).fill(registration["password"])
+    dialog.locator("form").get_by_role("button", name="Đăng nhập", exact=True).click()
+    expect(page.get_by_role("heading", name="Thiết lập hồ sơ học tập")).to_be_visible()
+    next_step = page.get_by_role("button", name="Tiếp tục", exact=True)
+    page.get_by_role("radio", name="A1", exact=False).check()
+    next_step.click()
+    page.get_by_role("radio", name="Mục tiêu khác").check()
+    page.get_by_role("textbox", name="Nhập mục tiêu").fill("Practice reading")
+    next_step.click()
+    page.get_by_role("radio", name="Không ưu tiên").check()
+    next_step.click()
+    page.get_by_label("Múi giờ").select_option("Asia/Ho_Chi_Minh")
+    next_step.click()
+    page.get_by_role("radio", name="Ẩn danh", exact=True).check()
+    next_step.click()
+    page.get_by_role("button", name="Bắt đầu học", exact=True).click()
+    expect(page.get_by_role("heading", name="Catalog")).to_be_visible()
+
+    page.get_by_role("article").filter(has=page.get_by_role("heading",name=title,exact=True)).get_by_role("button",name="Xem trước",exact=True).click()
+    page.get_by_role("button", name="Đăng ký học", exact=True).click()
+    page.get_by_role("listitem").filter(has_text="Completion lesson").get_by_role("button", name="Kiểm tra", exact=True).click()
+    page.get_by_role("button", name="Xác nhận đã đọc").press("Enter")
+    expect(page.get_by_text("Đã xác nhận hướng dẫn")).to_be_visible()
+    page.get_by_role("checkbox", name="Blue").check()
+    page.get_by_role("button",name="Kiểm tra đáp án").click()
+    expect(page.get_by_text("Đã ghi nhận câu trả lời")).to_be_visible()
+    expect(page.get_by_text("Completion feedback",exact=True)).to_have_count(0)
+    page.get_by_role("button", name="Tạm dừng", exact=True).click()
+    expect(page.get_by_text("Phiên đã tạm dừng. Tiến độ được giữ nguyên.", exact=True)).to_be_visible()
+    page.reload()
+    page.get_by_role("button", name="Tiếp tục học", exact=True).click()
+    expect(page.get_by_role("checkbox", name="Blue")).to_be_disabled()
+    page.get_by_role("button", name="Hoàn thành bài", exact=True).click()
+    expect(page.get_by_role("heading", name="Đã hoàn thành bài học")).to_be_visible()
+    expect(page.get_by_text("Điểm: 5 / 5 (100%)", exact=True)).to_be_visible()
+    page.get_by_text("Kết quả từng câu", exact=True).click()
+    expect(page.get_by_text("Completion feedback",exact=True)).to_be_visible()
+    page.get_by_role("button", name="Xem tiến độ", exact=True).click()
+    expect(page.get_by_role("heading", name="Tiến độ học tập")).to_be_visible()
+    progress = page.get_by_text("Hoàn thành 1/2 bài (50%) · Đã từng đạt 1 bài", exact=True)
+    expect(progress).to_be_visible()
+    page.get_by_role("button", name="Xem chi tiết", exact=True).click()
+    expect(page.get_by_role("heading", name="Lịch sử hoàn thành")).to_be_visible()
+    expect(page.get_by_text("Completion lesson · Test", exact=False)).to_be_visible()
+    assert page.evaluate("document.documentElement.scrollWidth <= window.innerWidth")
+    page.reload()
+    expect(progress).to_be_visible()
+    page.go_back()
+    expect(page.get_by_role("heading", name="Đã hoàn thành bài học")).to_be_visible()
+    page.go_forward()
+    expect(progress).to_be_visible()
+    context.close()
+    print("PASS Chromium 390px: register/login, onboard, enroll, Test ACK/submit, pause/reload/resume, persisted result and Progress, refresh/back/forward", flush=True)
+
+def completion_fixture(creator, admin, learner, foreign, opts):
+    title = "Learning completion " + uuid4().hex
+    course = creator.post("/studio/courses", {"title":title,"level":"A1"})
+    edit = "/studio/courses/" + course["id"]
+    review = "/admin/courses/" + course["id"]
+    course = creator.post(edit + "/lessons", {"revision":course["revision"],"title":"Completion lesson","instruction":"Read first."})
+    lesson = course["lessons"][0]["id"]
+    course = creator.post(edit + f"/lessons/{lesson}/instruction-blocks", {
+        "revision":course["revision"],"text":"Read this required instruction.","requiresAcknowledgment":True})
+    course = creator.post(edit + f"/lessons/{lesson}/exercises", {
+        "revision":course["revision"],"type":"mcq","prompt":{"prompt":"Choose a color.","options":[{"id":"a","text":"Blue"},{"id":"b","text":"Red"}]},
+        "answer":{"correctOptionIds":["a"]},"feedback":"Completion feedback","required":True,"maxPoints":5})
+    course = creator.post(edit + "/lessons", {"revision":course["revision"],"title":"Orientation","instruction":"Read the orientation."})
+    orientation = next(item["id"] for item in course["lessons"] if item["title"] == "Orientation")
+    course = creator.post(edit + f"/lessons/{orientation}/instruction-blocks", {
+        "revision":course["revision"],"text":"Orientation acknowledgment.","requiresAcknowledgment":True})
+    course = creator.post(edit + "/submit", {"revision":course["revision"]})
+    course = admin.post(review + "/approve", {"revision":course["revision"]})
+    course = admin.post(review + "/publish", {"revision":course["revision"]})
+    enrollment = learner.post("/enrollments", {"courseVersionId":course["id"]})
+    progress = "/progress/" + enrollment["id"]
+
+    def start(lesson_id, mode):
+        return learner.post("/sessions", {"enrollmentId":enrollment["id"],"lessonId":lesson_id,
+            "mode":mode,"requestKey":str(uuid4()),"forceNew":False})
+
+    def intent(state):
+        return {"revision":state["revision"],"requestKey":str(uuid4())}
+
+    def ack(state):
+        required = next(a for a in state["activities"] if a["type"] == "Instruction" and a["required"])
+        path = f"/sessions/{state['id']}/instructions/{required['blockId']}/acknowledge"
+        command = intent(state)
+        acknowledged = learner.post(path, command)
+        assert learner.post(path, command) == acknowledged
+        learner.post(path, command | {"revision":acknowledged["revision"]}, H.CONFLICT, "learning.conflicting_request")
+        return acknowledged
+
+    state = start(lesson, "Test")
+    route = "/sessions/" + state["id"]
+    foreign.post(route + "/complete", intent(state), H.NOT_FOUND, "content.not_found")
+    foreign.request(route + "/result", H.NOT_FOUND, code="content.not_found")
+    foreign.request(progress + "/lessons", H.NOT_FOUND, code="content.not_found")
+    foreign.request(progress + "/activity", H.NOT_FOUND, code="content.not_found")
+    Session(learner.url).request("/progress", H.UNAUTHORIZED)
+    learner.request("/progress?pageSize=51", H.BAD_REQUEST, code="learning.invalid_progress_page")
+    learner.request(route + "/result", H.NOT_FOUND, code="learning.result_not_found")
+    learner.post(route + "/complete", intent(state), H.CONFLICT, "learning.required_activity_incomplete")
+    state = ack(state)
+    learner.post(route + "/complete", intent(state), H.CONFLICT, "learning.required_activity_incomplete")
+    ex = next(a["exerciseId"] for a in state["activities"] if a["type"] == "Exercise")
+    answer = intent(state) | {"exerciseId":ex,"answer":{"selectedOptionIds":["a"]}}
+    submission = learner.post(route + "/answers", answer)
+    assert all(submission[field] is None for field in ("correct", "earnedPoints", "feedback"))
+    state = learner.post(route + "/pause", {"revision":submission["revision"]})
+    learner.post(route + "/complete", intent(state), H.CONFLICT, "learning.session_paused")
+    state = learner.post(route + "/resume", {"revision":state["revision"]})
+    complete = intent(state)
+    assert learner.request(progress + "/activity")["items"] == []
+    checks = (opts.sql_container, opts.database)
+    sql(*checks, "CREATE TRIGGER learning.UC08RejectCompletion ON learning.SessionCompletions AFTER INSERT AS BEGIN THROW 51011, 'UC08 fixture rollback', 1; END;")
+    try:
+        learner.post(route + "/complete", complete, H.INTERNAL_SERVER_ERROR)
+    finally:
+        sql(*checks, "DROP TRIGGER learning.UC08RejectCompletion;")
+    assert learner.request(route) == state and learner.request(progress + "/activity")["items"] == []
+    results = parallel(learner, route + "/complete", [complete,complete])
+    assert [s for s,_ in results] == [200,200] and results[0][1] == results[1][1]
+    result = results[0][1]
+    assert result == learner.request(route + "/result") == learner.post(route + "/complete", complete)
+    assert result["status"] == "Completed" and result["passed"] is True and result["scorePercent"] == 100
+    assert result["finalAttempts"][0]["feedback"] == "Completion feedback"
+    learner.post(route + "/complete", complete | {"revision":str(uuid4())}, H.CONFLICT, "learning.conflicting_request")
+    learner.post(route + "/complete", intent(state), H.CONFLICT, "learning.session_not_open")
+    assert learner.post(route + "/answers", answer) == submission
+    sql(*checks, f"IF (SELECT COUNT(*) FROM learning.SessionCompletions WHERE SessionId='{state['id']}') <> 1 THROW 51012, 'Expected one completion fact', 1;")
+    page = learner.request(progress + "/lessons?pageSize=1")
+    assert page["hasMore"] and page["items"][0]["lastSessionId"] == state["id"]
+    activity = learner.request(progress + "/activity")["items"]
+    assert [row["sessionId"] for row in activity] == [state["id"]]
+
+    retake = ack(start(lesson, "Practice"))
+    retake_path = "/sessions/" + retake["id"]
+    attempt = learner.post(retake_path + "/answers", intent(retake) | {"exerciseId":ex,"answer":{"selectedOptionIds":["b"]}})
+    failed = learner.post(retake_path + "/complete", intent(attempt))
+    assert failed["passed"] is False and failed["scorePercent"] == 0
+    lesson_progress = learner.request(progress + "/lessons")["items"][0]
+    assert lesson_progress["hasPassed"] and lesson_progress["bestScore"] == 100 and lesson_progress["lastSessionId"] == retake["id"]
+    assert learner.request(route + "/result") == result
+    state = ack(start(orientation, "Study"))
+    unscored = learner.post(f"/sessions/{state['id']}/complete", intent(state))
+    assert unscored["status"] == "Completed" and unscored["scorePercent"] is None and unscored["passed"] is None
+    summary = next(row for row in learner.request("/progress")["items"] if row["enrollmentId"] == enrollment["id"])
+    assert summary["completedLessons"] == 2 and summary["passedLessons"] == 1 and summary["completionPercent"] == 100
+    print("PASS completion SQL/HTTP: required ACK, owner scope, Test secrecy, paused conflict, atomic rollback, concurrent replay, failed retake and unscored Progress", flush=True)
+    return title
 
 def verify(url, env, opts):
     creator, creator_login = account(url)
@@ -264,7 +438,8 @@ def verify(url, env, opts):
     assert result["attemptNumber"] == 2
     start("Study", True)
     print("PASS HTTP/SQL: normalization, both latest transitions, malformed, owner, snapshot, state, idle, same/different key races, rollback, Test final attempt and replay", flush=True)
-    browser(learner, title)
+    completion_title = completion_fixture(creator, admin, learner, foreign, opts)
+    browser(learner, title, completion_title)
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)

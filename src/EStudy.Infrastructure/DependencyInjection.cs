@@ -87,6 +87,8 @@ public static class DependencyInjection
         services.AddScoped<ISessionRepository>(s => s.GetRequiredService<SessionStore>());
         services.AddScoped<ISessionQueries>(s => s.GetRequiredService<SessionStore>());
         services.AddScoped<SessionUseCases>();
+        services.AddScoped<IProgressQueries, ProgressStore>();
+        services.AddScoped<ProgressUseCases>();
         services.AddSingleton(TimeProvider.System);
         return services;
     }

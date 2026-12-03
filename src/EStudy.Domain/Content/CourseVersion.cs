@@ -136,7 +136,8 @@ public sealed class CourseVersion
         Revision = revision;
     }
 
-    public void AddInstructionBlock(Guid lessonId, string text, Guid revision, Guid blockId)
+    public void AddInstructionBlock(Guid lessonId, string text, Guid revision, Guid blockId,
+        bool requiresAcknowledgment = false)
     {
         RequireEditable();
         var lesson = FindLesson(lessonId);
@@ -144,7 +145,8 @@ public sealed class CourseVersion
         if (blockId == Guid.Empty || lesson.Blocks.Any(b => b.Id == blockId))
             throw new DomainException("content.invalid_block", "Block identifier is invalid or duplicated.");
         CheckRevision(revision);
-        lesson.AddBlock(new ContentBlock(blockId, lesson.Id, BlockType.Instruction, lesson.Blocks.Count + 1, ContentBlock.InstructionPayload(validatedText), "instruction/1"));
+        lesson.AddBlock(new ContentBlock(blockId, lesson.Id, BlockType.Instruction, lesson.Blocks.Count + 1,
+            ContentBlock.InstructionPayload(validatedText), "instruction/1", requiresAcknowledgment));
         Revision = revision;
     }
 

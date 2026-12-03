@@ -3,8 +3,7 @@ using EStudy.Domain.Common;
 namespace EStudy.Domain.Learning;
 
 // Inputs are projections of one server-owned session snapshot and its submissions.
-// They are not HTTP request models. P-03 acknowledgment, hint and reveal are
-// deliberately not modeled until their policies are approved.
+// The session validates required instruction acknowledgments before scoring.
 public sealed record CompletionExercise(Guid ExerciseId, bool Required, decimal MaxPoints);
 public sealed record CompletionAttempt(Guid ExerciseId, int AttemptNumber, bool IsAcceptedFinal, decimal? EarnedPoints);
 

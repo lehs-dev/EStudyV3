@@ -37,6 +37,9 @@ namespace EStudy.Infrastructure.Persistence.Migrations
                     b.Property<int>("Position")
                         .HasColumnType("int");
 
+                    b.Property<bool>("RequiresAcknowledgment")
+                        .HasColumnType("bit");
+
                     b.Property<string>("SchemaVersion")
                         .IsRequired()
                         .HasMaxLength(32)
@@ -54,6 +57,8 @@ namespace EStudy.Infrastructure.Persistence.Migrations
 
                     b.ToTable("ContentBlocks", "content", t =>
                         {
+                            t.HasCheckConstraint("CK_ContentBlocks_Acknowledgment", "[RequiresAcknowledgment] = 0 OR [Type] = 'Instruction'");
+
                             t.HasCheckConstraint("CK_ContentBlocks_Position", "[Position] >= 1");
                         });
                 });
@@ -598,6 +603,17 @@ namespace EStudy.Infrastructure.Persistence.Migrations
                     b.Property<Guid>("BlockId")
                         .HasColumnType("uniqueidentifier");
 
+                    b.Property<DateTimeOffset?>("AcknowledgedAt")
+                        .HasColumnType("datetimeoffset");
+
+                    b.Property<Guid?>("AcknowledgmentExpectedRevision")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<string>("AcknowledgmentKey")
+                        .HasMaxLength(64)
+                        .HasColumnType("nvarchar(64)")
+                        .UseCollation("Latin1_General_100_BIN2");
+
                     b.Property<string>("AnswerJson")
                         .HasColumnType("nvarchar(max)");
 
@@ -625,6 +641,9 @@ namespace EStudy.Infrastructure.Persistence.Migrations
                     b.Property<bool>("Required")
                         .HasColumnType("bit");
 
+                    b.Property<bool>("RequiresAcknowledgment")
+                        .HasColumnType("bit");
+
                     b.Property<string>("SchemaVersion")
                         .IsRequired()
                         .HasMaxLength(32)
@@ -637,6 +656,11 @@ namespace EStudy.Infrastructure.Persistence.Migrations
 
                     b.HasKey("SessionId", "BlockId");
 
+                    b.HasIndex("SessionId", "AcknowledgmentKey")
+                        .IsUnique()
+                        .HasDatabaseName("UX_SessionActivities_AcknowledgmentKey")
+                        .HasFilter("[AcknowledgmentKey] IS NOT NULL");
+
                     b.HasIndex("SessionId", "ExerciseId")
                         .IsUnique()
                         .HasFilter("[ExerciseId] IS NOT NULL");
@@ -646,11 +670,49 @@ namespace EStudy.Infrastructure.Persistence.Migrations
 
                     b.ToTable("SessionActivities", "learning", t =>
                         {
+                            t.HasCheckConstraint("CK_SessionActivities_Acknowledgment", "([RequiresAcknowledgment] = 0 OR [Type] = 'Instruction') AND (([AcknowledgedAt] IS NULL AND [AcknowledgmentKey] IS NULL AND [AcknowledgmentExpectedRevision] IS NULL) OR ([RequiresAcknowledgment] = 1 AND [AcknowledgedAt] IS NOT NULL AND [AcknowledgmentKey] IS NOT NULL AND [AcknowledgmentExpectedRevision] IS NOT NULL))");
+
                             t.HasCheckConstraint("CK_SessionActivities_Exercise", "([Type] = 'Instruction' AND [ExerciseId] IS NULL AND [EvaluatorVersion] IS NULL AND [AnswerJson] IS NULL AND [Feedback] IS NULL AND [Required] = 0 AND [MaxPoints] = 0) OR ([Type] = 'Exercise' AND [ExerciseId] IS NOT NULL AND [EvaluatorVersion] IS NOT NULL AND [AnswerJson] IS NOT NULL AND [MaxPoints] BETWEEN 1 AND 100)");
 
                             t.HasCheckConstraint("CK_SessionActivities_Position", "[Position] >= 1");
 
                             t.HasCheckConstraint("CK_SessionActivities_Type", "[Type] IN ('Instruction', 'Exercise')");
+                        });
+                });
+
+            modelBuilder.Entity("EStudy.Domain.Learning.SessionCompletion", b =>
+                {
+                    b.Property<Guid>("SessionId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<decimal>("EarnedPoints")
+                        .HasPrecision(18)
+                        .HasColumnType("decimal(18,0)");
+
+                    b.Property<Guid>("ExpectedRevision")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<decimal>("MaxPoints")
+                        .HasPrecision(18)
+                        .HasColumnType("decimal(18,0)");
+
+                    b.Property<bool?>("Passed")
+                        .HasColumnType("bit");
+
+                    b.Property<string>("RequestKey")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("nvarchar(64)");
+
+                    b.Property<decimal?>("ScorePercent")
+                        .HasPrecision(9, 6)
+                        .HasColumnType("decimal(9,6)");
+
+                    b.HasKey("SessionId");
+
+                    b.ToTable("SessionCompletions", "learning", t =>
+                        {
+                            t.HasCheckConstraint("CK_SessionCompletions_Score", "[EarnedPoints] BETWEEN 0 AND [MaxPoints] AND (([MaxPoints] = 0 AND [ScorePercent] IS NULL AND [Passed] IS NULL) OR ([MaxPoints] > 0 AND [ScorePercent] IS NOT NULL AND [ScorePercent] BETWEEN 0 AND 100 AND [Passed] IS NOT NULL))");
                         });
                 });
 
@@ -1069,6 +1131,15 @@ namespace EStudy.Infrastructure.Persistence.Migrations
                         .IsRequired();
                 });
 
+            modelBuilder.Entity("EStudy.Domain.Learning.SessionCompletion", b =>
+                {
+                    b.HasOne("EStudy.Domain.Learning.Session", null)
+                        .WithOne("Completion")
+                        .HasForeignKey("EStudy.Domain.Learning.SessionCompletion", "SessionId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+                });
+
             modelBuilder.Entity("EStudy.Domain.Learning.SessionStartRequest", b =>
                 {
                     b.HasOne("EStudy.Domain.Learning.Enrollment", null)
@@ -1191,6 +1262,8 @@ namespace EStudy.Infrastructure.Persistence.Migrations
                     b.Navigation("Activities");
 
                     b.Navigation("AnswerSubmissions");
+
+                    b.Navigation("Completion");
                 });
 #pragma warning restore 612, 618
         }

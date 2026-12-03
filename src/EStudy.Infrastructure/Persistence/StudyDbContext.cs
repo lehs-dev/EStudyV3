@@ -155,7 +155,13 @@ public sealed class StudyDbContext(DbContextOptions<StudyDbContext> options)
         });
         builder.Entity<ContentBlock>(b =>
         {
-            b.ToTable("ContentBlocks", "content", t => t.HasCheckConstraint("CK_ContentBlocks_Position", "[Position] >= 1")); b.HasKey(x => x.Id); b.Property(x => x.Id).ValueGeneratedNever();
+            b.ToTable("ContentBlocks", "content", t =>
+            {
+                t.HasCheckConstraint("CK_ContentBlocks_Position", "[Position] >= 1");
+                t.HasCheckConstraint("CK_ContentBlocks_Acknowledgment", "[RequiresAcknowledgment] = 0 OR [Type] = 'Instruction'");
+            });
+            b.HasKey(x => x.Id);
+            b.Property(x => x.Id).ValueGeneratedNever();
             b.Property(x => x.Type).HasConversion<string>().HasMaxLength(32).IsRequired();
             b.Property(x => x.Payload).IsRequired();
             b.Property(x => x.SchemaVersion).HasMaxLength(32).IsRequired();
@@ -219,6 +225,7 @@ public sealed class StudyDbContext(DbContextOptions<StudyDbContext> options)
             b.Navigation(s => s.Activities).HasField("_activities").UsePropertyAccessMode(PropertyAccessMode.Field);
             b.HasMany(s => s.AnswerSubmissions).WithOne().HasForeignKey(a => a.SessionId).OnDelete(DeleteBehavior.Restrict);
             b.Navigation(s => s.AnswerSubmissions).HasField("_answerSubmissions").UsePropertyAccessMode(PropertyAccessMode.Field);
+            b.HasOne(s => s.Completion).WithOne().HasForeignKey<SessionCompletion>(c => c.SessionId).OnDelete(DeleteBehavior.Restrict);
             b.Property(s => s.StartRequestKey).IsRequired().HasMaxLength(64);
             b.Property(s => s.StartPayloadHash).IsRequired().HasMaxLength(64);
             b.Property(s => s.Revision).IsConcurrencyToken();
@@ -239,6 +246,10 @@ public sealed class StudyDbContext(DbContextOptions<StudyDbContext> options)
                 t.HasCheckConstraint("CK_SessionActivities_Exercise",
                     "([Type] = 'Instruction' AND [ExerciseId] IS NULL AND [EvaluatorVersion] IS NULL AND [AnswerJson] IS NULL AND [Feedback] IS NULL AND [Required] = 0 AND [MaxPoints] = 0) OR " +
                     "([Type] = 'Exercise' AND [ExerciseId] IS NOT NULL AND [EvaluatorVersion] IS NOT NULL AND [AnswerJson] IS NOT NULL AND [MaxPoints] BETWEEN 1 AND 100)");
+                t.HasCheckConstraint("CK_SessionActivities_Acknowledgment",
+                    "([RequiresAcknowledgment] = 0 OR [Type] = 'Instruction') AND " +
+                    "(([AcknowledgedAt] IS NULL AND [AcknowledgmentKey] IS NULL AND [AcknowledgmentExpectedRevision] IS NULL) OR " +
+                    "([RequiresAcknowledgment] = 1 AND [AcknowledgedAt] IS NOT NULL AND [AcknowledgmentKey] IS NOT NULL AND [AcknowledgmentExpectedRevision] IS NOT NULL))");
             });
             b.HasKey(a => new { a.SessionId, a.BlockId });
             b.HasIndex(a => new { a.SessionId, a.Position }).IsUnique();
@@ -248,6 +259,22 @@ public sealed class StudyDbContext(DbContextOptions<StudyDbContext> options)
             b.Property(a => a.SchemaVersion).IsRequired().HasMaxLength(32);
             b.Property(a => a.EvaluatorVersion).HasMaxLength(32);
             b.Property(a => a.Feedback).HasMaxLength(2000);
+            b.Property(a => a.AcknowledgmentKey).HasMaxLength(64).UseCollation("Latin1_General_100_BIN2");
+            b.HasIndex(a => new { a.SessionId, a.AcknowledgmentKey }).IsUnique()
+                .HasFilter("[AcknowledgmentKey] IS NOT NULL").HasDatabaseName("UX_SessionActivities_AcknowledgmentKey");
+        });
+        builder.Entity<SessionCompletion>(b =>
+        {
+            b.ToTable("SessionCompletions", "learning", t => t.HasCheckConstraint("CK_SessionCompletions_Score",
+                "[EarnedPoints] BETWEEN 0 AND [MaxPoints] AND " +
+                "(([MaxPoints] = 0 AND [ScorePercent] IS NULL AND [Passed] IS NULL) OR " +
+                "([MaxPoints] > 0 AND [ScorePercent] IS NOT NULL AND [ScorePercent] BETWEEN 0 AND 100 AND [Passed] IS NOT NULL))"));
+            b.HasKey(c => c.SessionId);
+            b.Property(c => c.SessionId).ValueGeneratedNever();
+            b.Property(c => c.RequestKey).HasMaxLength(64).IsRequired();
+            b.Property(c => c.EarnedPoints).HasPrecision(18, 0);
+            b.Property(c => c.MaxPoints).HasPrecision(18, 0);
+            b.Property(c => c.ScorePercent).HasPrecision(9, 6);
         });
         builder.Entity<AnswerSubmission>(b =>
         {

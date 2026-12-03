@@ -31,7 +31,7 @@ internal sealed class CourseStore(StudyDbContext db) : ICourseRepository, ICours
             var sessionConflict = ex is DbUpdateConcurrencyException &&
                 ex.Entries.Any(e => e.Entity is EStudy.Domain.Learning.Session);
             db.ChangeTracker.Clear();
-            if (sessionConflict)
+            if (sessionConflict || IsUniqueViolation(ex, "PK_SessionCompletions") || IsUniqueViolation(ex, "UX_SessionActivities_AcknowledgmentKey"))
                 throw new UseCaseException(409, "learning.session_concurrent_update", "Refresh the session and retry.");
             if (profileConflict || IsUniqueViolation(ex, "PK_LearningProfiles"))
                 throw new UseCaseException(409, "profile.concurrent_update", "Reload profile before saving.");

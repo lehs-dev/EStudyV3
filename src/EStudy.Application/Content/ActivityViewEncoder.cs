@@ -16,7 +16,7 @@ public static class ActivityViewEncoder
     public static ActivityViewDto Encode(ContentBlock block) => Encode(
         block.Id, block.Position, block.Type, block.SchemaVersion, block.Payload,
         block.Exercise?.Id, block.Exercise?.EvaluatorVersion, block.Exercise?.AnswerJson,
-        block.Exercise?.MaxPoints ?? 0, block.Exercise?.Required ?? false);
+        block.Exercise?.MaxPoints ?? 0, block.Exercise?.Required ?? block.RequiresAcknowledgment);
 
     // UC-06/07 snapshot adapter passes immutable SessionActivity fields
     // here, never reading the current authored block or sending raw payload.
@@ -36,7 +36,7 @@ public static class ActivityViewEncoder
                 && payload.TryGetProperty("text", out var instruction)
                 && instruction.ValueKind == JsonValueKind.String
                 && !string.IsNullOrWhiteSpace(instruction.GetString()))
-                return new(id, position, "instruction", schemaVersion, Text: instruction.GetString());
+                return new(id, position, "instruction", schemaVersion, Text: instruction.GetString(), Required: required);
 
             if (blockType != BlockType.Exercise || exerciseId is null || exerciseId == Guid.Empty
                 || evaluatorVersion != schemaVersion || answerJson is null || maxPoints is < 1 or > 100)

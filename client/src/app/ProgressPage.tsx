@@ -25,6 +25,8 @@ type Load<T> =
   | { key: string; status: 'error'; message: string }
   | { key: string; status: 'ready'; data: ProgressPage<T> };
 
+const percent = new Intl.NumberFormat('vi-VN', { maximumFractionDigits: 2 });
+
 function useProgress<T>(accountId: string, path: string, page: number, refresh: number): Load<T> {
   const key = JSON.stringify([accountId, path, page, refresh]);
   const [state, setState] = useState<Load<T>>({ key, status: 'loading' });
@@ -87,8 +89,9 @@ function EnrollmentDetail({ accountId, enrollment }: { accountId: string; enroll
     {lessons.status === 'ready' && <>
       {lessons.data.items.length === 0 ? <p>Không có bài học trên trang này.</p> :
         <ul>{lessons.data.items.map(lesson => <li key={lesson.lessonId}>
-          {lesson.lessonTitle} — {lesson.isCompleted ? 'Đã hoàn thành' : 'Chưa hoàn thành'} · {lesson.hasPassed ? 'Đã từng đạt' : 'Chưa đạt'}
-          {' · Điểm tốt nhất: '}{lesson.bestScore === null ? '—' : lesson.bestScore + '%'}
+          {lesson.lessonTitle} · {lesson.isCompleted ? 'Đã hoàn thành' : 'Chưa hoàn thành'}
+          {lesson.isCompleted && (lesson.bestScore === null ? ' · Không tính điểm'
+            : ` · ${lesson.hasPassed ? 'Đã từng đạt' : 'Chưa đạt'} · Điểm tốt nhất: ${percent.format(lesson.bestScore)}%`)}
         </li>)}</ul>}
       <PageControls page={lessonPage} hasMore={lessons.data.hasMore} setPage={setLessonPage} />
     </>}
@@ -114,7 +117,7 @@ function AccountProgress({ accountId }: { accountId: string }) {
   const [selected, setSelected] = useState<string | null>(null);
   const load = useProgress<ProgressEnrollment>(accountId, '/progress', page, refresh);
   const enrollment = load.status === 'ready' ? load.data.items.find(item => item.enrollmentId === selected) : undefined;
-  const retry = () => { setSelected(null); setRefresh(value => value + 1); };
+  const retry = () => { setSelected(null); setPage(1); setRefresh(value => value + 1); };
   return <section aria-label="Tiến độ học tập">
     <h2>Tiến độ học tập</h2>
     <button type="button" className="secondary" onClick={retry}>Tải lại tiến độ</button>
@@ -123,7 +126,7 @@ function AccountProgress({ accountId }: { accountId: string }) {
       {load.data.items.length === 0 ? <p>Không có khóa học trên trang này.</p> :
         <div>{load.data.items.map(item => <article className="panel" key={item.enrollmentId}>
           <h3>{item.courseTitle} · Phiên bản {item.versionNumber}</h3>
-          <p>Hoàn thành {item.completedLessons}/{item.totalLessons} bài ({item.completionPercent}%) · Đã từng đạt {item.passedLessons} bài</p>
+          <p>Hoàn thành {item.completedLessons}/{item.totalLessons} bài ({percent.format(item.completionPercent)}%) · Đã từng đạt {item.passedLessons} bài</p>
           <progress aria-label={'Tiến độ ' + item.courseTitle} max={100} value={item.completionPercent} />
           <div className="actions"><button type="button" aria-expanded={selected === item.enrollmentId}
             onClick={() => setSelected(selected === item.enrollmentId ? null : item.enrollmentId)}>
@@ -136,9 +139,7 @@ function AccountProgress({ accountId }: { accountId: string }) {
   </section>;
 }
 
-// Keying the entire subtree by account resets page, selection, and outstanding
-// requests across sign-out/switch, including A -> B -> A. Mount only in the
-// authenticated Learner workspace after UC-08 and the real query adapter land.
+// Remount private state for the authenticated account, including A -> B -> A.
 export function ProgressPageView({ accountId }: { accountId: string | null }) {
   return accountId ? <AccountProgress key={accountId} accountId={accountId} /> : null;
 }

@@ -1,4 +1,6 @@
 import { LearningActivities } from './LearningActivities';
+import { LearningResult } from './CompletionResult';
+import { ProgressPageView } from './ProgressPage';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { FormEvent } from 'react';
 import { AuthModal, AuthPage, authErrorMessage } from './AuthPage';
@@ -7,10 +9,12 @@ import type { ProfileView } from './LearningProfilePage';
 import type { LoginInput, ModalMode } from './AuthPage';
 import { api, ApiError } from '../shared/api';
 import { ActivityRenderer } from '../shared/ActivityRenderer';
+import type { ActivityAnswer } from '../shared/ActivityRenderer';
 import { DraftPreview } from './DraftPreview';
 import type { PreviewTarget } from './DraftPreview';
-import type { Actor, Course, CourseBlock, CourseLesson, CourseSection, CatalogItem, CatalogPage, CoursePreview, Enrollment, Session, SessionMode } from '../shared/api';
+import type { Actor, AnswerResult, Course, CourseBlock, CourseLesson, CourseSection, CatalogItem, CatalogPage, CoursePreview, Enrollment, Session, SessionMode } from '../shared/api';
 type Space = 'learn' | 'studio' | 'admin';
+const progressPath = '/learn/progress';
 const statuses: Record<string, string> = { Draft: 'Bản nháp', InReview: 'Chờ duyệt', ChangesRequested: 'Cần chỉnh sửa', Approved: 'Đã duyệt', Published: 'Đã xuất bản' };
 const topics = [
   { slug: 'grammar', name: 'Grammar' },
@@ -85,7 +89,17 @@ function LessonBlocks({ course, lesson, editable, busy, mutate, onPreview }: { c
     {editable && onPreview && <button type="button" className="secondary" disabled={busy} onClick={() => onPreview({ courseId: course.id, lessonId: lesson.id, revision: course.revision })}>Xem trước như learner</button>}
     {editable && <>
       <AddExerciseForm course={course} lesson={lesson} busy={busy} mutate={mutate} />
-      <form onSubmit={e => { e.preventDefault(); const f = new FormData(e.currentTarget); mutate(`/studio/courses/${course.id}/lessons/${lesson.id}/instruction-blocks`, { revision: course.revision, text: f.get('text') }); }}><label>Đoạn text mới<textarea name="text" required maxLength={4000} /></label><button disabled={busy}>Thêm đoạn text</button></form>
+      <form onSubmit={e => {
+        e.preventDefault();
+        const form = new FormData(e.currentTarget);
+        mutate(`/studio/courses/${course.id}/lessons/${lesson.id}/instruction-blocks`, {
+          revision: course.revision, text: form.get('text'), requiresAcknowledgment: form.has('requiresAcknowledgment'),
+        });
+      }}>
+        <label>Đoạn text mới<textarea name="text" required maxLength={4000} /></label>
+        <label><input type="checkbox" name="requiresAcknowledgment" /> Yêu cầu xác nhận đã đọc</label>
+        <button disabled={busy}>Thêm đoạn text</button>
+      </form>
     </>}
   </>;
 }
@@ -156,6 +170,15 @@ function Workspace() {
   const [searchInput, setSearchInput] = useState('');
   const [search, setSearch] = useState('');
   const [preview, setPreview] = useState<CoursePreview | null>(null);
+  const [learnPath, setLearnPath] = useState(window.location.pathname);
+  const showProgress = space === 'learn' && learnPath === progressPath;
+  const navigateLearning = useCallback((path: string, replace = false) => {
+    if (window.location.pathname !== path) {
+      if (replace) window.history.replaceState(null, '', path);
+      else window.history.pushState(null, '', path);
+    }
+    setLearnPath(path);
+  }, []);
   const [session, setSession] = useState<Session | null>(null);
   const sessionGeneration = useRef(0);
   const sessionOwner = useRef<string | undefined>(undefined);
@@ -164,13 +187,27 @@ function Workspace() {
   const [sessionError, setSessionError] = useState('');
   const authChannel = useRef<BroadcastChannel | null>(null);
   const currentActorId = useRef<string | undefined>(undefined);
-  const closeLearning = useCallback(() => {
+  const sessionIntent = useRef<{ payload: string; key: string } | null>(null);
+  const clearLearning = useCallback(() => {
     sessionGeneration.current++;
     sessionWrite.current = false;
     sessionOwner.current = undefined;
+    sessionIntent.current = null;
     setSession(null); setSessionBusy(false); setSessionError('');
-    if (window.location.pathname.startsWith('/learn/session/')) window.history.replaceState(null, '', '/');
   }, []);
+  const closeLearning = useCallback(() => {
+    clearLearning();
+    if (window.location.pathname.startsWith('/learn/session/')) navigateLearning('/', true);
+  }, [clearLearning, navigateLearning]);
+  useEffect(() => {
+    const onPop = () => {
+      clearLearning();
+      setLearnPath(window.location.pathname);
+      setSpace('learn'); setSettings(false); setDraftPreview(null); setModeConflict(null);
+    };
+    window.addEventListener('popstate', onPop);
+    return () => window.removeEventListener('popstate', onPop);
+  }, [clearLearning]);
   const [modeConflict, setModeConflict] = useState<{ enrollmentId: string; lessonId: string; requestedMode: SessionMode; existingMode: SessionMode } | null>(null);
   // Key ổn định theo từng thao tác bắt đầu: thử lại sau lỗi phản hồi
   // dùng lại đúng key cũ để không bỏ phiên vừa commit; thao tác thành
@@ -385,7 +422,7 @@ function Workspace() {
       setModeConflict(null);
       sessionOwner.current = owner;
       setSession(started);
-      window.history.replaceState(null, '', '/learn/session/' + started.id);
+      navigateLearning('/learn/session/' + started.id, learnPath.startsWith('/learn/session/'));
       setNotice(started.status === 'Paused' ? 'Phiên đã tạm dừng. Chọn tiếp tục để học.' : `Đã mở bài học · ${modeLabel(started.mode)}.`);
     } catch (e) {
       if (generation !== sessionGeneration.current || owner !== currentActorId.current) return;
@@ -423,7 +460,7 @@ function Workspace() {
   }, [clearSession, closeLearning, refreshActor]);
   useEffect(() => {
     if (!actorId || !profileReady) return;
-    const id = session?.id ?? /^\/learn\/session\/([0-9a-f-]{36})$/i.exec(window.location.pathname)?.[1];
+    const id = /^\/learn\/session\/([0-9a-f-]{36})$/i.exec(learnPath)?.[1];
     if (!id) return;
     const reload = () => { if (document.visibilityState === 'visible') void readLearning(id, actorId); };
     reload();
@@ -431,38 +468,88 @@ function Workspace() {
     document.addEventListener('visibilitychange', reload);
     window.addEventListener('focus', reload);
     return () => { window.clearInterval(timer); document.removeEventListener('visibilitychange', reload); window.removeEventListener('focus', reload); };
-  }, [actorId, profileReady, session?.id, readLearning]);
+  }, [actorId, profileReady, learnPath, readLearning]);
 
-  const changeLearning = async (action: 'pause' | 'resume') => {
-    if (!session || !actorId || sessionOwner.current !== actorId || sessionWrite.current) return;
-    const owner = actorId, id = session.id;
+  const writeLearning = async <T,>(command: (current: Session) => Promise<T>, update: (value: T) => void) => {
+    if (!session || !actorId || sessionOwner.current !== actorId || sessionWrite.current)
+      throw new Error('Phiên học đang xử lý. Vui lòng thử lại.');
+    const owner = actorId;
     const generation = ++sessionGeneration.current;
+    const isCurrent = () => generation === sessionGeneration.current && owner === currentActorId.current;
     sessionWrite.current = true; setSessionBusy(true); setSessionError('');
     try {
-      const value = await api<Session>('/sessions/' + id + '/' + action, { revision: session.revision });
+      const value = await command(session);
       const verified = await api<Actor>('/auth/me');
-      if (generation !== sessionGeneration.current || owner !== currentActorId.current) return;
-      if (verified.id !== owner) { clearSession(); void refreshActor(); return; }
-      setSession(value);
+      if (!isCurrent()) throw new Error('Phiên học đã thay đổi.');
+      if (verified.id !== owner) { clearSession(); void refreshActor(); throw new Error('Tài khoản đã thay đổi.'); }
+      update(value);
+      return value;
     } catch (e) {
-      if (generation !== sessionGeneration.current || owner !== currentActorId.current) return;
-      if (e instanceof ApiError && e.status === 401) { clearSession(); return; }
-      if (e instanceof ApiError && (e.status === 403 || e.status === 404)) { closeLearning(); setSessionError(message(e)); return; }
-      setSessionError(message(e));
-      if (e instanceof ApiError && e.status === 409) {
-        sessionWrite.current = false; setSessionBusy(false);
-        await readLearning(id, owner);
+      if (isCurrent()) {
+        if (e instanceof ApiError && e.status === 401) clearSession();
+        else if (e instanceof ApiError && ['learning.session_concurrent_update', 'learning.session_paused', 'learning.session_not_open'].includes(e.code ?? '')) {
+          sessionWrite.current = false; setSessionBusy(false);
+          await readLearning(session.id, owner);
+        }
       }
+      throw e;
     } finally {
       if (generation === sessionGeneration.current) { sessionWrite.current = false; setSessionBusy(false); }
     }
   };
+  const sendLearning = async <T,>(path: string, payload: object): Promise<T> => {
+    const intent = JSON.stringify([path, payload]);
+    if (sessionIntent.current?.payload !== intent) sessionIntent.current = { payload: intent, key: crypto.randomUUID() };
+    const request = sessionIntent.current;
+    try {
+      const value = await api<T>(path, { ...payload, requestKey: request.key });
+      if (sessionIntent.current === request) sessionIntent.current = null;
+      return value;
+    } catch (e) {
+      if (e instanceof ApiError && e.status < 500 && sessionIntent.current === request) sessionIntent.current = null;
+      throw e;
+    }
+  };
+  const submitLearning = (exerciseId: string, answer: ActivityAnswer) => writeLearning(current =>
+    sendLearning<AnswerResult>(`/sessions/${current.id}/answers`, { revision: current.revision, exerciseId, answer }),
+  result => setSession(current => current && ({ ...current, revision: result.revision, lastActivityAt: result.occurredAt,
+    latestAttempts: [...(current.latestAttempts ?? []).filter(a => a.exerciseId !== exerciseId), result] })));
+  const commandLearning = async (action: 'pause' | 'resume' | 'complete' | 'acknowledge', blockId?: string) => {
+    const owner = currentActorId.current;
+    const id = session?.id;
+    try {
+      await writeLearning(async current => {
+        const revision = { revision: current.revision };
+        const path = `/sessions/${current.id}`;
+        if (action === 'acknowledge') return sendLearning<Session>(`${path}/instructions/${blockId}/acknowledge`, revision);
+        if (action === 'complete') {
+          await sendLearning(`${path}/complete`, revision);
+          return api<Session>(path);
+        }
+        return api<Session>(`${path}/${action}`, revision);
+      }, setSession);
+    } catch (e) {
+      if (owner && currentActorId.current === owner && window.location.pathname === `/learn/session/${id}`) {
+        setSessionError(e instanceof ApiError && e.code === 'learning.required_activity_incomplete'
+          ? 'Xác nhận hướng dẫn và trả lời các câu bắt buộc trước khi hoàn thành.' : message(e));
+      }
+    }
+  };
   const applySearch = (event: FormEvent<HTMLFormElement>) => { event.preventDefault(); setCatalogPage(1); setSearch(searchInput.trim()); };
   const create = (event: FormEvent<HTMLFormElement>) => { event.preventDefault(); const form = new FormData(event.currentTarget); mutate('/studio/courses', { title: form.get('title'), level: form.get('level'), summary: form.get('summary') || null, objective: form.get('objective') || null, topics: selectedTopics }); };
-  const select = (s: Space) => { setDraftPreview(null); setSpace(s); setSettings(false); setNotice(''); if (s === 'learn') setBrowseAccount(actorId ?? null); };
+  const select = (s: Space) => {
+    if (showProgress && s === 'learn') navigateLearning('/');
+    setDraftPreview(null); setSpace(s); setSettings(false); setNotice('');
+    if (s === 'learn') setBrowseAccount(actorId ?? null);
+  };
+  const openProgress = () => {
+    clearLearning(); setModeConflict(null); setSettings(false); setNotice(''); setSpace('learn');
+    navigateLearning(progressPath);
+  };
   return <><div className="layout">
     <aside className="sidebar"><div className="brand"><span className="logo">E</span><div>EStudy<small>Learning platform</small></div></div><nav aria-label="Không gian làm việc">
-      <button className={space === 'learn' && !showProfile ? 'active' : ''} onClick={() => select('learn')}>Khám phá học liệu</button>
+      <button className={space === 'learn' && !showProfile && !showProgress ? 'active' : ''} onClick={() => select('learn')}>Khám phá học liệu</button>
+      {profileReady && <button className={showProgress && !showProfile ? 'active' : ''} onClick={openProgress}>Tiến độ</button>}
       {actor && <button onClick={() => { select('learn'); setSettings(true); }}>Cài đặt</button>}
       {has('content.create') && <button className={space === 'studio' ? 'active' : ''} onClick={() => select('studio')}>Creator Studio</button>}
       {has('admin.access') && has('content.review') && <button className={space === 'admin' ? 'active' : ''} onClick={() => select('admin')}>Admin · Kiểm duyệt</button>}
@@ -483,9 +570,36 @@ function Workspace() {
         onUnauthorized={profileUnauthorized}
         onReload={() => void refreshProfile()} />}
       {space === 'learn' && actor && profileReady && !showProfile && sessionError && <p role="alert" className="error">{sessionError}</p>}
-      {space === 'learn' && actor && profileReady && !showProfile && session && sessionOwner.current === actorId && <section><h2>Bài học đang học</h2><article className="panel"><span className="tag">{modeLabel(session.mode)}</span><h3>{session.lessonTitle}</h3><p className="muted">Ngưỡng đạt: {session.effectivePassThreshold}% · Trạng thái: {session.status}</p><p>Vị trí: {session.cursor}</p>{session.status === 'Active' ? <LearningActivities key={session.id} session={session} onUpdated={value => setSession(current => current?.id === value.id ? value : current)} onUnauthorized={() => { if (profileGeneration.current === saveGeneration) clearSession(); }} /> : session.status === 'Paused' ? <p role="status">Phiên đã tạm dừng. Tiến độ được giữ nguyên.</p> : <p>Phiên đã kết thúc.</p>}<div className="actions">{session.status === 'Active' && <button disabled={busy || sessionBusy} onClick={() => void changeLearning('pause')}>Tạm dừng</button>}{session.status === 'Paused' && <button disabled={busy || sessionBusy} onClick={() => void changeLearning('resume')}>Tiếp tục học</button>}<button className="secondary" disabled={busy || sessionBusy} onClick={() => { if (window.confirm('Học lại từ đầu? Phiên hiện tại sẽ kết thúc, lịch sử được giữ.')) startSession(session.enrollmentId, session.lessonId, session.mode as SessionMode, true); }}>Học lại từ đầu</button><button className="secondary" disabled={sessionBusy} onClick={closeLearning}>Đóng</button></div></article></section>}
+      {showProgress && profileReady && actorId && !showProfile && <ProgressPageView accountId={actorId} />}
+      {space === 'learn' && actor && profileReady && !showProfile && session && sessionOwner.current === actorId && <section>
+        <h2>{session.status === 'Completed' ? 'Kết quả bài học' : 'Bài học đang học'}</h2>
+        <article className="panel">
+          <span className="tag">{modeLabel(session.mode)}</span>
+          <h3>{session.lessonTitle}</h3>
+          <p className="muted">Ngưỡng đạt: {session.effectivePassThreshold}% · Trạng thái: {session.status}</p>
+          <p>Vị trí: {session.cursor}</p>
+          {session.status === 'Active' && <LearningActivities key={session.id} session={session} busy={sessionBusy}
+            onSubmit={submitLearning} onAcknowledge={blockId => void commandLearning('acknowledge', blockId)} />}
+          {session.status === 'Paused' && <p role="status">Phiên đã tạm dừng. Tiến độ được giữ nguyên.</p>}
+          {session.status === 'Completed' && <LearningResult key={actor.id + session.id} id={session.id} owner={actor.id} onUnauthorized={clearSession} />}
+          {session.status === 'Abandoned' && <p>Phiên đã kết thúc.</p>}
+          <div className="actions">
+            {session.status === 'Active' && <>
+              {session.snapshotVersion === 1 && <button disabled={busy || sessionBusy}
+                onClick={() => void commandLearning('complete')}>Hoàn thành bài</button>}
+              <button className="secondary" disabled={busy || sessionBusy} onClick={() => void commandLearning('pause')}>Tạm dừng</button>
+            </>}
+            {session.status === 'Paused' && <button disabled={busy || sessionBusy} onClick={() => void commandLearning('resume')}>Tiếp tục học</button>}
+            {session.status === 'Completed' && <button onClick={openProgress}>Xem tiến độ</button>}
+            <button className="secondary" disabled={busy || sessionBusy} onClick={() => {
+              if (window.confirm('Học lại từ đầu? Lịch sử học được giữ.')) startSession(session.enrollmentId, session.lessonId, session.mode as SessionMode, true);
+            }}>Học lại từ đầu</button>
+            <button className="secondary" disabled={sessionBusy} onClick={closeLearning}>Đóng</button>
+          </div>
+        </article>
+      </section>}
       {space === 'learn' && actor && profileReady && !showProfile && modeConflict && <section><article className="panel" role="alert"><h3>Đã có phiên đang mở</h3><p>Bài này đã có phiên {modeLabel(modeConflict.existingMode)} đang mở. Tiếp tục phiên cũ hay học lại từ đầu với {modeLabel(modeConflict.requestedMode)}?</p><div className="actions"><button disabled={busy} onClick={() => startSession(modeConflict.enrollmentId, modeConflict.lessonId, modeConflict.existingMode, false)}>Tiếp tục phiên {modeLabel(modeConflict.existingMode)}</button><button className="secondary" disabled={busy} onClick={() => { if (window.confirm('Học lại từ đầu và giữ lịch sử phiên cũ?')) startSession(modeConflict.enrollmentId, modeConflict.lessonId, modeConflict.requestedMode, true); }}>Học lại từ đầu</button><button className="secondary" disabled={busy} onClick={() => setModeConflict(null)}>Đóng</button></div></article></section>}
-      {space === 'learn' && !showProfile && <section><h2>Catalog</h2>
+      {space === 'learn' && !showProfile && !showProgress && <section><h2>Catalog</h2>
         {actor && !profileReady && <p className="notice">Bạn có thể khám phá và xem trước khóa học. Hoàn thành hồ sơ học tập trước khi đăng ký học.</p>}
         <form className="panel" onSubmit={applySearch}><label>Tìm khóa học<input type="search" value={searchInput} onChange={e => setSearchInput(e.target.value)} maxLength={160} placeholder="Tìm theo tên khóa học" aria-label="Tìm khóa học theo tên" /></label><label>Trình độ<select value={levelFilter} onChange={e => { setLevelFilter(e.target.value); setCatalogPage(1); }} aria-label="Lọc theo trình độ"><option value="">Tất cả trình độ</option>{['A1', 'A2', 'B1', 'B2', 'C1', 'C2'].map(l => <option key={l} value={l}>{l}</option>)}</select></label><label>Chủ đề<select value={topicFilter} onChange={e => { setTopicFilter(e.target.value); setCatalogPage(1); }} aria-label="Lọc theo chủ đề"><option value="">Tất cả chủ đề</option>{topics.map(t => <option key={t.slug} value={t.slug}>{t.name}</option>)}</select></label><div className="actions"><button disabled={busy || loading}>Tìm</button>{(levelFilter || topicFilter || search || searchInput) && <button type="button" className="secondary" disabled={busy || loading} onClick={() => { setLevelFilter(''); setTopicFilter(''); setSearchInput(''); setSearch(''); setCatalogPage(1); }}>Xóa bộ lọc</button>}</div></form>
         {preview ? <article className="panel"><button className="secondary" disabled={busy} onClick={() => setPreview(null)}>← Quay lại catalog</button><span className="tag">{preview.level}</span><h3>{preview.title}</h3><p className="muted">{preview.lessons.length} bài học · Đã xuất bản</p><ol>{preview.lessons.map(l => { const enrolledId = profileReady ? enrollments.find(e => e.courseVersionId === preview.id)?.id : undefined; return <li key={l.id}>{l.title}{enrolledId && <div className="actions">{(['Study', 'Practice', 'Test'] as SessionMode[]).map(m => <button key={m} className="secondary" disabled={busy} onClick={() => startSession(enrolledId, l.id, m, false)}>{modeLabel(m)}</button>)}</div>}</li>; })}</ol>{actor ? (enrollments.some(e => e.courseVersionId === preview.id) ? <p className="muted">Đã đăng ký khóa học này. Chọn mode ở từng bài để bắt đầu học.</p> : <div className="actions"><button disabled={busy} onClick={() => enroll(preview.id)}>Đăng ký học</button></div>) : <p className="muted">Đăng nhập để đăng ký học.</p>}</article> : <>
@@ -494,8 +608,8 @@ function Workspace() {
           {!loading && !catalogError && catalog.length === 0 && <p className="empty">{levelFilter || topicFilter || search ? 'Không tìm thấy khóa học phù hợp với bộ lọc.' : 'Chưa có khóa học công khai.'}</p>}
           {!loading && !catalogError && catalogPages > 0 && <div className="actions"><button className="secondary" disabled={busy || loading || catalogPage <= 1} onClick={() => setCatalogPage(p => Math.max(1, p - 1))}>← Trang trước</button><span>Trang {catalogPage} / {catalogPages} · Tổng {catalogTotal} khóa</span><button className="secondary" disabled={busy || loading || catalogPage >= catalogPages} onClick={() => setCatalogPage(p => Math.min(catalogPages, p + 1))}>Trang sau →</button></div>}
         </>}
-        <p className="muted">Luồng học và lưu tiến độ sẽ được triển khai ở milestone tiếp theo.</p></section>}
-      {space === 'learn' && actor && profileReady && !showProfile && <section><h2>Khóa học của tôi</h2>{enrollmentsLoading ? <p className="muted">Đang tải danh sách...</p> : enrollmentsError ? <p className="error" role="alert">Không tải được danh sách khóa học đã đăng ký: {enrollmentsError}</p> : enrollments.length === 0 ? <p className="empty">Chưa đăng ký khóa học nào.</p> : <div className="grid">{enrollments.map(e => <article className="panel course" key={e.id}><span className="tag">{e.level}</span><h3>{e.title}</h3><small>Đã đăng ký · {new Date(e.enrolledAt).toLocaleDateString('vi-VN')}</small></article>)}</div>}</section>}
+      </section>}
+      {space === 'learn' && actor && profileReady && !showProfile && !showProgress && <section><h2>Khóa học của tôi</h2>{enrollmentsLoading ? <p className="muted">Đang tải danh sách...</p> : enrollmentsError ? <p className="error" role="alert">Không tải được danh sách khóa học đã đăng ký: {enrollmentsError}</p> : enrollments.length === 0 ? <p className="empty">Chưa đăng ký khóa học nào.</p> : <div className="grid">{enrollments.map(e => <article className="panel course" key={e.id}><span className="tag">{e.level}</span><h3>{e.title}</h3><small>Đã đăng ký · {new Date(e.enrolledAt).toLocaleDateString('vi-VN')}</small></article>)}</div>}</section>}
       {space === 'studio' && actor && has('content.create') && draftPreview && <DraftPreview key={actor.id + ':' + draftPreview.lessonId + ':' + draftPreview.revision} target={draftPreview} onClose={() => setDraftPreview(null)} onUnauthorized={clearSession} />}
       {space === 'studio' && actor && !draftPreview && <section><h2>Khóa học của tôi</h2><form className="panel" onSubmit={create}><label>Tiêu đề<input name="title" required maxLength={160} /></label><label>Trình độ<select name="level">{['A1','A2','B1','B2','C1','C2'].map(l => <option key={l}>{l}</option>)}</select></label><label>Mô tả ngắn<textarea name="summary" maxLength={2000} /></label><label>Mục tiêu<textarea name="objective" maxLength={1000} /></label><fieldset><legend>Chủ đề (tối đa 3)</legend>{topics.map(t => <label key={t.slug}><input type="checkbox" checked={selectedTopics.includes(t.slug)} disabled={!selectedTopics.includes(t.slug) && selectedTopics.length >= 3} onChange={() => toggleTopic(t.slug)} /> {t.name}</label>)}</fieldset><button disabled={busy}>Tạo bản nháp</button></form></section>}
       {actor && space !== 'learn' && !draftPreview && courses.map(c => <article className="panel" key={c.id}><span className="tag">{c.level} · {statuses[c.status] ?? c.status}</span><h3>{c.title}</h3>{c.summary && <p className="breakable">{c.summary}</p>}{c.objective && <p className="breakable">Mục tiêu: {c.objective}</p>}{c.topics?.length > 0 && <p>{c.topics.map(t => t.name).join(' · ')}</p>}{c.reviewNote && <p>Lý do trả lại: {c.reviewNote}</p>}<CourseSections course={c} busy={busy} mutate={mutate} onPreview={space === 'studio' && has('content.create') ? setDraftPreview : undefined} />

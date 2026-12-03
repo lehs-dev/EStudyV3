@@ -36,7 +36,7 @@ jobs:
           done
           docker compose logs
           exit 1
-      - name: Migrate and run UC07
+      - name: Verify learning with SQL, HTTP and Chromium
         run: |
           set -eu
           database=EStudyM0UC07
