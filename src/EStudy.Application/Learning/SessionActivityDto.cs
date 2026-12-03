@@ -8,9 +8,10 @@ namespace EStudy.Application.Learning;
 public sealed record SessionModeSettingsDto(int IdleTimeoutSeconds, string AttemptSelection);
 public sealed record SessionActivityDto(Guid? BlockId, Guid? ExerciseId, int Position, string Type,
     string SchemaVersion, string? EvaluatorVersion, JsonElement Payload, bool Required, int MaxPoints,
-    DateTimeOffset? AcknowledgedAt = null)
+    DateTimeOffset? AcknowledgedAt = null, bool CanRequestHint = false, bool CanReveal = false,
+    IReadOnlyList<string>? Hint = null, IReadOnlyList<string>? RevealedAnswer = null)
 {
-    public static SessionActivityDto FromActivity(SessionActivity activity)
+    public static SessionActivityDto FromActivity(SessionActivity activity, Session? session = null)
     {
         var required = activity.Required || activity.RequiresAcknowledgment;
         var view = ActivityViewEncoder.Encode(activity.BlockId, activity.Position, activity.Type, activity.SchemaVersion,
@@ -27,8 +28,21 @@ public sealed record SessionActivityDto(Guid? BlockId, Guid? ExerciseId, int Pos
             "typing" or "fill-blank" => JsonSerializer.SerializeToElement(new { prompt = view.Text }),
             _ => JsonSerializer.SerializeToElement(new { })
         };
-        return new(activity.BlockId, activity.ExerciseId, activity.Position, activity.Type.ToString(),
+        var dto = new SessionActivityDto(activity.BlockId, activity.ExerciseId, activity.Position, activity.Type.ToString(),
             activity.SchemaVersion, activity.EvaluatorVersion, payload, required, activity.MaxPoints, activity.AcknowledgedAt);
+        if (session is null || session.Mode == SessionMode.Test || view.ExerciseId is not Guid exerciseId)
+            return dto;
+
+        var usedHint = session.HasUsedAssistance(exerciseId, AssistanceKind.Hint);
+        var revealed = session.HasUsedAssistance(exerciseId, AssistanceKind.Reveal);
+        var active = session.Status == SessionStatus.Active;
+        return dto with
+        {
+            CanRequestHint = active && activity.Hint is not null && !usedHint,
+            CanReveal = active && !revealed,
+            Hint = usedHint ? SessionAssistanceDto.GetContent(activity, AssistanceKind.Hint) : null,
+            RevealedAnswer = revealed ? SessionAssistanceDto.GetContent(activity, AssistanceKind.Reveal) : null
+        };
     }
 
     public static SessionActivityDto Legacy(string instruction) => new(null, null, 1, nameof(BlockType.Instruction),

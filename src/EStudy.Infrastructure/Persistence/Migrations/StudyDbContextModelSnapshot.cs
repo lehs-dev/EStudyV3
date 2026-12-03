@@ -147,6 +147,10 @@ namespace EStudy.Infrastructure.Persistence.Migrations
                         .HasMaxLength(2000)
                         .HasColumnType("nvarchar(2000)");
 
+                    b.Property<string>("Hint")
+                        .HasMaxLength(2000)
+                        .HasColumnType("nvarchar(2000)");
+
                     b.Property<int>("MaxPoints")
                         .HasColumnType("int");
 
@@ -327,6 +331,9 @@ namespace EStudy.Infrastructure.Persistence.Migrations
                         .HasMaxLength(2000)
                         .HasColumnType("nvarchar(2000)");
 
+                    b.Property<bool>("HintUsed")
+                        .HasColumnType("bit");
+
                     b.Property<bool>("IsCorrect")
                         .HasColumnType("bit");
 
@@ -354,6 +361,9 @@ namespace EStudy.Infrastructure.Persistence.Migrations
                     b.Property<Guid>("ResultRevision")
                         .HasColumnType("uniqueidentifier");
 
+                    b.Property<bool>("Revealed")
+                        .HasColumnType("bit");
+
                     b.Property<Guid>("SessionId")
                         .HasColumnType("uniqueidentifier");
 
@@ -373,7 +383,7 @@ namespace EStudy.Infrastructure.Persistence.Migrations
                         {
                             t.HasCheckConstraint("CK_AnswerSubmissions_Attempt", "[AttemptNumber] >= 1");
 
-                            t.HasCheckConstraint("CK_AnswerSubmissions_Points", "[MaxPoints] BETWEEN 1 AND 100 AND [EarnedPoints] BETWEEN 0 AND [MaxPoints] AND (([IsCorrect] = 1 AND [EarnedPoints] = [MaxPoints]) OR ([IsCorrect] = 0 AND [EarnedPoints] = 0))");
+                            t.HasCheckConstraint("CK_AnswerSubmissions_Points", "[MaxPoints] BETWEEN 1 AND 100 AND (([IsCorrect] = 1 AND [Revealed] = 0 AND [EarnedPoints] = [MaxPoints]) OR (([IsCorrect] = 0 OR [Revealed] = 1) AND [EarnedPoints] = 0))");
                         });
                 });
 
@@ -628,6 +638,10 @@ namespace EStudy.Infrastructure.Persistence.Migrations
                         .HasMaxLength(2000)
                         .HasColumnType("nvarchar(2000)");
 
+                    b.Property<string>("Hint")
+                        .HasMaxLength(2000)
+                        .HasColumnType("nvarchar(2000)");
+
                     b.Property<int>("MaxPoints")
                         .HasColumnType("int");
 
@@ -674,9 +688,55 @@ namespace EStudy.Infrastructure.Persistence.Migrations
 
                             t.HasCheckConstraint("CK_SessionActivities_Exercise", "([Type] = 'Instruction' AND [ExerciseId] IS NULL AND [EvaluatorVersion] IS NULL AND [AnswerJson] IS NULL AND [Feedback] IS NULL AND [Required] = 0 AND [MaxPoints] = 0) OR ([Type] = 'Exercise' AND [ExerciseId] IS NOT NULL AND [EvaluatorVersion] IS NOT NULL AND [AnswerJson] IS NOT NULL AND [MaxPoints] BETWEEN 1 AND 100)");
 
+                            t.HasCheckConstraint("CK_SessionActivities_Hint", "[Hint] IS NULL OR [Type] = 'Exercise'");
+
                             t.HasCheckConstraint("CK_SessionActivities_Position", "[Position] >= 1");
 
                             t.HasCheckConstraint("CK_SessionActivities_Type", "[Type] IN ('Instruction', 'Exercise')");
+                        });
+                });
+
+            modelBuilder.Entity("EStudy.Domain.Learning.SessionAssistance", b =>
+                {
+                    b.Property<Guid>("SessionId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<Guid>("ExerciseId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<string>("Kind")
+                        .HasMaxLength(16)
+                        .HasColumnType("nvarchar(16)");
+
+                    b.Property<Guid>("BlockId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<Guid>("ExpectedRevision")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<DateTimeOffset>("OccurredAt")
+                        .HasColumnType("datetimeoffset");
+
+                    b.Property<string>("RequestKey")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("nvarchar(64)")
+                        .UseCollation("Latin1_General_100_BIN2");
+
+                    b.Property<Guid>("ResultRevision")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.HasKey("SessionId", "ExerciseId", "Kind");
+
+                    b.HasIndex("SessionId", "BlockId");
+
+                    b.HasIndex("SessionId", "RequestKey")
+                        .IsUnique()
+                        .HasDatabaseName("UX_SessionAssistance_RequestKey");
+
+                    b.ToTable("SessionAssistance", "learning", t =>
+                        {
+                            t.HasCheckConstraint("CK_SessionAssistance_Kind", "[Kind] IN ('Hint', 'Reveal')");
                         });
                 });
 
@@ -1131,6 +1191,21 @@ namespace EStudy.Infrastructure.Persistence.Migrations
                         .IsRequired();
                 });
 
+            modelBuilder.Entity("EStudy.Domain.Learning.SessionAssistance", b =>
+                {
+                    b.HasOne("EStudy.Domain.Learning.Session", null)
+                        .WithMany("Assistance")
+                        .HasForeignKey("SessionId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("EStudy.Domain.Learning.SessionActivity", null)
+                        .WithMany()
+                        .HasForeignKey("SessionId", "BlockId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+                });
+
             modelBuilder.Entity("EStudy.Domain.Learning.SessionCompletion", b =>
                 {
                     b.HasOne("EStudy.Domain.Learning.Session", null)
@@ -1262,6 +1337,8 @@ namespace EStudy.Infrastructure.Persistence.Migrations
                     b.Navigation("Activities");
 
                     b.Navigation("AnswerSubmissions");
+
+                    b.Navigation("Assistance");
 
                     b.Navigation("Completion");
                 });

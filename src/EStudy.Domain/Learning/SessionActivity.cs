@@ -4,7 +4,7 @@ using EStudy.Domain.Content;
 namespace EStudy.Domain.Learning;
 
 // Frozen authored block with an optional learner acknowledgment.
-// Only the server uses AnswerJson and Feedback.
+// The server projects AnswerJson, Feedback and Hint according to mode and activity state.
 // Activity identity is (SessionId, BlockId); position is one-based.
 public sealed class SessionActivity
 {
@@ -19,6 +19,7 @@ public sealed class SessionActivity
     public string? EvaluatorVersion { get; private set; }
     public string? AnswerJson { get; private set; }
     public string? Feedback { get; private set; }
+    public string? Hint { get; private set; }
     public bool Required { get; private set; }
     public bool RequiresAcknowledgment { get; private set; }
     public int MaxPoints { get; private set; }
@@ -56,6 +57,7 @@ public sealed class SessionActivity
             EvaluatorVersion = exercise?.EvaluatorVersion,
             AnswerJson = exercise?.AnswerJson,
             Feedback = exercise?.Feedback,
+            Hint = exercise?.Hint,
             Required = exercise?.Required ?? false,
             RequiresAcknowledgment = block.RequiresAcknowledgment,
             MaxPoints = exercise?.MaxPoints ?? 0

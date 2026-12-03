@@ -17,6 +17,8 @@ public sealed class AnswerSubmission
     public string ResponseJson { get; private set; } = null!;
     public string EvaluatorVersion { get; private set; } = null!;
     public bool IsCorrect { get; private set; }
+    public bool HintUsed { get; private set; }
+    public bool Revealed { get; private set; }
     public int EarnedPoints { get; private set; }
     public int MaxPoints { get; private set; }
     public string? Feedback { get; private set; }
@@ -25,12 +27,13 @@ public sealed class AnswerSubmission
 
     internal static AnswerSubmission Create(Guid id, Guid sessionId, Guid blockId, Guid exerciseId,
         string key, string hash, int number, string responseJson, ExerciseEvaluation evaluation,
-        int maxPoints, string? feedback, Guid revision, DateTimeOffset now) => new()
+        int maxPoints, string? feedback, Guid revision, DateTimeOffset now, bool hintUsed, bool revealed) => new()
     {
         Id = id, SessionId = sessionId, BlockId = blockId, ExerciseId = exerciseId,
         RequestKey = key, PayloadHash = hash, AttemptNumber = number, ResponseJson = responseJson,
         EvaluatorVersion = evaluation.EvaluatorVersion, IsCorrect = evaluation.IsCorrect,
-        EarnedPoints = evaluation.EarnedPoints, MaxPoints = maxPoints, Feedback = feedback,
+        HintUsed = hintUsed, Revealed = revealed,
+        EarnedPoints = revealed ? 0 : evaluation.EarnedPoints, MaxPoints = maxPoints, Feedback = feedback,
         ResultRevision = revision, OccurredAt = now
     };
 }

@@ -150,11 +150,13 @@ public sealed class CourseVersion
         Revision = revision;
     }
 
-    public void AddExercise(Guid lessonId, ExerciseType type, string promptJson, string answerJson, string? feedback, int maxPoints, bool required, Guid revision, Guid blockId, Guid exerciseId)
+    public void AddExercise(Guid lessonId, ExerciseType type, string promptJson, string answerJson, string? feedback, int maxPoints, bool required, Guid revision, Guid blockId, Guid exerciseId,
+        string? hint = null)
     {
         RequireEditable();
         var lesson = FindLesson(lessonId);
         var validatedFeedback = Optional(feedback, 2000);
+        var validatedHint = Optional(hint, 2000);
         if (maxPoints < 1 || maxPoints > 100)
             throw new DomainException("content.invalid_exercise", "Max points must be between 1 and 100.");
         if (blockId == Guid.Empty || exerciseId == Guid.Empty || lesson.Blocks.Any(b => b.Id == blockId))
@@ -163,7 +165,7 @@ public sealed class CourseVersion
         CheckRevision(revision);
         var version = ExerciseSchema.SchemaVersion(type);
         var block = new ContentBlock(blockId, lesson.Id, BlockType.Exercise, lesson.Blocks.Count + 1, promptJson, version);
-        block.AttachExercise(new Exercise(exerciseId, blockId, version, answerJson, validatedFeedback, required, maxPoints));
+        block.AttachExercise(new Exercise(exerciseId, blockId, version, answerJson, validatedFeedback, required, maxPoints, validatedHint));
         lesson.AddBlock(block);
         Revision = revision;
     }

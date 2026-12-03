@@ -10,7 +10,7 @@ public sealed record CompletionExerciseResultDto(Guid ExerciseId, bool Correct, 
 public sealed record CompletionResultDto(Guid SessionId, Guid EnrollmentId, Guid CourseVersionId, Guid LessonId,
     string LessonTitle, string Mode, string Status, DateTimeOffset CompletedAt, decimal EffectivePassThreshold,
     decimal EarnedPoints, decimal MaxPoints, decimal? ScorePercent, bool? Passed,
-    IReadOnlyList<CompletionExerciseResultDto> FinalAttempts)
+    IReadOnlyList<CompletionExerciseResultDto> FinalAttempts, bool Perfect)
 {
     public static CompletionResultDto FromSession(Session session)
     {
@@ -19,11 +19,12 @@ public sealed record CompletionResultDto(Guid SessionId, Guid EnrollmentId, Guid
         var attempts = session.Activities.Where(a => a.ExerciseId.HasValue)
             .Select(a => session.LatestValidAttempt(a.ExerciseId!.Value))
             .OfType<AnswerSubmission>()
-            .Select(a => new CompletionExerciseResultDto(a.ExerciseId, a.IsCorrect, a.EarnedPoints, a.MaxPoints, a.Feedback))
+            .Select(a => new CompletionExerciseResultDto(a.ExerciseId, a.IsCorrect, session.EffectiveEarnedPoints(a), a.MaxPoints, a.Feedback))
             .ToArray();
         return new(session.Id, session.EnrollmentId, session.CourseVersionId, session.LessonId,
             session.LessonTitle, session.Mode.ToString(), session.Status.ToString(), session.CompletedAt!.Value,
-            session.EffectivePassThreshold, result.EarnedPoints, result.MaxPoints, result.ScorePercent, result.Passed, attempts);
+            session.EffectivePassThreshold, result.EarnedPoints, result.MaxPoints, result.ScorePercent, result.Passed, attempts,
+            session.IsPerfect);
     }
 }
 

@@ -30,12 +30,16 @@ public sealed record SessionDto(
             session.StartedAt, session.LastActivityAt, session.SnapshotVersion,
             legacy ? 1 : session.Activities.Count,
             legacy ? (session.Cursor == 0 ? SessionActivityDto.Legacy(session.LessonInstruction) : null)
-                : current is null ? null : SessionActivityDto.FromActivity(current),
+                : current is null ? null : SessionActivityDto.FromActivity(current, session),
             session.IdleTimeoutSeconds is int idle && session.AttemptSelection is string selection
                 ? new SessionModeSettingsDto(idle, selection) : null,
             session.PausedAt, session.Revision,
-            legacy ? [SessionActivityDto.Legacy(session.LessonInstruction)] : session.Activities.OrderBy(a => a.Position).Select(SessionActivityDto.FromActivity).ToArray(),
-            session.AnswerSubmissions.GroupBy(a => a.ExerciseId).Select(g => AnswerResultDto.From(g.MaxBy(a => a.AttemptNumber)!, session.Mode)).ToArray());
+            legacy ? [SessionActivityDto.Legacy(session.LessonInstruction)] : session.Activities.Select(a => SessionActivityDto.FromActivity(a, session)).ToArray(),
+            session.AnswerSubmissions.GroupBy(a => a.ExerciseId).Select(g =>
+            {
+                var attempt = g.MaxBy(a => a.AttemptNumber)!;
+                return AnswerResultDto.From(attempt, session.Mode, session.EffectiveEarnedPoints(attempt));
+            }).ToArray());
     }
 }
 

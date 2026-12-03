@@ -157,40 +157,36 @@ enrollments.MapPost("", async (EnrollInput input, ClaimsPrincipal user, IIdentit
 enrollments.MapGet("", async (ClaimsPrincipal user, IIdentityAccess identity, EnrollmentUseCases useCases, CancellationToken ct) =>
     await useCases.ListAsync(await GetActor(user, identity, ct), ct));
 var sessions = api.MapGroup("/sessions").RequireAuthorization();
+sessions.AddEndpointFilter(async (ctx, next) =>
+{
+    ctx.HttpContext.Response.Headers.CacheControl = "no-store";
+    return await next(ctx);
+});
 sessions.MapPost("", async (StartSessionInput input, ClaimsPrincipal user, IIdentityAccess identity, SessionUseCases useCases, CancellationToken ct) =>
     Results.Ok(await useCases.StartAsync(await GetActor(user, identity, ct), input.EnrollmentId, input.LessonId, input.Mode, input.RequestKey, input.ForceNew, ct)));
-sessions.MapGet("/{id:guid}", async (Guid id, HttpContext http, ClaimsPrincipal user, IIdentityAccess identity, SessionUseCases useCases, CancellationToken ct) =>
-{
-    http.Response.Headers.CacheControl = "no-store";
-    return await useCases.GetAsync(await GetActor(user, identity, ct), id, ct);
-});
+sessions.MapGet("/{id:guid}", async (Guid id, ClaimsPrincipal user, IIdentityAccess identity, SessionUseCases useCases, CancellationToken ct) =>
+    await useCases.GetAsync(await GetActor(user, identity, ct), id, ct));
 sessions.MapPost("/{id:guid}/pause", async (Guid id, RevisionInput input, ClaimsPrincipal user, IIdentityAccess identity, SessionUseCases useCases, CancellationToken ct) =>
     await useCases.PauseAsync(await GetActor(user, identity, ct), id, input.Revision, ct));
 sessions.MapPost("/{id:guid}/resume", async (Guid id, RevisionInput input, ClaimsPrincipal user, IIdentityAccess identity, SessionUseCases useCases, CancellationToken ct) =>
     await useCases.ResumeAsync(await GetActor(user, identity, ct), id, input.Revision, ct));
-sessions.MapPost("/{id:guid}/answers", async (Guid id, SubmitAnswerInput input, HttpContext http, ClaimsPrincipal user, IIdentityAccess identity, SessionUseCases useCases, CancellationToken ct) =>
-{
-    http.Response.Headers.CacheControl = "no-store";
-    return await useCases.SubmitAnswerAsync(await GetActor(user, identity, ct), id, input.ExerciseId, input.Revision, input.RequestKey, input.Answer, ct);
-});
-sessions.MapPost("/{id:guid}/instructions/{blockId:guid}/acknowledge", async (Guid id, Guid blockId, LearningCommandInput input,
-    HttpContext http, ClaimsPrincipal user, IIdentityAccess identity, SessionUseCases useCases, CancellationToken ct) =>
-{
-    http.Response.Headers.CacheControl = "no-store";
-    return await useCases.AcknowledgeInstructionAsync(await GetActor(user, identity, ct), id, blockId, input.Revision, input.RequestKey, ct);
-});
-sessions.MapPost("/{id:guid}/complete", async (Guid id, LearningCommandInput input, HttpContext http,
+sessions.MapPost("/{id:guid}/answers", async (Guid id, SubmitAnswerInput input, ClaimsPrincipal user, IIdentityAccess identity, SessionUseCases useCases, CancellationToken ct) =>
+    await useCases.SubmitAnswerAsync(await GetActor(user, identity, ct), id, input.ExerciseId, input.Revision, input.RequestKey, input.Answer, ct));
+sessions.MapPost("/{id:guid}/exercises/{exerciseId:guid}/hint", async (Guid id, Guid exerciseId, LearningCommandInput input,
     ClaimsPrincipal user, IIdentityAccess identity, SessionUseCases useCases, CancellationToken ct) =>
-{
-    http.Response.Headers.CacheControl = "no-store";
-    return await useCases.CompleteAsync(await GetActor(user, identity, ct), id, input.Revision, input.RequestKey, ct);
-});
-sessions.MapGet("/{id:guid}/result", async (Guid id, HttpContext http, ClaimsPrincipal user,
+    await useCases.RequestHintAsync(await GetActor(user, identity, ct), id, exerciseId, input.Revision, input.RequestKey, ct));
+sessions.MapPost("/{id:guid}/exercises/{exerciseId:guid}/reveal", async (Guid id, Guid exerciseId, LearningCommandInput input,
+    ClaimsPrincipal user, IIdentityAccess identity, SessionUseCases useCases, CancellationToken ct) =>
+    await useCases.RevealAnswerAsync(await GetActor(user, identity, ct), id, exerciseId, input.Revision, input.RequestKey, ct));
+sessions.MapPost("/{id:guid}/instructions/{blockId:guid}/acknowledge", async (Guid id, Guid blockId, LearningCommandInput input,
+    ClaimsPrincipal user, IIdentityAccess identity, SessionUseCases useCases, CancellationToken ct) =>
+    await useCases.AcknowledgeInstructionAsync(await GetActor(user, identity, ct), id, blockId, input.Revision, input.RequestKey, ct));
+sessions.MapPost("/{id:guid}/complete", async (Guid id, LearningCommandInput input, ClaimsPrincipal user,
     IIdentityAccess identity, SessionUseCases useCases, CancellationToken ct) =>
-{
-    http.Response.Headers.CacheControl = "no-store";
-    return await useCases.GetResultAsync(await GetActor(user, identity, ct), id, ct);
-});
+    await useCases.CompleteAsync(await GetActor(user, identity, ct), id, input.Revision, input.RequestKey, ct));
+sessions.MapGet("/{id:guid}/result", async (Guid id, ClaimsPrincipal user, IIdentityAccess identity,
+    SessionUseCases useCases, CancellationToken ct) =>
+    await useCases.GetResultAsync(await GetActor(user, identity, ct), id, ct));
 var progress = api.MapGroup("/progress").RequireAuthorization();
 progress.AddEndpointFilter(async (ctx, next) =>
 {
@@ -227,7 +223,8 @@ studio.MapPost("/{id:guid}/lessons/{lessonId:guid}/move", async (Guid id, Guid l
 studio.MapPost("/{id:guid}/lessons/{lessonId:guid}/instruction-blocks", async (Guid id, Guid lessonId, AddInstructionBlock input, ClaimsPrincipal user, IIdentityAccess identity, CourseUseCases useCases, CancellationToken ct) =>
     await useCases.AddInstructionBlockAsync(await GetActor(user, identity, ct), id, lessonId, input.Revision, input.Text, ct, input.RequiresAcknowledgment));
 studio.MapPost("/{id:guid}/lessons/{lessonId:guid}/exercises", async (Guid id, Guid lessonId, AddExercise input, ClaimsPrincipal user, IIdentityAccess identity, CourseUseCases useCases, CancellationToken ct) =>
-    await useCases.AddExerciseAsync(await GetActor(user, identity, ct), id, lessonId, input.Revision, input.Type, input.Prompt.GetRawText(), input.Answer.GetRawText(), input.Feedback, input.MaxPoints, input.Required, ct));
+    await useCases.AddExerciseAsync(await GetActor(user, identity, ct), id, lessonId, input.Revision, input.Type,
+        input.Prompt.GetRawText(), input.Answer.GetRawText(), input.Feedback, input.MaxPoints, input.Required, ct, input.Hint));
 studio.MapGet("/{id:guid}/lessons/{lessonId:guid}/preview", async (HttpContext context, Guid id, Guid lessonId, Guid revision, ClaimsPrincipal user, IIdentityAccess identity, DraftPreviewUseCases useCases, CancellationToken ct) =>
 {
     context.Response.Headers.CacheControl = "no-store";
@@ -270,7 +267,8 @@ record AddSection(Guid Revision, string Title, string? Objective = null);
 record RenameSection(Guid Revision, string Title, string? Objective = null);
 record EditLesson(Guid Revision, string Title, string Instruction);
 record AddInstructionBlock(Guid Revision, string Text, bool RequiresAcknowledgment = false);
-record AddExercise(Guid Revision, string Type, JsonElement Prompt, JsonElement Answer, string? Feedback = null, int? MaxPoints = null, bool? Required = null);
+record AddExercise(Guid Revision, string Type, JsonElement Prompt, JsonElement Answer, string? Feedback = null,
+    int? MaxPoints = null, bool? Required = null, string? Hint = null);
 record ReorderInput(Guid Revision, IReadOnlyList<Guid> Ids);
 record MoveLesson(Guid Revision, Guid SectionId, int? Position = null);
 record DraftPreviewAnswer(Guid Revision, JsonElement Answer);

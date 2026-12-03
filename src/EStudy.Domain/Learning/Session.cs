@@ -16,7 +16,9 @@ public sealed class Session
 {
     private readonly List<SessionActivity> _activities = [];
     private readonly List<AnswerSubmission> _answerSubmissions = [];
+    private readonly List<SessionAssistance> _assistance = [];
     public IReadOnlyList<AnswerSubmission> AnswerSubmissions => _answerSubmissions.AsReadOnly();
+    public IReadOnlyList<SessionAssistance> Assistance => _assistance.AsReadOnly();
     private Session() { }
     // Null for pre-UC-20 sessions; their saved text remains authoritative.
     public int? SnapshotVersion { get; private set; }
@@ -46,6 +48,8 @@ public sealed class Session
     public SessionCompletion? Completion { get; private set; }
 
     public bool IsOpen => Status is SessionStatus.Active or SessionStatus.Paused;
+    public bool IsPerfect => Status == SessionStatus.Completed && Completion is { MaxPoints: > 0 } completion
+        && completion.EarnedPoints == completion.MaxPoints && !_assistance.Any(a => a.Kind == AssistanceKind.Reveal);
 
     public static Session Create(
         Guid id, Guid enrollmentId, Guid courseVersionId, Guid lessonId, SessionMode mode,
@@ -193,6 +197,7 @@ public sealed class Session
     // Only the session root can add a final attempt; no attempt on invalid input.
     public AnswerSubmission? FindAnswerReplay(string requestKey, string payloadHash)
     {
+        RejectAssistanceKeyReuse(requestKey);
         var prior = _answerSubmissions.SingleOrDefault(a =>
             string.Equals(a.RequestKey, requestKey, StringComparison.Ordinal));
         if (prior is not null && !string.Equals(prior.PayloadHash, payloadHash, StringComparison.Ordinal))
@@ -204,8 +209,71 @@ public sealed class Session
         _answerSubmissions.Where(a => a.ExerciseId == exerciseId)
             .MaxBy(a => a.AttemptNumber);
 
+    public bool HasUsedAssistance(Guid exerciseId, AssistanceKind kind) =>
+        _assistance.Any(a => a.ExerciseId == exerciseId && a.Kind == kind);
+
+    public int EffectiveEarnedPoints(AnswerSubmission attempt) =>
+        HasUsedAssistance(attempt.ExerciseId, AssistanceKind.Reveal) ? 0 : attempt.EarnedPoints;
+
+    public SessionAssistance? FindAssistanceReplay(Guid exerciseId, AssistanceKind kind, Guid expectedRevision, string requestKey)
+    {
+        if (_answerSubmissions.Any(a => a.RequestKey == requestKey) || _activities.Any(a => a.AcknowledgmentKey == requestKey)
+            || Completion?.RequestKey == requestKey)
+            throw new DomainException("learning.conflicting_request", "The request key was used for another learning action.");
+
+        var prior = _assistance.SingleOrDefault(a => a.RequestKey == requestKey);
+        if (prior is not null && (prior.ExerciseId != exerciseId || prior.Kind != kind || prior.ExpectedRevision != expectedRevision))
+            throw new DomainException("learning.conflicting_request", "The request key was used for another assistance action.");
+        return prior;
+    }
+
+    public void ValidateAssistance(Guid exerciseId, AssistanceKind kind, Guid expectedRevision) =>
+        _ = ExerciseForAssistance(exerciseId, kind, expectedRevision);
+
+    public SessionAssistance UseAssistance(Guid exerciseId, AssistanceKind kind, Guid expectedRevision, string requestKey,
+        Guid revision, DateTimeOffset now)
+    {
+        var prior = FindAssistanceReplay(exerciseId, kind, expectedRevision, requestKey);
+        if (prior is not null) return prior;
+        RequireNewCommand(requestKey, revision);
+        var activity = ExerciseForAssistance(exerciseId, kind, expectedRevision);
+        RecordAcceptedActivity(now, revision);
+        var accepted = new SessionAssistance(Id, exerciseId, activity.BlockId, kind, requestKey, expectedRevision, revision, LastActivityAt);
+        _assistance.Add(accepted);
+        return accepted;
+    }
+
+    private SessionActivity ExerciseForAssistance(Guid exerciseId, AssistanceKind kind, Guid expectedRevision)
+    {
+        RequireActiveSnapshot(expectedRevision);
+        if (!Enum.IsDefined(kind))
+            throw new DomainException("learning.invalid_assistance_kind", "Invalid assistance kind.");
+        if (Mode == SessionMode.Test)
+            throw new DomainException("learning.assistance_not_allowed", "Hints and reveals are unavailable in Test mode.");
+        var activity = _activities.SingleOrDefault(a => a.Type == BlockType.Exercise && a.ExerciseId == exerciseId)
+            ?? throw new DomainException("learning.exercise_not_in_snapshot", "Exercise not found in this session snapshot.");
+        if (HasUsedAssistance(exerciseId, kind))
+            throw new DomainException("learning.assistance_already_used", "This assistance has already been used for this exercise.");
+        if (kind == AssistanceKind.Hint && activity.Hint is null)
+            throw new DomainException("learning.hint_unavailable", "This exercise has no hint.");
+        if (kind == AssistanceKind.Reveal)
+        {
+            if (activity.EvaluatorVersion is null || activity.EvaluatorVersion != activity.SchemaVersion || activity.AnswerJson is null)
+                throw new DomainException("content.invalid_exercise", "Exercise snapshot is invalid.");
+            _ = ExerciseEvaluator.RevealAnswer(activity.EvaluatorVersion, activity.Payload, activity.AnswerJson);
+        }
+        return activity;
+    }
+
+    private void RejectAssistanceKeyReuse(string requestKey)
+    {
+        if (_assistance.Any(a => a.RequestKey == requestKey))
+            throw new DomainException("learning.conflicting_request", "The request key was used for an assistance action.");
+    }
+
     public bool HasAcknowledgmentReplay(Guid blockId, Guid expectedRevision, string requestKey)
     {
+        RejectAssistanceKeyReuse(requestKey);
         var prior = _activities.SingleOrDefault(a => string.Equals(a.AcknowledgmentKey, requestKey, StringComparison.Ordinal));
         if (prior is null) return false;
         if (prior.BlockId != blockId || prior.AcknowledgmentExpectedRevision != expectedRevision)
@@ -237,6 +305,7 @@ public sealed class Session
 
     public bool HasCompletionReplay(Guid expectedRevision, string requestKey)
     {
+        RejectAssistanceKeyReuse(requestKey);
         if (Completion is null || !string.Equals(Completion.RequestKey, requestKey, StringComparison.Ordinal)) return false;
         if (Completion.ExpectedRevision != expectedRevision)
             throw new DomainException("learning.conflicting_request", "The request key was used for another completion.");
@@ -248,6 +317,7 @@ public sealed class Session
     public void Complete(Guid expectedRevision, string requestKey, Guid revision, DateTimeOffset now)
     {
         RequireNewCommand(requestKey, revision);
+        RejectAssistanceKeyReuse(requestKey);
         var score = ScoreForCompletion(expectedRevision);
         RecordAcceptedActivity(now, revision);
         Status = SessionStatus.Completed;
@@ -263,7 +333,7 @@ public sealed class Session
         return CompletionScoring.Calculate(
             _activities.Where(a => a.ExerciseId.HasValue).Select(a =>
                 new CompletionExercise(a.ExerciseId!.Value, a.Required, a.MaxPoints)),
-            _answerSubmissions.Select(a => new CompletionAttempt(a.ExerciseId, a.AttemptNumber, true, a.EarnedPoints)),
+            _answerSubmissions.Select(a => new CompletionAttempt(a.ExerciseId, a.AttemptNumber, true, EffectiveEarnedPoints(a))),
             EffectivePassThreshold);
     }
 
@@ -301,7 +371,8 @@ public sealed class Session
         var acceptedAt = now < LastActivityAt ? LastActivityAt : now;
         var attempt = AnswerSubmission.Create(submissionId, Id, activity.BlockId, exerciseId,
             requestKey, payloadHash, number, responseJson, grade, activity.MaxPoints,
-            activity.Feedback, nextRevision, acceptedAt);
+            activity.Feedback, nextRevision, acceptedAt, HasUsedAssistance(exerciseId, AssistanceKind.Hint),
+            HasUsedAssistance(exerciseId, AssistanceKind.Reveal));
         RecordAcceptedActivity(acceptedAt, nextRevision);
         _answerSubmissions.Add(attempt);
         return new(attempt, false, false);

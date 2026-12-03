@@ -80,6 +80,22 @@ public sealed class ExerciseEvaluatorTests
         Assert.Equal("content.invalid_exercise", Assert.Throws<DomainException>(() =>
             ExerciseEvaluator.Evaluate("mcq/1", McqPrompt, rubric, 5, """{"selectedOptionIds":["a"]}""")).Code);
 
+    [Fact]
+    public void Reveal_projects_only_display_answers_in_activity_order()
+    {
+        const string reverseMcqRubric = """{"correctOptionIds":["b","a"],"privateNote":"Hide this."}""";
+        Assert.Equal(new[] { "A", "B" }, ExerciseEvaluator.RevealAnswer("mcq/1", McqPrompt, reverseMcqRubric));
+        Assert.Equal(new[] { "café", "tea" }, ExerciseEvaluator.RevealAnswer("fill-blank/1", FillPrompt, FillRubric));
+        Assert.Equal(new[] { "Tiếng Việt!" }, ExerciseEvaluator.RevealAnswer("typing/1", TypingPrompt, TypingRubric));
+    }
+
+    [Theory]
+    [InlineData("typing/2", TypingPrompt, TypingRubric, "learning.unsupported_evaluator")]
+    [InlineData("mcq/1", McqPrompt, """{"correctOptionIds":["missing"]}""", "content.invalid_exercise")]
+    [InlineData("fill-blank/1", FillPrompt, """{"acceptedAnswers":[["café"],[]]}""", "content.invalid_exercise")]
+    public void Reveal_fails_closed_when_version_or_rubric_is_invalid(string version, string prompt, string rubric, string code) =>
+        Assert.Equal(code, Assert.Throws<DomainException>(() => ExerciseEvaluator.RevealAnswer(version, prompt, rubric)).Code);
+
     private static void AssertGrade(string version, string prompt, string rubric, string response, bool correct)
     {
         var result = ExerciseEvaluator.Evaluate(version, prompt, rubric, 5, response);

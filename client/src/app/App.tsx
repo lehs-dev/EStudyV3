@@ -12,7 +12,7 @@ import { ActivityRenderer } from '../shared/ActivityRenderer';
 import type { ActivityAnswer } from '../shared/ActivityRenderer';
 import { DraftPreview } from './DraftPreview';
 import type { PreviewTarget } from './DraftPreview';
-import type { Actor, AnswerResult, Course, CourseBlock, CourseLesson, CourseSection, CatalogItem, CatalogPage, CoursePreview, Enrollment, Session, SessionMode } from '../shared/api';
+import type { Actor, AnswerResult, AssistanceResult, Course, CourseBlock, CourseLesson, CourseSection, CatalogItem, CatalogPage, CoursePreview, Enrollment, Session, SessionActivity, SessionMode } from '../shared/api';
 type Space = 'learn' | 'studio' | 'admin';
 const progressPath = '/learn/progress';
 const statuses: Record<string, string> = { Draft: 'Bản nháp', InReview: 'Chờ duyệt', ChangesRequested: 'Cần chỉnh sửa', Approved: 'Đã duyệt', Published: 'Đã xuất bản' };
@@ -48,6 +48,7 @@ function AddExerciseForm({ course, lesson, busy, mutate }: { course: Course; les
     const f = new FormData(e.currentTarget);
     const promptText = String(f.get('prompt') ?? '');
     const feedback = String(f.get('feedback') ?? '') || null;
+    const hint = String(f.get('hint') ?? '') || null;
     const maxPoints = Number(f.get('maxPoints') ?? 1) || 1;
     const required = f.get('required') === 'on';
     let prompt: object; let answer: object;
@@ -61,7 +62,7 @@ function AddExerciseForm({ course, lesson, busy, mutate }: { course: Course; les
       prompt = { prompt: promptText };
       answer = { expected: String(f.get('expected') ?? '') };
     }
-    mutate(`/studio/courses/${course.id}/lessons/${lesson.id}/exercises`, { revision: course.revision, type, prompt, answer, feedback, maxPoints, required });
+    mutate(`/studio/courses/${course.id}/lessons/${lesson.id}/exercises`, { revision: course.revision, type, prompt, answer, feedback, maxPoints, required, hint });
   };
   return <form onSubmit={submit}>
     <label>Loại exercise<select value={type} onChange={e => setType(e.target.value)}><option value="mcq">Trắc nghiệm</option><option value="fill-blank">Điền khuyết</option><option value="typing">Gõ đáp án</option></select></label>
@@ -69,6 +70,7 @@ function AddExerciseForm({ course, lesson, busy, mutate }: { course: Course; les
     {type === 'mcq' && <fieldset><legend>Lựa chọn (đánh dấu đáp án đúng)</legend>{options.map(o => <label key={o.id}><input type="radio" name="correct" checked={correctId === o.id} onChange={() => setCorrectId(o.id)} /><input value={o.text} required maxLength={1000} placeholder="Nội dung lựa chọn" onChange={e => setOptions(prev => prev.map(p => p.id === o.id ? { ...p, text: e.target.value } : p))} /></label>)}<button type="button" className="secondary" onClick={() => setOptions(prev => [...prev, { id: crypto.randomUUID(), text: '' }])}>Thêm lựa chọn</button></fieldset>}
     {type === 'fill-blank' && <label>Đáp án chấp nhận (mỗi dòng một chỗ trống, nhiều đáp án cách nhau bằng dấu phẩy)<textarea name="answers" required placeholder={'sat, sits'} /></label>}
     {type === 'typing' && <label>Đáp án mẫu<textarea name="expected" required maxLength={4000} /></label>}
+    <label>Gợi ý (tùy chọn)<textarea name="hint" maxLength={2000} /></label>
     <label>Phản hồi (tùy chọn)<textarea name="feedback" maxLength={2000} /></label>
     <label>Điểm tối đa<input name="maxPoints" type="number" min={1} max={100} defaultValue={1} /></label>
     <label><input name="required" type="checkbox" defaultChecked /> Bắt buộc (tính vào hoàn thành/điểm)</label>
@@ -487,7 +489,7 @@ function Workspace() {
     } catch (e) {
       if (isCurrent()) {
         if (e instanceof ApiError && e.status === 401) clearSession();
-        else if (e instanceof ApiError && ['learning.session_concurrent_update', 'learning.session_paused', 'learning.session_not_open'].includes(e.code ?? '')) {
+        else if (e instanceof ApiError && ['learning.session_concurrent_update', 'learning.session_paused', 'learning.session_not_open', 'learning.assistance_already_used'].includes(e.code ?? '')) {
           sessionWrite.current = false; setSessionBusy(false);
           await readLearning(session.id, owner);
         }
@@ -514,14 +516,35 @@ function Workspace() {
     sendLearning<AnswerResult>(`/sessions/${current.id}/answers`, { revision: current.revision, exerciseId, answer }),
   result => setSession(current => current && ({ ...current, revision: result.revision, lastActivityAt: result.occurredAt,
     latestAttempts: [...(current.latestAttempts ?? []).filter(a => a.exerciseId !== exerciseId), result] })));
-  const commandLearning = async (action: 'pause' | 'resume' | 'complete' | 'acknowledge', blockId?: string) => {
+  const useLearningAssistance = (action: 'hint' | 'reveal', exerciseId: string) => writeLearning(current =>
+    sendLearning<AssistanceResult>(`/sessions/${current.id}/exercises/${exerciseId}/${action}`, { revision: current.revision }),
+  result => {
+    const updateActivity = (activity: SessionActivity): SessionActivity => {
+      if (activity.exerciseId !== result.exerciseId) return activity;
+      return result.kind === 'Hint'
+        ? { ...activity, hint: result.content, canRequestHint: false }
+        : { ...activity, revealedAnswer: result.content, canReveal: false };
+    };
+    setSession(current => current && ({
+      ...current, revision: result.revision, lastActivityAt: result.occurredAt,
+      currentActivity: current.currentActivity && updateActivity(current.currentActivity),
+      activities: current.activities?.map(updateActivity),
+      latestAttempts: current.latestAttempts?.map(attempt => result.kind === 'Reveal' && attempt.exerciseId === result.exerciseId
+        ? { ...attempt, earnedPoints: 0 } : attempt)
+    }));
+  });
+  const commandLearning = async (action: 'pause' | 'resume' | 'complete' | 'acknowledge' | 'hint' | 'reveal', targetId?: string) => {
     const owner = currentActorId.current;
     const id = session?.id;
     try {
+      if ((action === 'hint' || action === 'reveal') && targetId) {
+        await useLearningAssistance(action, targetId);
+        return;
+      }
       await writeLearning(async current => {
         const revision = { revision: current.revision };
         const path = `/sessions/${current.id}`;
-        if (action === 'acknowledge') return sendLearning<Session>(`${path}/instructions/${blockId}/acknowledge`, revision);
+        if (action === 'acknowledge') return sendLearning<Session>(`${path}/instructions/${targetId}/acknowledge`, revision);
         if (action === 'complete') {
           await sendLearning(`${path}/complete`, revision);
           return api<Session>(path);
@@ -579,7 +602,8 @@ function Workspace() {
           <p className="muted">Ngưỡng đạt: {session.effectivePassThreshold}% · Trạng thái: {session.status}</p>
           <p>Vị trí: {session.cursor}</p>
           {session.status === 'Active' && <LearningActivities key={session.id} session={session} busy={sessionBusy}
-            onSubmit={submitLearning} onAcknowledge={blockId => void commandLearning('acknowledge', blockId)} />}
+            onSubmit={submitLearning} onAcknowledge={blockId => void commandLearning('acknowledge', blockId)}
+            onAssistance={(action, exerciseId) => void commandLearning(action, exerciseId)} />}
           {session.status === 'Paused' && <p role="status">Phiên đã tạm dừng. Tiến độ được giữ nguyên.</p>}
           {session.status === 'Completed' && <LearningResult key={actor.id + session.id} id={session.id} owner={actor.id} onUnauthorized={clearSession} />}
           {session.status === 'Abandoned' && <p>Phiên đã kết thúc.</p>}

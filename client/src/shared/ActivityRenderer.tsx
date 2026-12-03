@@ -10,10 +10,11 @@ export type ActivityView = {
 // Shared UC-07 and UC-22 wire contract. No author DTOs or answer keys.
 export type ActivityAnswer = { selectedOptionIds: string[] } | { answers: string[] } | { text: string };
 export type ActivityResult = { correct: boolean | null; earnedPoints: number | null; maxPoints: number; feedback?: string | null };
-export function ActivityRenderer({ activity, onSubmit, locked = false }: {
+export function ActivityRenderer({ activity, onSubmit, locked = false, scoreCapped = false }: {
   activity: ActivityView;
   onSubmit?: (exerciseId: string, answer: ActivityAnswer) => Promise<ActivityResult>;
   locked?: boolean;
+  scoreCapped?: boolean;
 }) {
   const [selected, setSelected] = useState<string[]>([]);
   const [answers, setAnswers] = useState<string[]>([]);
@@ -57,7 +58,7 @@ export function ActivityRenderer({ activity, onSubmit, locked = false }: {
     </fieldset>
     <button disabled={pending || locked || !valid || !onSubmit}>{pending ? 'Đang chấm…' : 'Kiểm tra đáp án'}</button>
     {error && <p role="alert">{error}</p>}
-    {result && <div role="status"><strong>{result.correct === null ? 'Đã ghi nhận câu trả lời' : `${result.correct ? 'Chính xác' : 'Chưa chính xác'} · ${result.earnedPoints}/${result.maxPoints} điểm`}</strong>
+    {result && <div role="status"><strong>{result.correct === null ? 'Đã ghi nhận câu trả lời' : `${result.correct ? 'Chính xác' : 'Chưa chính xác'} · ${scoreCapped ? 0 : result.earnedPoints}/${result.maxPoints} điểm`}</strong>
       {result.feedback && <p className="breakable">{result.feedback}</p>}</div>}
   </form>;
 }

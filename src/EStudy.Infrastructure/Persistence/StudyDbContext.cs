@@ -177,6 +177,7 @@ public sealed class StudyDbContext(DbContextOptions<StudyDbContext> options)
             b.Property(e => e.EvaluatorVersion).HasMaxLength(32).IsRequired();
             b.Property(e => e.AnswerJson).IsRequired();
             b.Property(e => e.Feedback).HasMaxLength(2000);
+            b.Property(e => e.Hint).HasMaxLength(2000);
             b.Property(e => e.Required).IsRequired();
             b.Property(e => e.MaxPoints).IsRequired();
             b.HasIndex(e => e.BlockId).IsUnique();
@@ -225,6 +226,9 @@ public sealed class StudyDbContext(DbContextOptions<StudyDbContext> options)
             b.Navigation(s => s.Activities).HasField("_activities").UsePropertyAccessMode(PropertyAccessMode.Field);
             b.HasMany(s => s.AnswerSubmissions).WithOne().HasForeignKey(a => a.SessionId).OnDelete(DeleteBehavior.Restrict);
             b.Navigation(s => s.AnswerSubmissions).HasField("_answerSubmissions").UsePropertyAccessMode(PropertyAccessMode.Field);
+            b.HasMany(s => s.Assistance).WithOne().HasForeignKey(a => a.SessionId).OnDelete(DeleteBehavior.Restrict);
+            b.Navigation(s => s.Assistance).HasField("_assistance").UsePropertyAccessMode(PropertyAccessMode.Field);
+            b.Ignore(s => s.IsPerfect);
             b.HasOne(s => s.Completion).WithOne().HasForeignKey<SessionCompletion>(c => c.SessionId).OnDelete(DeleteBehavior.Restrict);
             b.Property(s => s.StartRequestKey).IsRequired().HasMaxLength(64);
             b.Property(s => s.StartPayloadHash).IsRequired().HasMaxLength(64);
@@ -243,6 +247,7 @@ public sealed class StudyDbContext(DbContextOptions<StudyDbContext> options)
             {
                 t.HasCheckConstraint("CK_SessionActivities_Position", "[Position] >= 1");
                 t.HasCheckConstraint("CK_SessionActivities_Type", "[Type] IN ('Instruction', 'Exercise')");
+                t.HasCheckConstraint("CK_SessionActivities_Hint", "[Hint] IS NULL OR [Type] = 'Exercise'");
                 t.HasCheckConstraint("CK_SessionActivities_Exercise",
                     "([Type] = 'Instruction' AND [ExerciseId] IS NULL AND [EvaluatorVersion] IS NULL AND [AnswerJson] IS NULL AND [Feedback] IS NULL AND [Required] = 0 AND [MaxPoints] = 0) OR " +
                     "([Type] = 'Exercise' AND [ExerciseId] IS NOT NULL AND [EvaluatorVersion] IS NOT NULL AND [AnswerJson] IS NOT NULL AND [MaxPoints] BETWEEN 1 AND 100)");
@@ -259,9 +264,20 @@ public sealed class StudyDbContext(DbContextOptions<StudyDbContext> options)
             b.Property(a => a.SchemaVersion).IsRequired().HasMaxLength(32);
             b.Property(a => a.EvaluatorVersion).HasMaxLength(32);
             b.Property(a => a.Feedback).HasMaxLength(2000);
+            b.Property(a => a.Hint).HasMaxLength(2000);
             b.Property(a => a.AcknowledgmentKey).HasMaxLength(64).UseCollation("Latin1_General_100_BIN2");
             b.HasIndex(a => new { a.SessionId, a.AcknowledgmentKey }).IsUnique()
                 .HasFilter("[AcknowledgmentKey] IS NOT NULL").HasDatabaseName("UX_SessionActivities_AcknowledgmentKey");
+        });
+        builder.Entity<SessionAssistance>(b =>
+        {
+            b.ToTable("SessionAssistance", "learning", t =>
+                t.HasCheckConstraint("CK_SessionAssistance_Kind", "[Kind] IN ('Hint', 'Reveal')"));
+            b.HasKey(a => new { a.SessionId, a.ExerciseId, a.Kind });
+            b.Property(a => a.Kind).HasConversion<string>().HasMaxLength(16);
+            b.Property(a => a.RequestKey).HasMaxLength(64).IsRequired().UseCollation("Latin1_General_100_BIN2");
+            b.HasIndex(a => new { a.SessionId, a.RequestKey }).IsUnique().HasDatabaseName("UX_SessionAssistance_RequestKey");
+            b.HasOne<SessionActivity>().WithMany().HasForeignKey(a => new { a.SessionId, a.BlockId }).OnDelete(DeleteBehavior.Restrict);
         });
         builder.Entity<SessionCompletion>(b =>
         {
@@ -281,7 +297,9 @@ public sealed class StudyDbContext(DbContextOptions<StudyDbContext> options)
             b.ToTable("AnswerSubmissions", "learning", t =>
             {
                 t.HasCheckConstraint("CK_AnswerSubmissions_Attempt", "[AttemptNumber] >= 1");
-                t.HasCheckConstraint("CK_AnswerSubmissions_Points", "[MaxPoints] BETWEEN 1 AND 100 AND [EarnedPoints] BETWEEN 0 AND [MaxPoints] AND (([IsCorrect] = 1 AND [EarnedPoints] = [MaxPoints]) OR ([IsCorrect] = 0 AND [EarnedPoints] = 0))");
+                t.HasCheckConstraint("CK_AnswerSubmissions_Points", "[MaxPoints] BETWEEN 1 AND 100 AND " +
+                    "(([IsCorrect] = 1 AND [Revealed] = 0 AND [EarnedPoints] = [MaxPoints]) OR " +
+                    "(([IsCorrect] = 0 OR [Revealed] = 1) AND [EarnedPoints] = 0))");
             });
             b.HasKey(a => a.Id);
             b.Property(a => a.Id).ValueGeneratedNever();

@@ -13,20 +13,10 @@ public static class ExerciseEvaluator
     public static ExerciseEvaluation Evaluate(
         string evaluatorVersion, string promptJson, string rubricJson, int maxPoints, string responseJson)
     {
-        var type = evaluatorVersion switch
-        {
-            "mcq/1" => ExerciseType.Mcq,
-            "fill-blank/1" => ExerciseType.FillBlank,
-            "typing/1" => ExerciseType.Typing,
-            _ => throw new DomainException("learning.unsupported_evaluator", "Unsupported evaluator version.")
-        };
+        var type = TypeFor(evaluatorVersion);
         if (maxPoints is < 1 or > 100)
             throw InvalidRubric();
-        // UC-20's original validator can throw InvalidOperationException
-        // for non-object rubrics. Fail closed, without grading or leaking data.
-        try { ExerciseSchema.Validate(type, promptJson, rubricJson); }
-        catch (InvalidOperationException) { throw InvalidRubric(); }
-        catch (DomainException) { throw InvalidRubric(); }
+        ValidateRubric(type, promptJson, rubricJson);
         using var prompt = JsonDocument.Parse(promptJson);
         using var rubric = JsonDocument.Parse(rubricJson);
         if (string.IsNullOrWhiteSpace(responseJson)) throw InvalidAnswer();
@@ -45,6 +35,47 @@ public static class ExerciseEvaluator
         catch (JsonException) { throw InvalidAnswer(); }
         catch (ArgumentException) { throw InvalidAnswer(); }
         catch (InvalidOperationException) { throw InvalidAnswer(); }
+    }
+
+    // The caller authorizes disclosure for this exercise. Return only the display answers.
+    public static IReadOnlyList<string> RevealAnswer(string evaluatorVersion, string promptJson, string rubricJson)
+    {
+        var type = TypeFor(evaluatorVersion);
+        ValidateRubric(type, promptJson, rubricJson);
+        using var prompt = JsonDocument.Parse(promptJson);
+        using var rubric = JsonDocument.Parse(rubricJson);
+        return type switch
+        {
+            ExerciseType.Mcq => CorrectOptionTexts(prompt.RootElement, rubric.RootElement),
+            ExerciseType.FillBlank => rubric.RootElement.GetProperty("acceptedAnswers").EnumerateArray()
+                .Select(blank => blank[0].GetString()!).ToArray(),
+            ExerciseType.Typing => [rubric.RootElement.GetProperty("expected").GetString()!],
+            _ => throw InvalidRubric()
+        };
+    }
+
+    private static ExerciseType TypeFor(string evaluatorVersion) => evaluatorVersion switch
+    {
+        "mcq/1" => ExerciseType.Mcq,
+        "fill-blank/1" => ExerciseType.FillBlank,
+        "typing/1" => ExerciseType.Typing,
+        _ => throw new DomainException("learning.unsupported_evaluator", "Unsupported evaluator version.")
+    };
+
+    private static void ValidateRubric(ExerciseType type, string promptJson, string rubricJson)
+    {
+        try { ExerciseSchema.Validate(type, promptJson, rubricJson); }
+        catch (InvalidOperationException) { throw InvalidRubric(); }
+        catch (DomainException) { throw InvalidRubric(); }
+    }
+
+    private static string[] CorrectOptionTexts(JsonElement prompt, JsonElement rubric)
+    {
+        var correctIds = rubric.GetProperty("correctOptionIds").EnumerateArray()
+            .Select(option => option.GetString()!).ToHashSet(StringComparer.Ordinal);
+        return prompt.GetProperty("options").EnumerateArray()
+            .Where(option => correctIds.Contains(option.GetProperty("id").GetString()!))
+            .Select(option => option.GetProperty("text").GetString()!).ToArray();
     }
 
     private static bool GradeMcq(JsonElement prompt, JsonElement rubric, JsonElement response)
