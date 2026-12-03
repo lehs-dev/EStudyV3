@@ -143,3 +143,26 @@ Các nhóm cùng chạm source cần phân công một người reconcile. `App.
 | `tests/uc03_profile.py` | #22, #26 |
 | `tests/uc10_upgrade.py` | #33, #48 |
 | `tests/uc10_vocabulary.py` | #33, #48 |
+
+## Phase 2 dependency delta
+
+So ancestry trên refs đã tải cho từng PR. Cột left/right là số commit reachable riêng trong `rev-list --left-right --count A...B`. Kết quả textual merge không thay cho policy/runtime/CI.
+
+| Cạnh | Kết quả hiện tại | Handoff |
+|---|---|---|
+| #26 → #43, #31, #44 | #26 không là ancestor của các head gốc, lần lượt 15/3, 15/4, 15/2. #43 conflict CI, #31 conflict link docs, #44 merge tree sạch. | #53 bổ sung guard trên #26. Candidate Wave 0 giữ SQL Studio và Catalog. Candidate review-chain ghép #31/#44 với #53. Feature owners đồng bộ sau #26 và rerun trên exact new heads. |
+| #31 → #44 → #42 → #25 | #31/#44 ghép được, queue vẫn LegacyVersion. #31/#42 conflict CourseVersion, #44/#42 conflict App.tsx, #42/#25 conflict functional.md. | #31 sở hữu ReviewRequest và migration, #44 tiêu thụ đúng round, #42 chính sách approve/publish và audit, #25 clone. C03 independent publisher và one active publication còn là blocker. |
+| #48 → #50/#33, #41 | #48…#50 = 0/1, #48…#33 = 0/8, #50…#33 = 1/8. Merge-tree #50+#33 sạch, trial Phase 1 đã verify. | Nhận #50 vào #48, restack #33 chỉ delta ReviewLogs và reuse Add. #41 preserve bounded search, map canonical IDs và source rights. |
+| #45/#39 → #27 → #51, #32 | #45…#27 = 2/14, #39…#27 = 5/15, #27…#51 = 0/1, #32…#27 = 4/11. #51 merge #45/#39/#32 có conflicts. | Bring missing final behavior/tests through ancestry review. Shared Session lifecycle, encoder/renderer/evaluator, ACK, Test final and exact replay. Re-run HTTP/Chromium on unified head, before #36/#40. |
+| #52 ↔ #34 | Text conflict trên bảy file docs về sources AI, no runtime change. | Giữ canonical #52, tham chiếu #34 và giải quyết cùng owner. Nếu chọn #34 trước, rebase #52 và giữ future-only qualifiers. |
+| Governance, engagement và mở rộng | #20 inventory, #22 policy/mock, #21 Domain-only. #38/#37 chưa có runtime ledger/leaderboard. #46/#23/#35/#24/#47 và #19 có dependency trên public/security/rights và facts. | Giữ mỗi owner và gate ở [integration plan](integration-plan.md). Review theo vertical slice, tránh schema cạnh tranh. |
+
+## Phase 2 migration ordering
+
+1. Chốt schema đã áp dụng ở main và isolated DB fixture. #26/#53/#43 không có migration mới. UC03 upgrade giữ old Account/Grant, Lesson/Enrollment/Session/RequestKey, legacy Instruction backfill sang ContentBlocks.
+2. #31 sở hữu `20261203072625_AddReviewRounds`. #44 đọc duy nhất ReviewRequests, #42 bind decision to exact round/revision, #25 preserve course/version/logical origins. Recovery chỉ từ evidence có thật. Shared snapshot chọn từ model hợp nhất sau CI, không sửa migration từng áp dụng.
+3. #45 sở hữu một `20261203072735_AddSessionActivitySnapshots`, phần trùng #27 reconcile by ancestry and bytes. #39 lifecycle + #27/#51 attempts, rồi completion/progress #36/#40. Định nghĩa ACK/Reveal/scoring before generating subsequent migration, không thêm schema InteractionMode khi chưa chốt owner.
+4. #48 `20261203073135_VocabularyBank`, #50 projection/rights delta trước #33 `20261203073805_ReviewLogs`. Chứng minh isolated populated upgrade đã có prior bank, preservation, one date/log và rollback atomic.
+5. Rà song song non-conflicting governance #20/#22/#21 với single permissions/audit owner, chưa generate new TG/curriculum/daily plan/assessment/schema trong docs. Run actual SQL fresh/populated, kiểm FK/UQ, concurrency, error rollback và old request replay. Giữ facts provenance, backup/roll-forward kế hoạch trước public theo policy.
+
+[Current migration list và owners](#migration-ordering) · [ERD impacts](../architecture/database/erd.md#9-phase-2-domain-và-schema-impact)

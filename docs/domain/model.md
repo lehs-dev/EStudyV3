@@ -16,7 +16,7 @@ Core: Content Authoring (upstream published snapshot) → Learning & Assessment 
 | Role | PermissionCode | Grant/Revoke with delegation invariants; last admin cross aggregate |
 | ModerationReport | ReviewNote | Assign, Resolve, Dismiss; reason/audit |
 
-Starter CourseVersion has stable CourseId GUID and Number=1, directly owns text Lesson; no separate Course entity/section/block tables yet. It uses explicit behavior/private setters/backing collection and root concurrency Revision. ReviewSchedule immutable VO/policy, no persistence. Identity framework handles account; future domain/application role rules wrap it. Domain event fact types not yet implemented; add only when consumer exists.
+Trên main `6830f277`, CourseVersion dùng logical CourseId, Number=1 và root Revision. Section, Lesson, ContentBlock và Exercise đã lưu ở SQL Server. Đọc và ghi ở trong aggregate với private state. Separate Course identity và publication lifecycle đầy đủ là target. ReviewSchedule là policy thuần trên main, phía #48/#33 mở rộng bank và review log. Identity dùng ASP.NET Core Identity và current DB grants. [Runtime status](../delivery/uc-status.md)
 
 ```mermaid
 erDiagram
@@ -58,6 +58,10 @@ erDiagram
  COURSE_VERSION ||--o{ ENROLLMENT : pins
  ENROLLMENT ||--o{ LEARNING_SESSION : starts
 ```
+
+## Ranh giới mở rộng Phase 2
+
+Curriculum và Daily Plan tham chiếu nội dung đã publish. Progress và task state lấy từ committed learning facts. Vocabulary collections nhóm canonical senses và cùng dùng một bank mỗi Learner. Assignment giữ nguồn gốc Learning Relationship và dùng Session/Result hiện có. Assessment pin phiên bản theo purpose. Social và privacy dùng projections có scope riêng khi policy được duyệt. [Domain/ERD impact](../architecture/database/erd.md#9-phase-2-domain-và-schema-impact)
 
 ## Exercise engine (target)
 Registry per type: authoring schema + public prompt projection + answer schema + deterministic evaluator + feedback + completion rule. Instruction block not scored. MCQ uses option IDs, fill-blank accepted answers, typing normalized text, word ordering sequence IDs; matching, writing, speaking, translation later. AI open-answer assessment thuộc phần kiến trúc hoãn trong M0–M7. Never expose hidden correct answers in GET learning payload. Score denominator required scored exercises; unscored instruction ignored; max=0 means no assessment (Passed nullable). Hint/reveal recorded and scoring policy versioned. Store content JSON schema version + relational keys, validate before publish; no executable creator scripts. Avoid mega Aggregate; if course large split lesson draft editing and validate publication snapshot atomically.

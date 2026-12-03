@@ -33,7 +33,7 @@ Các đường dẫn dưới đây mô tả target. Ở baseline, `App.tsx` đ�
 
 ## Ma trận UX/UI và runtime
 
-Cột tham chiếu lấy từ [bản mô tả screencast](../product/reference-analysis.md). Cột runtime mô tả `main` tại `6830f277900c284c5d2427775622402dc45ba171`. Các PR là nơi theo dõi phần đang tích hợp.
+Cột tham chiếu dùng [hai README và 37 ảnh](../product/reference-analysis.md). Cột runtime mô tả `main` tại `6830f277900c284c5d2427775622402dc45ba171`. Các PR là nơi theo dõi phần đang tích hợp.
 
 | Luồng | Tham chiếu | EStudy target | Runtime baseline và điều kiện mở |
 |---|---|---|---|
@@ -85,3 +85,30 @@ UC-02 review: Login pending thuộc Workspace; X/Escape vẫn đóng modal, thô
 ### UC-03 mandatory onboarding
 
 Six steps CEFR, goal, accent, minutes/timezone, privacy, review. Không bỏ qua yêu cầu hoàn tất trước khi ghi danh/học; vẫn được rời wizard để khám phá catalog/preview hoặc logout. CEFR no preselection; “Tôi chưa biết trình độ của mình” explains future Placement Test. Preset/custom goal, 15 min default, browser timezone editable, normalize alias bằng Intl; không ánh xạ duy nhất thì yêu cầu chọn, không tự fallback, no accent preference default, ShowName default + alias. Settings edits same fields. No localStorage; account/revision mismatch prompts reload; clear on logout/401 and ignore late profile responses. Guest và Learner chưa onboarding vẫn xem catalog/preview; click Đăng ký học mở wizard, sau khi lưu phải click ghi danh lại. Options 401 xóa session, lỗi khác cho retry; legacy management preserved.
+
+## Design system và UI acceptance Phase 2
+
+Ảnh 16–25 cho thấy sidebar hẹp, vùng thao tác chính rộng, panel theo cặp và primary CTA gần mục tiêu. Ảnh 26–36 cho thấy lại bố cục banner + nhóm cards/list + rail theo tác vụ. Ảnh chụp có zoom khác nhau. Giá trị dưới là thông số đề xuất của EStudy. Dùng tokens đang có, nhận diện và asset gốc. [Visual evidence](../product/reference-analysis.md#đối-chiếu-ảnh-và-hành-vi)
+
+| Nhóm | Design contract đề xuất |
+|---|---|
+| Guest | Header đơn giản và hero có demo bên cạnh khi đủ chỗ. Max content khoảng 72rem, padding thích ứng 16–32px, CTA chính rõ. Auth dialog giữ vị trí scroll kết quả catalog. |
+| Learner | Desktop sidebar khoảng 16rem, main max 90rem, main/rail cỡ 2:1 khi đủ chiều rộng. Thẻ module dùng pastel nhẹ, short titles và trạng thái bằng nhãn/icon. Home ưu tiên next action và due/plan thật. |
+| Teacher và Admin | Toolbar, tables và detail rails đọc dày hơn Learner, dùng chung color/spacing/focus. Current workspace và actor hiển thị rõ, actions theo capability. Success/pending/denied có chữ. |
+| Focused learning | Center pane với header exit/lesson/progress/settings, body một activity hoặc outline + main, footer feedback/next. Nút thiết yếu không bị che khi bàn phím mobile mở. Audio có labels, explicit playback và fallback. |
+| Controls | Primary `#315E50` trên surface ấm, neutral secondary, danger `#902D25`, focus outline rõ, lỗi validation cạnh field. Text 16px, body line-height khoảng 1.5, control vùng chạm ít nhất 44px khi có thể. Text 4.5:1 và UI states 3:1 theo WCAG AA áp dụng. |
+| Shared primitives | Module/Course/Lesson/Teacher cards, FilterBar, pagination/tabs, empty/error/skeleton, dialog và table/audit timeline. Tại học dùng AudioPlayer, Flashcard, shared ExerciseRenderer, SessionProgress, FeedbackPanel, ResultSummary. Giữ reuse theo lát cắt và code thực tế. |
+
+Dùng [screen inventory và routes](route-map.md) để lấy entry, authority, data và interaction states. Refactor trước các auth aliases/cookie/CSRF adapters và shell route boundary, sau đó một luồng API-backed module → lesson. Mỗi lần chỉ một tập screens chuyển khỏi state-only `App.tsx`. Giữ behavior hiện hữu, run E2E complete theo scope và clear client state khi actor/permission thay đổi. Route switch có focus vào heading và document title riêng.
+
+| Kiểm chứng UI | Kỳ vọng |
+|---|---|
+| 390 px · mobile | Drawer tối ưu bàn phím, danh sách/thẻ stack, primary CTA trong viewport, dialog scroll và close, tránh tràn ngang khi nhập/sửa. |
+| 768 px · tablet | Panel stack hoặc rail thu gọn khi chiều đọc thiếu, keyboard/zoom, labels và sticky header không che focus. |
+| 1280/1440 px · desktop | Sidebar active/focus, main/rail hierarchy, filters và sort stable, progress feedback và dense Admin tables dễ đọc. |
+| State, privacy và điều hướng | Actual API 401/403/404/409/429, no-store/private clear, slow/error/empty/retry, Back/Forward và route refresh. Focus/dialog dismiss không tự mutate. |
+| Screenshot acceptance | Playwright ghi viewport, route, EStudy SHA, source mode mock/API thật và fixture seed. Dùng ảnh baseline EStudy cho visual regression, so hierarchy/placement và interaction ở mức pattern với reference. |
+
+[Ma trận E2E-23–25](../testing/acceptance-test-plan.md#phase-2-e2e-14-25) · [API proposal](../architecture/api-contract.md#phase-2-api-gap-inventory)
+
+Đã xem ảnh Catalog từ fixture Wave 0 ở 390×900 và 1280×900. Mobile xếp bộ lọc và thẻ khóa theo một cột, Playwright xác nhận không tràn ngang. Desktop có rail điều hướng và bố cục hero trước bộ lọc. Kết quả tiếp tục nằm dưới vùng nhìn đầu. Bộ ảnh hiện xác nhận nền tảng Catalog và kích thước trên, còn sidebar đa module, panel Daily Plan và focused lesson cần ảnh riêng khi runtime tương ứng sẵn sàng. [Ảnh Chromium trên API thật](https://github.com/lehs-dev/EStudyV3/actions/runs/47129863393/artifacts/15733903808)

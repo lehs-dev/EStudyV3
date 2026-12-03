@@ -4,9 +4,9 @@
 
 EStudy V3 giúp người học xây dựng khả năng tiếng Anh qua thực hành, phản hồi và ôn tập. Learner có thể tự học hoàn chỉnh hoặc tìm Teacher và đăng ký một khóa học có hướng dẫn. Hai hình thức dùng chung nội dung đã xuất bản, phiên bản khóa học, learning engine, evaluator và lịch sử học tập.
 
-**Tự học.** Learner học theo CEFR qua câu, cụm từ và ngữ cảnh, kết hợp giải thích, phát âm, bài tập và phản hồi theo Study, Practice và Test. Kho từ cá nhân, SRS, từ điển, Grammar, lộ trình, kế hoạch hằng ngày, mục tiêu và tiến độ giúp Learner biết học tiếp gì. XP, streak, check-in và leaderboard hỗ trợ thói quen học. Phát âm, IPA và video phụ thuộc nguồn học liệu được cấp quyền. Learner có thể dùng các công cụ tự học độc lập với quan hệ gia sư. [Phạm vi và rollout](../delivery/backlog.md)
+**Tự học.** Learner học theo CEFR qua câu, ngữ cảnh, từ vựng và Grammar, với bài tập và phản hồi theo Study, Practice và Test. Home đưa Learner tới bài tiếp theo, kho từ, ôn đến hạn và tiến độ. Curriculum, Daily Plan, Daily Goal và streak hỗ trợ thói quen học. Dictionary, IPA, Reading and Translation và video dùng nguồn hợp lệ và mở theo roadmap. Các công cụ tự học dùng được độc lập với quan hệ gia sư. [Phạm vi và rollout](../delivery/backlog.md)
 
-**Học với Teacher.** Learner khám phá hồ sơ Teacher được phép công khai, xem khóa học và đăng ký với Teacher. Teacher biên soạn, quản lý khóa học trong phạm vi được cấp và hướng dẫn những Learner có quan hệ học tập hợp lệ. Teacher xem tiến độ từng Learner trong phạm vi khóa được hướng dẫn sau khi chính sách chia sẻ dữ liệu được duyệt. Giao bài, nhận xét cá nhân, lớp học và lịch hẹn là các hướng mở rộng. [Phân tích và ADR](../architecture/decisions/0002-teacher-guided-learning.md)
+**Học với Teacher.** Learner khám phá hồ sơ Teacher được phép công khai, xem khóa học và đăng ký với Teacher. Teacher biên soạn, quản lý khóa học theo ownership/assignment và hướng dẫn Learner qua quan hệ có hiệu lực. Phạm vi Teacher đọc được giới hạn theo consent, phiên bản khóa học và fact tạo trong quan hệ, sau khi T01–T08 được duyệt. Assignment và nhận xét là extension cần decision riêng. [Phân tích và ADR](../architecture/decisions/0002-teacher-guided-learning.md)
 
 ## Vấn đề cần giải quyết
 
@@ -64,4 +64,4 @@ Mục tiêu định lượng cần dữ liệu thực tế. Thu thập fact tố
 
 Learner mới hoàn tất onboarding, ghi danh, học, nhận phản hồi, xem tiến độ và ôn từ. Teacher và Admin độc lập đưa một version từ draft đến publish. Learner có thể tìm Teacher và đăng ký khóa có hướng dẫn. Teacher chỉ xem được tiến độ được duyệt của quan hệ đang hợp lệ, với kiểm chứng Teacher ngoài phạm vi bị từ chối và quyền đọc bị thu hồi khi quan hệ kết thúc. [Acceptance plan](../testing/acceptance-test-plan.md)
 
-Quy trình học trong screencast là nguồn tham khảo cho thiết kế tương tác. EStudy dùng nhận diện, học liệu, dữ liệu và quy tắc riêng. [Reference inventory](reference-analysis.md) · [UX/UI](../design/ux-ui.md)
+Hai README và 37 ảnh tham chiếu cung cấp pattern sidebar, module catalogue, điều hướng nhiều cấp, focused lesson và learner home. EStudy dùng nhận diện, học liệu và policy riêng. [Reference và product gap](reference-analysis.md) · [UX/UI](../design/ux-ui.md)

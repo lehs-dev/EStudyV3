@@ -35,3 +35,16 @@ P0 là security, data integrity hoặc release blocker. P1 chặn chức năng c
 | P1 · Accessibility | Client/M7 | Browser feature tests theo phạm vi. | Keyboard, focus restore, contrast, reduced motion, 320/768/1280px, media caption/alt. |
 | P0 · Deployment/recovery/privacy | Operations/M7 | Chưa có nghiệm thu release. | Public guard, backup/restore rehearse, export/delete, retention/legal hold, backup expiry và market/age decision. |
 | P3 · M6 video mở rộng | Media #47 | Contract/UI test, chưa ưu tiên runtime. | Quyết định ưu tiên và rights/scanner/scoped delivery sau #24. |
+
+## Phase 2 delta
+
+| Mức / vấn đề | Evidence hiện tại và trạng thái | Owner, gate |
+|---|---|---|
+| P0 | Legacy positions có thể làm staging SQL int overflow ở head #26. Guard/test trong #53 đạt SQL trên head riêng. Inventory dữ liệu thật chưa chạy. | Studio #26 nhận patch, rerun final head, review read-only detection và approved recovery. |
+| P0 | #44 vẫn LegacyVersion sau ghép #31 và #42 giữ đường self-publish M0. Round/provenance/authority C03 còn mở. | #31/#44/#42/#25, current-round detail, no historical fabrication, one active publication, independent publication, takedown E2E-05/07/08. |
+| P0 | Teacher scope/revocation T01–T08, last admin, MFA/recovery, Team Identity integration, AI deferred. | #20/#22/#21 và D01/D15. Publish chỉ khi E2E-02/03/04/13/22/25 và security checklist trong acceptance đạt. |
+| P1 | #27 chứa partial #45/#39, merged renderer with #32 không full, #51 green riêng. ACK/idle/result embargo và atomic completion chưa cùng head. | Learning owners E2E-06, migrate one activity schema, keep race/update and exact replay. |
+| P1 | Home/router state-only, no Curriculum/Daily Plan projection, required policy D03–D05. | Product/UX và engine owners. E2E-14–20/23–25 từng scope. |
+| P1 | Branch protection API trả 403, required statuses chưa xác minh. | Repo owner kiểm protection trước merge. Exact checked runs giữ trong CI evidence. |
+| P2 | License quyền nguồn, capacity/retention provider/storage và assessment chưa duyệt, screencast không có trong bộ tệp đã nhận. | D08–D11/D14/D16 và product owner. Quyền nguồn là gate trước ingest/public, video chỉ bổ sung evidence tương tác. |
+| P3 | Boards, native app, social, personal media, payment/booking/chat outside current production scope. | Scope register D12/D13 và quyết định riêng nếu mở. |

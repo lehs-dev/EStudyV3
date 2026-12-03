@@ -1,12 +1,13 @@
 # EStudy V3 — Specification baseline v0.1
 
-EStudy dùng .NET 10, C# 14, EF Core, SQL Server và React theo Clean Architecture/Rich Domain. Tài liệu ghi quyết định của chủ dự án cho Self-learning, Teacher-guided learning và Admin phân quyền linh động. Phân tích AIO English dựa trên mô tả screencast được cung cấp, với thuật toán, giao diện Admin, font và quyền asset chưa xác minh.
+EStudy dùng .NET 10, C# 14, EF Core, SQL Server và React theo Clean Architecture/Rich Domain. Tài liệu ghi quyết định của chủ dự án cho Self-learning, Teacher-guided learning và Admin phân quyền linh động. Phân tích Phase 2 đối chiếu hai README AIO English và 37 ảnh được cung cấp. [Phạm vi bằng chứng](product/reference-analysis.md)
 
 ## Thứ tự đọc và nguồn chuẩn
 | Tài liệu | Nội dung |
 |---|---|
 | [product/vision.md](product/vision.md) | Self-learning, Teacher-guided learning, phạm vi và chỉ số |
-| [product/reference-analysis.md](product/reference-analysis.md) | Feature inventory và đánh giá tham chiếu |
+| [product/reference-analysis.md](product/reference-analysis.md) | AIO reference, functional decomposition cho bốn actor và Product Gap Analysis |
+| [product/feature-parity.csv](product/feature-parity.csv) | Traceability từng feature, bằng chứng, runtime, schema/API/UI và acceptance |
 | [business/glossary.md](business/glossary.md) | Ubiquitous language |
 | [business/rules.md](business/rules.md) | BR-001–059 và AUTH-001–012 |
 | [business/authorization.md](business/authorization.md) | Actor, permission matrix và policy |
@@ -18,12 +19,14 @@ EStudy dùng .NET 10, C# 14, EF Core, SQL Server và React theo Clean Architectu
 | [domain/model.md](domain/model.md) | Context, aggregates, conceptual ERD |
 | [domain/data-dictionary.md](domain/data-dictionary.md) | Schema roadmap, constraints, versioning |
 | [architecture/database/README.md](architecture/database/README.md) | Đặc tả database target M0–M7 (proposed), ERD, physical data dictionary, policy & rollout; chưa phải migration |
-| [design/ux-ui.md](design/ux-ui.md) | IA, journeys, design tokens, assets |
+| [design/ux-ui.md](design/ux-ui.md) · [route map](design/route-map.md) | IA, screen inventory, route behaviors, design system và UI acceptance |
 | [architecture/system-design.md](architecture/system-design.md) | Layers, deployment, API, identity |
 | [architecture/api-contract.md](architecture/api-contract.md) | API starter và contract dự kiến |
 | [architecture/decisions/0001-baseline.md](architecture/decisions/0001-baseline.md) | ADR |
 | [architecture/decisions/0002-teacher-guided-learning.md](architecture/decisions/0002-teacher-guided-learning.md) | Gap analysis và quyết định còn mở cho Teacher-guided learning |
 | [architecture/decisions/0003-learning-attempt-modes.md](architecture/decisions/0003-learning-attempt-modes.md) | Study/Practice retry, Test final và ACK |
+| [ADR-0004](architecture/decisions/0004-curriculum.md) · [ADR-0005](architecture/decisions/0005-daily-plan.md) | Curriculum và Daily Plan (đề xuất) |
+| [ADR-0006](architecture/decisions/0006-interaction-settings.md) · [ADR-0007](architecture/decisions/0007-teacher-assignment.md) | InteractionMode/Difficulty và Teacher Assignment (đề xuất) |
 | [testing/acceptance-test-plan.md](testing/acceptance-test-plan.md) | Test scenarios, demo, gates |
 | [delivery/backlog.md](delivery/backlog.md) | Milestones và task dependencies |
 | [delivery/verification.md](delivery/verification.md) | Trạng thái thực tế, hạn chế, kiểm chứng |

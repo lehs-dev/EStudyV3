@@ -209,3 +209,20 @@ Hợp đồng target. [Tiến độ trên main](../delivery/uc-status.md) ghi ph
 **Main flow / success outcome:** Đọc aggregate Enrollment/Session theo committed facts và scope, UTC [from,to), mặc định 7/30 ngày và custom tối đa 90 ngày. Lát cắt cấu hình bắt đầu với global pass threshold 80%, version Draft/Approved/Active/Retired. Kích hoạt atomically cùng audit; consumer giữ policy đã pin.
 
 **Exceptions / alternate:** Không quyền → deny. Khi lỗi không commit trạng thái dở dang. **Rules:** AUTH-004,008.
+
+## Extension Use Cases Phase 2
+
+Các UC-X là hợp đồng target. Chỉ mở runtime sau khi dependencies và decisions trong bảng đạt. Các UC-01–30 giữ numbering và acceptance. [Feature parity](../product/feature-parity.csv) · [API](../architecture/api-contract.md#phase-2-api-gap-inventory)
+
+| UC | Actor / precondition | Luồng và outcome | Lỗi và acceptance |
+|---|---|---|---|
+| UC-X01 Curriculum | Learner chọn published path, chapter hợp lệ. D03. | Chọn path → chapter → start eligible item qua UC-05/06 → ghi tiến độ từ pinned committed learning facts. | Invalid/foreign item denied, same lesson via module không thêm fact/XP, giữ historical pin. E2E-17. |
+| UC-X02 Daily Plan | Learner own profile và study day, D04. | Load hoặc explicit generate → ordered task → route thật → hoàn thành qua engine → plan reload từ facts và optional regenerate authority. | Concurrent generate cùng day một plan, stale item availability, partial/empty, estimate không đổi active-time. E2E-16. |
+| UC-X03 Learning settings | Learner own Enrollment và supported resource, D05. | Setup → chọn eligible interaction/difficulty → start/commit snapshot → restore same settings khi resume. | Unsupported combo fail trước mutation, query thay đổi không nới rubric. E2E-18. |
+| UC-X04 Vocabulary collection | Learner có quyền đọc collection/source P-14. | List → group → học bằng flashcard/exercise → explicit Add → common bank → due review. | Foreign combination denied, repeated sense across groups dedup. E2E-19. |
+| UC-X05 Assessments | Learner own published AssessmentVersion, D08. | Chọn placement hoặc level-up → explicit start → common evaluator → result/history → optional separately authorized CEFR transition. | Lesson Test không thay level, invalid versions/attempts denied, retake/threshold policy and no early answer. |
+| UC-X06 Teacher-guided join/read/end | Active Teacher, available offering and published version, active Learner with completed profile. T01–T08/D01 và A04 prerequisite. | Approved public profile → choose offering → Learner confirms scope/version → reuse/enroll plus active relation atomically → common learning → Teacher scoped progress → withdraw/end, keep history. | Scope/current permission/MFA for relevant Admin actions, hidden/stale/capacity/concurrency/no raw history, suspend/order of revocation. E2E-13/22/25. |
+| UC-X07 Assignment | Active exact relationship and authority, D02, eligible published pinned lesson. | Teacher creates assignment → Learner opens lesson → engine commits result → task progress derived → optional cancel/reassign per policy. | Before-assignment and before-activation history private, revoke denies Teacher, no extra XP. E2E-21. |
+| UC-X08 Module practice extensions | Eligible content and approved rights. | Browse approved IPA/Reading/Video resources → detail → sample playback/self-practice or authorized shared deterministic exercise. | No semantic automatic grades, no asset access after takedown, unsupported microphone/caption fallback. E2E-08/23/24. |
+| UC-X09 Social/feedback | D12/D13 approved visibility and moderation, logged-in for writes. | Search/share approved profile or scoped friend request. Product feedback has separate contract from reports. | No raw account IDs, no rank linking, view hidden immediately, rate limits/dedup. E2E-25. |
+| UC-X10 Legal/privacy requests | Approved locale/version and owner-authorized privacy operations D16. | Legal index → effective version, optional verified privacy request → scoped action/audit. | Hidden account data and records preserved according to legal hold/approved retention, no automatic purge. M7 readiness. |

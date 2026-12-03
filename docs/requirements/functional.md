@@ -51,3 +51,21 @@ Grammar dùng instruction và MCQ/fill-blank/typing qua engine chung. Dictionary
 ### Teacher-guided learning
 
 Self-learning sử dụng được độc lập. Target Teacher-guided cho phép khám phá Teacher đủ điều kiện, xem profile và course, đăng ký course có Teacher và học bằng cùng engine/history. Teacher chỉ xem Learner và scoped progress theo approved learning relationship. Teacher Partnership chỉ cấp Teacher account và phục vụ authoring/assignment. Xem [gap analysis, backlog và release gates](../architecture/decisions/0002-teacher-guided-learning.md).
+
+## Phase 2 extensions
+
+[Feature parity](../product/feature-parity.csv) là breakdown có Acceptance, state và dependency theo màn. Các FR dưới mở rộng target, không đổi M0–M7 hoặc policy đã duyệt.
+
+| FR | Capability và outcome | Priority | UC và rule | Status / slice |
+|---|---|---|---|---|
+| FR-25 | Guest landing/demo, shared shell, Learner Home, route hydration, module navigation và focused workflow. | M | UC-01–09, E2E-14/15/23/24 | Partial. Auth aliases/profile/catalog hiện có. Slice 2 sau engine và API theo module. |
+| FR-26 | Curriculum versioned cross-module, chapter và own projection từ reusable activities. | S | UC-X01, BR-014/019/027–029, D03 | Proposed Slice 3. Track đơn module reuse course. |
+| FR-27 | InteractionMode/Difficulty được allowed theo activity, pin setting và giữ LearningMode rules. | S | UC-X03, BR-021–029, D05 | Proposed Slice 2/6. Rescope khi audio/capability đủ. |
+| FR-28 | Vocabulary collections theo level/topic/group qua canonical sense và explicit Add. | S | UC-X04/UC-10–12, BR-030–036, P-14 | Missing collection read. Bank/due trên #48/#50/#33. |
+| FR-29 | Teacher Partnership, approved public profile/offering, guided enrollment/relationship và scoped progress. | M | A04, UC-X06, AUTH và T01–T08 | Approved direction, proposal gates D01, governance và T01–T08. Slice 4. |
+| FR-30 | Scoped Teacher Assignment dùng chung Lesson, Session, Result và committed progress facts. | C | UC-X07, D02, ADR-0007 | Awaiting owner, Slice 5. |
+| FR-31 | Placement và Level-up Assessment riêng version/purpose, optional level transition theo policy. | C | UC-X05, D08 | Awaiting owner, Slice 6. |
+| FR-32 | Social/visibility và product feedback extension sau privacy/moderation approval. | C | UC-X09, D12/D13, BR-043/044/048–051 | Deferred Slice 8. |
+| FR-33 | Publish legal notices phiên bản hiệu lực, verified privacy/export/delete/backup obligations theo owner. | M trước public | UC-X10, G02/D16 | Awaiting owner, Slice 9. |
+
+FR-22 nối UC-X02 và Daily Plan ADR-0005. FR-23 Grammar cơ bản dùng instruction/ACK/quiz, mastery D07. FR-24 IPA, video, Reading/Translation và leaderboard theo UC-X08, BR-017/043–044, #24/#47 và D09–D11, không bật automatic speech/translation grading. [Decision register](../architecture/database/policies-rollout.md#phase-2-owner-decisions)

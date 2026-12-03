@@ -58,3 +58,16 @@ Grammar, IPA, video và leaderboard là phạm vi mở rộng. Leaderboard chờ
 [GitHub Actions trên đúng main `6830f277`](https://github.com/lehs-dev/EStudyV3/actions/runs/47055976306) xanh cho backend/frontend. Mốc trước [`0b7313b`](https://github.com/lehs-dev/EStudyV3/actions/runs/47002205362) ghi 147 xUnit. #26 xác minh riêng reorder và validation ở head feature, kể cả SQL upgrade. [CI và blocker từng PR](integration-ci-inventory.md)
 
 [Run SQL/Mailpit trước khi merge UC-20](https://github.com/lehs-dev/EStudyV3/actions/runs/46999586376/job/143888223539) đã qua upgrade fixture có dữ liệu UC-06, UC-03/UC-06 standalone, UC-02 và UC-01. Full smoke dừng tại lần thứ hai `POST …/sections/reorder` (HTTP 500). Xem [nhật ký xác minh](verification.md) cho kết quả sau khi pull.
+
+## Phase 2 đối chiếu feature branches
+
+| UC | Evidence / gate | Trạng thái tích hợp |
+|---|---|---|
+| 04, 19, 20 | #43 catalog, #26 reorder/validation, #53 SQL staging guard. Wave 0 giữ cả HTTP Studio và Catalog. | Đã verified trên candidate. Feature owner nhận baseline và chạy lại head, main vẫn partial. |
+| 06–09, 13, 22 | #45 snapshot, #39 lifecycle, #27 submit, #51 Test final delta, #32 preview, #36 scorer và #40 projection fixture. | Còn ghép full heads, activation, required ACK, atomic Complete và actual progress. |
+| 23, 24, 26, 27 | #31 round & #44 queue SQL/HTTP/Chromium trên candidate ghép, #42 review/publication, #25 clone. | Candidate partial. Queue round projection, C03 và version clone/switch chưa đủ. |
+| 10–12 | #48/#50 bank rights delta, #33 SRS, #41 dictionary contract/provider gate. | Trial retention green ở Phase 1, cần restack branch owner và D11. |
+| 14–15, 25, 28–30 | #38/#37 engagement, #35 aggregate contract, #20 inventory, #22 MFA, #23 moderation, #19 policy và #21 Partnership prerequisites. | Main scope như trên, no public security release. |
+| UC-X01–10 | Cross-module/Guided/UX extensions theo [Use Cases](../business/use-cases.md#extension-use-cases-phase-2). | Proposed/Missing/Deferred theo [Feature parity](../product/feature-parity.csv). |
+
+[CI theo từng head](integration-ci-inventory.md#phase-2-github-snapshot) · [Phase 2 verification](verification.md#phase-2-verification)

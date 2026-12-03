@@ -68,3 +68,34 @@ Chạy trên SQL Server/Mailpit và HTTP thực, thêm Chromium dùng API thực
 | E2E-13 Teacher-guided | Teacher active/public theo duyệt → khám phá → ghi danh → học bằng engine chung → Teacher đọc đúng enrollment progress → foreign Teacher denied → revoke/withdraw. | [ADR 0002](../architecture/decisions/0002-teacher-guided-learning.md). Cần quan hệ được lưu thật và policy đã duyệt. |
 
 Mỗi suite dùng database riêng. Schema thay đổi cần fresh và populated upgrade độc lập, kiểm IDs, grants, versions, enrollment, request keys và history. Dùng fake clock cho deadline và context/request riêng cho race. CI theo đúng SHA cuối, giữ Release, xUnit, Architecture, EF drift, TypeScript, npm build, SQL và browser gates.
+
+## Phase 2 E2E 14-25
+
+Mỗi ID là gate trước khi đánh dấu feature tương ứng Complete. Các extension có điều kiện áp dụng khi feature được bật. Dùng SQL Server/Mailpit, HTTP/CSRF và Chromium nối API thật trên exact final SHA. Chi tiết URL/screen ở [route map](../design/route-map.md). Mốc evidence ở [verification](../delivery/verification.md#phase-2-verification).
+
+| ID | Hành trình và điều kiện thành công | Kiểm tra âm và persistence | Trạng thái |
+|---|---|---|---|
+| E2E-14 | Guest landing → register → verify → onboarding → Home → first lesson. | Invalid/expired token, duplicate register, từ chối stale auth và quyền profile, refresh, demo tạo zero Enrollment/Session/XP. | Có suite UC-01/02/03 độc lập. Chuỗi actual API chưa chạy. |
+| E2E-15 | Dashboard → module → collection/topic → detail → focused lesson → Back/refresh/resume. | Course/version mismatch 404, no duplicate start, restore selection/settings và cursor. | Các PR có lát cắt. Integrated router chưa có. |
+| E2E-16 | Generate plan thật → open task → complete → update/reload, cùng study day. | Concurrent generate/replay, stale unavailable, DST/due changes, fake clock, no duplicate XP. | Chờ D04, ADR-0005 và committed facts. |
+| E2E-17 | Choose path → chapter → learn across supported modules → progress → revisit. | Shared logical lesson facts, invalid chapter and retired/takedown resource, pinned history. | Chờ D03, ADR-0004. |
+| E2E-18 | Choose eligible interaction/difficulty → Start → snapshot → pause/resume. | Unsupported combo before mutation, query tamper không đổi rubric, version/settings pin, no duplicate replay. | Chờ D05, ADR-0006, engine. |
+| E2E-19 | Open collection/group → learn → explicit Add → bank → due SRS. | Same sense from two lists, selected group membership, own/no-store, exact rating replay, empty state. | #48/#50/#33 đã kiểm bank/SRS ở stack. Collection chưa có. |
+| E2E-20 | Grammar topic → read Instruction → required ACK → quiz → feedback → progress. | Không Complete nếu ACK thiếu, renderer chung, no extra mastery policy, no fake score. | Chờ unified engine và authored Grammar. |
+| E2E-21 | Active Teacher relation → assign published lesson → Learner học qua shared renderer → scoped status. | Foreign/stale/closed relationship denied, before-assign cutoff, deadline với fake clock, revoke/hide cache, no duplicate facts. | Chờ D02 và TG-05. |
+| E2E-22 | Teacher draft profile → Admin review → publish → discover → hide/suspend. | Update chỉ public sau duyệt, list/detail deny, no private fields, no stale cache. | Chờ T01/T08 và TG-01. |
+| E2E-23 | Direct URL → refresh → Back/Forward → invalid parameter/unknown route → foreign resource. | No auth bypass, safe return, mutation chỉ explicit click, signed-in/missing grant/negative paths. | Route acceptance theo từng slice, chưa có router mới. |
+| E2E-24 | Core workflows tại 390/768/1280/1440 px, keyboard, focus và error/loading/empty states. | Touch, text resize, permission dialogs, Space không chiếm input, chụp ảnh của EStudy ở viewport thật. | Chờ UI từng slice. Không có visual baseline mới trong PR tài liệu. |
+| E2E-25 | Account switch, withdraw/revoke/suspend/reinstate/transfer và Anonymous leaderboard. | Request trước đổi actor không ghi lại stale data, không cross-account PII, anonymous rank không link ra profile. | Cần TG-03 và ledger/projection/revocation integration. |
+
+### Teacher-guided security
+
+| Gate | Verification tối thiểu |
+|---|---|
+| Discovery và profile | Duyệt version mới, hide/suspend/revoke chặn cả list, trực tiếp và cache. Kiểm no email/phone/account/application payload. |
+| Enrollment, capacity và audit | Unauthorized offering denied, stale publication conflict, existing Enrollment dùng lại. Separate requests tranh ghế cuối, một active relation mỗi Enrollment. Rollback không mồ côi Enrollment/relationship/audit. |
+| Safe scoped projection | Query đúng Teacher, active relation, offering, pinned version, start cutoff và window. Deny prior self-learning, session bắt đầu trước activation, Teacher khác và foreign learner. Scope trước count/filter/page. |
+| Lifecycle | Withdraw, suspend/revoke và transfer chặn Teacher cũ, reinstate không tự regrant. Replay/restart không hồi sinh relation. Account switch xóa cache riêng. Self-learning tiếp tục nếu content policy cho phép. |
+| Assignment | Nếu duyệt TG-05, lịch sử/cancel/late theo D02, dùng committed facts, giữ một XP và không để Teacher truy cập sau end. |
+
+Các bộ test chạy có chứng cứ HTTP và browser khác loại. UI fixtures và Chromium mock kiểm rendering, browser nối API và SQL kiểm persistence, authority và actual integration. Kiểm reviewer/Teacher/admin coverage ở gates tương ứng trước public.

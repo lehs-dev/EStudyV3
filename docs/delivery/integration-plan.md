@@ -36,3 +36,18 @@ Chủ dự án duyệt và merge từng bước. Dùng nhánh candidate để ki
 3. Giữ migration đã dùng và sinh migration/snapshot cho model kết hợp bằng EF CLI khi cần. So idempotent SQL trước áp dụng. Chạy fresh và populated upgrade riêng, đối chiếu dữ liệu hiện có và fail closed khi provenance mơ hồ. Mọi thao tác DB trong đợt này dùng fixture cô lập.
 4. Rerun final head ở SQL Server thật và Chromium. Run queued/in progress giữ trạng thái pending. Ghi rõ browser mock, browser dùng API thật, scope của fixture và blocker còn lại trong GitHub.
 5. Review theo vertical slice có runtime, scope, persistence, transaction, API/UI, error handling, traceability và regression. Chỉ deploy sau public security gate, dữ liệu hợp pháp và vận hành.
+
+## Khuyến nghị merge Phase 2
+
+| Trình tự | Quyết định review và cổng |
+|---|---|
+| #26 và #53 | Đề nghị #26 nhận delta [#53](https://github.com/lehs-dev/EStudyV3/pull/53) trước merge main. Code review xác nhận root CAS lock trước staging, cùng SQL transaction, EF OriginalValue đồng bộ, restore cả vị trí không đổi, sort source/target trước Move. Exact new head #53 đã xanh với 159 xUnit, SQL fresh/populated, UC-01/02/03, Studio và HTTP. Owner kiểm required branch checks và chạy lại trên final #26 head sau khi nhận. Recovery legacy cần inventory được phép, mapping có provenance và không đụng published history ngoài quy trình. |
+| #43 | Nhận baseline đã sửa và delta CI Wave 0, giữ code/filter contracts và đầy đủ Studio + Catalog tests. Xác minh guest/unonboarded parity, Published-only preview và no learning writes. Recommendation có điều kiện trên head riêng, sau #26. |
+| #31 và #44 | Candidate chung chứng minh SQL/HTTP và Chromium Admin hiện có. Ưu tiên #31 round schema/submit, rồi queue #44 consume version+round+revision, scope trước page và giữ legacy fallback có provenance. Hai PR gốc vẫn cần sync/rerun. |
+| #42 và #25 | Giữ Draft. Independent publish và historical contributors/linked identity C03, one active publication, audited takedown và cross-version history phải đạt trên candidate chain. UI và aggregate conflicts đã ghi. |
+| #48/#50/#33/#41 | Duyệt #50 vào #48, giữ model bank duy nhất, rồi restack delta #33, xác minh #41 shared Add và D11. Chưa retarget stacked PR thẳng main. |
+| #45/#39/#27/#51/#32/#36/#40 | Nghĩa Session/evaluator/renderer chung và giữ missing final commits theo dependency. Đề nghị hợp nhất #51 delta khi đã reconcile ACK, exact replay trước idle guard, no pre-Complete Test projection và atomic completion. Không merge riêng các hunk snapshot trùng. |
+| #52 và #34 | Review #52 làm nguồn policy/documentation, giữ T01–T08 và ADR-0004–0007 ở Proposed. #34 là phương án hẹp cho AI, bảy file giao nhau cần reconcile nếu chọn #34 trước. |
+| #20/#22/#21 | Giữ production guard. Ưu tiên last-Super-Admin/active grants/audit, MFA/proof và separate Teacher ID. TG-01–05 chờ decisions theo feature. |
+
+[Exact evidence](verification.md#phase-2-verification) · [Roadmap slices](backlog.md#roadmap-phase-2) · [Handoff prompts](chatgpt-pr-prompts.md#phase-2-follow-up)
