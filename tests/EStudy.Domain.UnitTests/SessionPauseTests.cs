@@ -63,7 +63,7 @@ public sealed class SessionPauseTests
     public void AbandonedSessionCannotPauseOrResume()
     {
         var session = Create();
-        session.Abandon(Now.AddSeconds(10));
+        session.Abandon(Now.AddSeconds(10), Guid.NewGuid());
         var revision = session.Revision;
         Assert.False(session.AutoPauseIfIdle(Now.AddMinutes(5), Guid.NewGuid()));
         Assert.Throws<DomainException>(() => session.Pause(Now.AddMinutes(5), Guid.NewGuid()));

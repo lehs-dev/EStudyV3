@@ -75,14 +75,69 @@ public sealed class Session
         };
     }
 
-    // BR-025: starting over ends the open session; its history is kept.
-    public void Abandon(DateTimeOffset now)
+    private static readonly TimeSpan IdleLimit = TimeSpan.FromSeconds(120);
+
+    // P-06 / BR-027: the deadline is inclusive and independent of request
+    // arrival frequency. Reads and background heartbeats never refresh it.
+    public bool AutoPauseIfIdle(DateTimeOffset now, Guid revision)
+    {
+        if (Status != SessionStatus.Active || now - LastActivityAt < IdleLimit)
+            return false;
+        PauseAt(LastActivityAt + IdleLimit, now, revision);
+        return true;
+    }
+
+    public bool Pause(DateTimeOffset now, Guid revision)
+    {
+        RequireOpen();
+        if (Status == SessionStatus.Paused) return false;
+        if (AutoPauseIfIdle(now, revision)) return true;
+        PauseAt(now < LastActivityAt ? LastActivityAt : now, now, revision);
+        return true;
+    }
+
+    public bool Resume(DateTimeOffset now, Guid revision)
+    {
+        RequireOpen();
+        // An explicit resume may discover an expired Active session.
+        AutoPauseIfIdle(now, revision);
+        if (Status == SessionStatus.Active) return false;
+        var resumedAt = now < PausedAt!.Value ? PausedAt.Value : now;
+        SetRevision(revision, resumedAt);
+        Status = SessionStatus.Active;
+        LastActivityAt = resumedAt;
+        PausedAt = null;
+        return true;
+    }
+
+    private void PauseAt(DateTimeOffset pausedAt, DateTimeOffset observedAt, Guid revision)
+    {
+        SetRevision(revision, observedAt < pausedAt ? pausedAt : observedAt);
+        Status = SessionStatus.Paused;
+        PausedAt = pausedAt;
+    }
+
+    private void RequireOpen()
     {
         if (!IsOpen)
-            throw new DomainException("learning.session_not_open", "Only an open session can be abandoned.");
+            throw new DomainException("learning.session_not_open", "Only an open session can change state.");
+    }
+
+    private void SetRevision(Guid revision, DateTimeOffset now)
+    {
+        if (revision == Guid.Empty)
+            throw new DomainException("learning.invalid_id", "Revision is required.");
+        Revision = revision;
+        UpdatedAt = now < UpdatedAt ? UpdatedAt : now;
+    }
+
+    // BR-025: starting over ends the open session; its history is kept.
+    public void Abandon(DateTimeOffset now, Guid revision)
+    {
+        RequireOpen();
+        SetRevision(revision, now);
         Status = SessionStatus.Abandoned;
-        EndedAt = now;
-        UpdatedAt = now;
+        EndedAt = UpdatedAt;
         PausedAt = null;
     }
 

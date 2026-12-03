@@ -11,7 +11,7 @@ internal sealed class SessionStore(StudyDbContext db) : ISessionRepository, ISes
             s => s.EnrollmentId == enrollmentId && s.LessonId == lessonId && s.EndedAt == null, ct);
 
     public Task<Session?> FindByIdAsync(Guid sessionId, CancellationToken ct) =>
-        db.Sessions.AsNoTracking().SingleOrDefaultAsync(s => s.Id == sessionId, ct);
+        db.Sessions.SingleOrDefaultAsync(s => s.Id == sessionId, ct);
 
     public Task<SessionStartRequest?> FindRequestAsync(Guid enrollmentId, string requestKey, CancellationToken ct) =>
         db.SessionStartRequests.AsNoTracking()
@@ -31,6 +31,7 @@ internal sealed class SessionStore(StudyDbContext db) : ISessionRepository, ISes
                 x.session.Id, x.session.EnrollmentId, x.session.CourseVersionId, x.session.LessonId,
                 x.session.LessonTitle, x.session.LessonInstruction, x.session.Mode.ToString(),
                 x.session.Status.ToString(), x.session.Cursor, x.session.EffectivePassThreshold,
-                x.session.ThresholdSource.ToString(), x.session.StartedAt, x.session.LastActivityAt))
+                x.session.ThresholdSource.ToString(), x.session.StartedAt, x.session.LastActivityAt,
+                x.session.PausedAt, x.session.Revision))
             .SingleOrDefaultAsync(ct);
 }

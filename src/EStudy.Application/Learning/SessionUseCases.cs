@@ -11,12 +11,14 @@ public sealed record SessionDto(
     Guid Id, Guid EnrollmentId, Guid CourseVersionId, Guid LessonId,
     string LessonTitle, string LessonInstruction, string Mode, string Status,
     int Cursor, decimal EffectivePassThreshold, string ThresholdSource,
-    DateTimeOffset StartedAt, DateTimeOffset LastActivityAt);
+    DateTimeOffset StartedAt, DateTimeOffset LastActivityAt,
+    DateTimeOffset? PausedAt = null, Guid Revision = default);
 
 public interface ISessionRepository
 {
     // Open lookup is tracked: starting over abandons the session it finds.
     Task<Session?> FindOpenAsync(Guid enrollmentId, Guid lessonId, CancellationToken ct);
+    // Tracked for the shared idle transition on reads and commands.
     Task<Session?> FindByIdAsync(Guid sessionId, CancellationToken ct);
     // The recorded answer for a request key, if that key was already used
     // for a completed start or resume. Kept apart from Sessions because a
@@ -78,7 +80,7 @@ public sealed class SessionUseCases(
             if (recorded.PayloadHash != payloadHash)
                 throw new UseCaseException(409, "learning.conflicting_request", "The same request key was used with a different lesson, mode or restart choice.");
             var answered = await repository.FindByIdAsync(recorded.SessionId, ct);
-            if (answered is not null) return ToDto(answered);
+            if (answered is not null) return await ObserveAsync(answered, ct);
         }
         var now = clock.GetUtcNow();
         var open = await repository.FindOpenAsync(enrollmentId, lessonId, ct);
@@ -87,11 +89,12 @@ public sealed class SessionUseCases(
             if (open.Mode != sessionMode)
                 throw new UseCaseException(409, "learning.session_mode_conflict", "An open session for this lesson uses a different mode. Resume it or start over.",
                     new Dictionary<string, object?> { ["existingMode"] = open.Mode.ToString() });
+            open.AutoPauseIfIdle(now, Guid.NewGuid());
             repository.AddRequest(SessionStartRequest.Create(Guid.NewGuid(), enrollmentId, key, open.Id, payloadHash, now));
             var resolved = await CommitResolvingKeyConflict(enrollmentId, key, payloadHash, ct);
             return resolved ?? ToDto(open);
         }
-        if (open is not null) open.Abandon(now);
+        if (open is not null) open.Abandon(now, Guid.NewGuid());
         var session = Session.Create(Guid.NewGuid(), enrollmentId, enrollment.CourseVersionId, lessonId, sessionMode,
             lesson.Title, lesson.InstructionText, key, payloadHash, DefaultPassThreshold, Guid.NewGuid(), now);
         repository.Add(session);
@@ -110,6 +113,7 @@ public sealed class SessionUseCases(
             if (winner.Mode != sessionMode)
                 throw new UseCaseException(409, "learning.session_mode_conflict", "An open session for this lesson uses a different mode. Resume it or start over.",
                     new Dictionary<string, object?> { ["existingMode"] = winner.Mode.ToString() });
+            winner.AutoPauseIfIdle(clock.GetUtcNow(), Guid.NewGuid());
             repository.AddRequest(SessionStartRequest.Create(Guid.NewGuid(), enrollmentId, key, winner.Id, payloadHash, now));
             var resolved = await CommitResolvingKeyConflict(enrollmentId, key, payloadHash, ct);
             return resolved ?? ToDto(winner);
@@ -123,12 +127,46 @@ public sealed class SessionUseCases(
 
     public async Task<SessionDto> GetAsync(Actor actor, Guid sessionId, CancellationToken ct)
     {
+        return await ObserveAsync(await GetOwnedAsync(actor, sessionId, ct), ct);
+    }
+
+    public Task<SessionDto> PauseAsync(Actor actor, Guid sessionId, Guid revision, CancellationToken ct) =>
+        TransitionAsync(actor, sessionId, revision, false, ct);
+
+    public Task<SessionDto> ResumeAsync(Actor actor, Guid sessionId, Guid revision, CancellationToken ct) =>
+        TransitionAsync(actor, sessionId, revision, true, ct);
+
+    private async Task<SessionDto> TransitionAsync(
+        Actor actor, Guid sessionId, Guid revision, bool resume, CancellationToken ct)
+    {
+        var session = await GetOwnedAsync(actor, sessionId, ct);
+        if (!session.IsOpen)
+            throw new UseCaseException(409, "learning.session_not_open", "Only an open session can change state.");
+        if (revision == Guid.Empty)
+            throw new UseCaseException(400, "learning.invalid_revision", "Session revision is required.");
+        if (session.Revision != revision)
+            throw new UseCaseException(409, "learning.session_concurrent_update", "Refresh the session and retry.");
+        var now = clock.GetUtcNow();
+        var changed = resume ? session.Resume(now, Guid.NewGuid()) : session.Pause(now, Guid.NewGuid());
+        if (changed) await unitOfWork.CommitAsync(ct);
+        return ToDto(session);
+    }
+
+    private async Task<Session> GetOwnedAsync(Actor actor, Guid sessionId, CancellationToken ct)
+    {
         await onboarding.RequireCompletedAsync(actor, ct);
-        var dto = sessionId == Guid.Empty
-            ? null
-            : await queries.GetAsync(sessionId, actor.Id, ct);
-        if (dto is null) throw new UseCaseException(404, "content.not_found", "Session not found.");
-        return dto;
+        var owned = sessionId == Guid.Empty ? null : await queries.GetAsync(sessionId, actor.Id, ct);
+        if (owned is null)
+            throw new UseCaseException(404, "content.not_found", "Session not found.");
+        return await repository.FindByIdAsync(sessionId, ct)
+            ?? throw new UseCaseException(404, "content.not_found", "Session not found.");
+    }
+
+    private async Task<SessionDto> ObserveAsync(Session session, CancellationToken ct)
+    {
+        if (session.AutoPauseIfIdle(clock.GetUtcNow(), Guid.NewGuid()))
+            await unitOfWork.CommitAsync(ct);
+        return ToDto(session);
     }
 
     // A request-key conflict means a concurrent request with the same key
@@ -153,7 +191,7 @@ public sealed class SessionUseCases(
             if (recorded.PayloadHash != payloadHash)
                 throw new UseCaseException(409, "learning.conflicting_request", "The same request key was used with a different lesson, mode or restart choice.");
             var answered = await repository.FindByIdAsync(recorded.SessionId, ct);
-            if (answered is not null) return ToDto(answered);
+            if (answered is not null) return await ObserveAsync(answered, ct);
         }
         throw new UseCaseException(409, "learning.request_key_conflict", "The same request key was used concurrently.");
     }
@@ -177,5 +215,5 @@ public sealed class SessionUseCases(
         session.Id, session.EnrollmentId, session.CourseVersionId, session.LessonId,
         session.LessonTitle, session.LessonInstruction, session.Mode.ToString(), session.Status.ToString(),
         session.Cursor, session.EffectivePassThreshold, session.ThresholdSource.ToString(),
-        session.StartedAt, session.LastActivityAt);
+        session.StartedAt, session.LastActivityAt, session.PausedAt, session.Revision);
 }
