@@ -44,3 +44,9 @@ Acceptance: kiểm tra fresh migration và populated upgrade bằng DB cô lập
 Candidate dựa trên head #27 `b81d0cfaec4262ef38c914ac7bffa53c7900a9c5`. Regression xUnit mới thất bại trên code gốc vì lần gửi thứ hai bằng key mới vẫn thành công. Sau sửa, `SessionSubmissionTests` đạt 15/15, toàn solution đạt 204/204 xUnit, Release build 0 cảnh báo/lỗi, EF không drift và frontend typecheck/build thành công. Chromium trên SPA build với HTTP mock xác nhận exercise Test đã nộp khóa khi mở lại và exercise khác vẫn cho nhập.
 
 Ca HTTP/SQL Server và browser nối API được thêm vào `tests/uc07_submit.py`. Pull image SQL Server 2022 tại workspace thất bại `Forbidden`; cần chạy workflow UC07 trên exact head sau khi xuất bản candidate. Phần này chỉ thực thi giới hạn final attempt; idle guard trong replay, hint/reveal, instruction acknowledge và công bố feedback sau Complete cần kiểm chứng ở các phần phụ thuộc.
+
+### Regression restart trên candidate tích hợp
+
+Run gốc `47142600344` tại `cfbe2de5` lỗi browser sau khi SQL/HTTP đạt. Ca Chromium bắt mọi POST session nên có thể nhận phản hồi 409 của bước chọn Test; Playwright tự hủy hộp thoại xác nhận khi fixture chưa đăng ký handler. Ca sửa bắt riêng `forceNew: false` và `forceNew: true`, kiểm tra hủy giữ Study, xác nhận tạo Test với request key mới, và đọc lại phiên Study đã Abandoned. Guard backend tiếp tục yêu cầu restart rõ ràng.
+
+Chạy `python tests/uc07_submit.py --sql-container <container> --database <database>` trên SQL Server đã migrate và Mailpit dành riêng cho test. Local đạt SQL/HTTP và Chromium 1280/390 px với .NET 10.0.114, Node 22.23.5, Python 3.12 và Playwright 1.51.0. Ca 390 px mở liên kết của Mailpit, xác thực qua UI, đăng nhập, onboarding, enrol, pause/resume, complete và đọc Progress qua API thật. Có thể thêm `--screenshot-dir <thư-mục>` để lưu ảnh fixture.

@@ -11,6 +11,7 @@ import tempfile
 import time
 import unicodedata
 from urllib.error import HTTPError
+from urllib.parse import urlencode
 from urllib.request import Request, urlopen
 from uuid import uuid4
 
@@ -40,11 +41,18 @@ def parallel(client, route, bodies):
     with ThreadPoolExecutor(max_workers=2) as pool:
         return list(pool.map(send, bodies))
 
-def browser(learner, title, completion_title):
+def is_session_start(request, mode, force_new):
+    if request.method != "POST" or not request.url.endswith("/api/v1/sessions"):
+        return False
+    body = request.post_data_json
+    return body["mode"] == mode and body["forceNew"] is force_new
+
+def browser(learner, title, completion_title, screenshot_dir):
     from playwright.sync_api import sync_playwright, expect
     root = Path(__file__).resolve().parents[1]
     with tempfile.TemporaryFile() as log:
-        vite = subprocess.Popen(["npm", "run", "dev"], cwd=root / "client", stdout=log, stderr=subprocess.STDOUT)
+        vite = subprocess.Popen(["node", "node_modules/vite/bin/vite.js"], cwd=root / "client",
+                                stdout=log, stderr=subprocess.STDOUT)
         try:
             for _ in range(100):
                 try:
@@ -63,7 +71,10 @@ def browser(learner, title, completion_title):
                 page.goto("http://localhost:5173")
                 page.get_by_role("article").filter(has=page.get_by_role("heading", name=title, exact=True)).get_by_role("button", name="Xem trước", exact=True).click()
                 lesson = page.get_by_role("listitem").filter(has_text="UC07 lesson")
-                lesson.get_by_role("button", name="Học", exact=True).click()
+                with page.expect_response(lambda r: is_session_start(r.request, "Study", False)) as start:
+                    lesson.get_by_role("button", name="Học", exact=True).click()
+                assert start.value.ok
+                study_id = start.value.json()["id"]
                 mcq = page.get_by_role("region", name="Hoạt động 2")
                 expect(mcq.get_by_text("Choose the number")).to_be_visible()
                 expect(page.get_by_text("UC07 feedback secret", exact=True)).to_have_count(0)
@@ -82,13 +93,46 @@ def browser(learner, title, completion_title):
                 expect(typing.get_by_role("status")).to_contain_text("Chưa chính xác")
 
                 page.get_by_role("button", name="Đóng", exact=True).click()
-                lesson.get_by_role("button", name="Kiểm tra", exact=True).click()
+                with page.expect_response(lambda r: is_session_start(r.request, "Test", False)) as conflict:
+                    lesson.get_by_role("button", name="Kiểm tra", exact=True).click()
+                assert conflict.value.status == H.CONFLICT
+                assert conflict.value.json()["code"] == "learning.session_mode_conflict"
                 mode_conflict = page.get_by_role("alert").filter(has_text="Đã có phiên đang mở")
-                with page.expect_response(lambda r: r.url.endswith("/api/v1/sessions") and r.request.method == "POST") as restart:
-                    mode_conflict.get_by_role("button", name="Học lại từ đầu", exact=True).click()
+                restart_button = mode_conflict.get_by_role("button", name="Học lại từ đầu", exact=True)
+                restart_requests = []
+
+                def record_restart(request):
+                    if is_session_start(request, "Test", True):
+                        restart_requests.append(request)
+
+                page.on("request", record_restart)
+                page.once("dialog", lambda dialog: dialog.dismiss())
+                restart_button.click()
+                expect(mode_conflict).to_be_visible()
+                assert not restart_requests
+                assert learner.request(f"/sessions/{study_id}")["status"] == "Active"
+
+                confirmations = []
+
+                def confirm_restart(dialog):
+                    confirmations.append((dialog.type, dialog.message))
+                    dialog.accept()
+
+                page.once("dialog", confirm_restart)
+                with page.expect_response(lambda r: is_session_start(r.request, "Test", True)) as restart:
+                    restart_button.click()
                 restarted = restart.value
+                assert confirmations == [("confirm", "Học lại từ đầu và giữ lịch sử phiên cũ?")]
+                assert len(restart_requests) == 1
                 assert restarted.ok and restarted.json()["mode"] == "Test", (
                     f"Restart HTTP {restarted.status}: {restarted.json().get('code')}")
+                assert restarted.json()["id"] != study_id
+                rejected_body = conflict.value.request.post_data_json
+                restart_body = restarted.request.post_data_json
+                assert restart_body["enrollmentId"] == rejected_body["enrollmentId"]
+                assert restart_body["lessonId"] == rejected_body["lessonId"]
+                assert restart_body["requestKey"] and restart_body["requestKey"] != rejected_body["requestKey"]
+                assert learner.request(f"/sessions/{study_id}")["status"] == "Abandoned"
                 mcq.get_by_role("checkbox", name="Three").check()
                 mcq.get_by_role("button", name="Kiểm tra đáp án").click()
                 expect(mcq.get_by_role("status")).to_contain_text("Đã ghi nhận")
@@ -102,14 +146,17 @@ def browser(learner, title, completion_title):
                 expect(mcq.get_by_text("Lần trả lời 1: Đã ghi nhận")).to_be_visible()
                 expect(mcq.get_by_role("checkbox", name="Four")).to_be_disabled()
                 expect(fill.get_by_role("textbox", name="Chỗ trống 1")).to_be_enabled()
-                browser_completion(chromium, learner.url, completion_title, expect)
+                if screenshot_dir:
+                    page.screenshot(path=screenshot_dir / "learning-test-1280.png")
+                context.close()
+                browser_completion(chromium, learner.url, completion_title, expect, screenshot_dir)
                 chromium.close()
         finally:
             vite.terminate()
             vite.wait(timeout=15)
-    print("PASS browser Chromium: Study MCQ/fill/typing feedback and Test final answer locks on submit/reopen", flush=True)
+    print("PASS browser Chromium 1280px: Study feedback, mode conflict, cancel/confirm restart and Test final answer locks", flush=True)
 
-def browser_completion(chromium, api_url, title, expect):
+def browser_completion(chromium, api_url, title, expect, screenshot_dir):
     context = chromium.new_context(viewport={"width":390,"height":844})
     page = context.new_page()
     base = "http://localhost:5173"
@@ -121,10 +168,12 @@ def browser_completion(chromium, api_url, title, expect):
     dialog.get_by_label("Mật khẩu", exact=True).fill(registration["password"])
     dialog.get_by_label("Xác nhận mật khẩu").fill(registration["password"])
     with page.expect_response(lambda r: r.url.endswith("/api/v1/auth/register") and r.request.method == "POST") as response:
-        dialog.locator("form").get_by_role("button", name="Đăng ký", exact=True).press("Enter")
+        dialog.locator("form").get_by_role("button", name="Tạo tài khoản", exact=True).press("Enter")
     assert response.value.ok
-    mail = Session(api_url)
-    mail.post("/auth/confirm-email", confirm_registration(mail, registration), H.NO_CONTENT)
+    confirmation = confirm_registration(Session(api_url), registration)
+    page.goto(base + "/confirm-email#" + urlencode(confirmation))
+    page.get_by_role("button", name="Xác thực email", exact=True).click()
+    expect(page.get_by_role("status")).to_contain_text("Email đã được xác thực")
     page.goto(base)
     page.get_by_role("button", name="Đăng nhập", exact=True).click()
     dialog.get_by_label("Email", exact=True).fill(registration["email"])
@@ -165,6 +214,8 @@ def browser_completion(chromium, api_url, title, expect):
     expect(page.get_by_text("Điểm: 5 / 5 (100%)", exact=True)).to_be_visible()
     page.get_by_text("Kết quả từng câu", exact=True).click()
     expect(page.get_by_text("Completion feedback",exact=True)).to_be_visible()
+    if screenshot_dir:
+        page.screenshot(path=screenshot_dir / "learning-result-390.png")
     page.get_by_role("button", name="Xem tiến độ", exact=True).click()
     expect(page.get_by_role("heading", name="Tiến độ học tập")).to_be_visible()
     progress = page.get_by_text("Hoàn thành 1/2 bài (50%) · Đã từng đạt 1 bài", exact=True)
@@ -179,6 +230,8 @@ def browser_completion(chromium, api_url, title, expect):
     expect(page.get_by_role("heading", name="Đã hoàn thành bài học")).to_be_visible()
     page.go_forward()
     expect(progress).to_be_visible()
+    if screenshot_dir:
+        page.screenshot(path=screenshot_dir / "learning-progress-390.png")
     context.close()
     print("PASS Chromium 390px: register/login, onboard, enroll, Test ACK/submit, pause/reload/resume, persisted result and Progress, refresh/back/forward", flush=True)
 
@@ -440,15 +493,18 @@ def verify(url, env, opts):
     start("Study", True)
     print("PASS HTTP/SQL: normalization, both latest transitions, malformed, owner, snapshot, state, idle, same/different key races, rollback, Test final attempt and replay", flush=True)
     completion_title = completion_fixture(creator, admin, learner, foreign, opts)
-    browser(learner, title, completion_title)
+    browser(learner, title, completion_title, opts.screenshot_dir)
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--sql-container", required=True)
     parser.add_argument("--database", required=True)
+    parser.add_argument("--screenshot-dir", type=Path, help="Optional Chromium screenshots using isolated fixture data.")
     opts = parser.parse_args()
     env = os.environ | {"ASPNETCORE_ENVIRONMENT":"Development","DOTNET_ENVIRONMENT":"Development","Logging__LogLevel__Default":"Warning"}
     require_isolated_db(env, opts.database)
+    if opts.screenshot_dir:
+        opts.screenshot_dir.mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory() as keys:
         env["DataProtection__KeysPath"] = keys
         with run_api("http://localhost:5080", env):
