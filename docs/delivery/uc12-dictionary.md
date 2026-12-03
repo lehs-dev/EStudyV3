@@ -1,0 +1,25 @@
+# UC-12 — Tra từ điển (lát cắt đọc, Draft)
+
+Base: `6830f277900c284c5d2427775622402dc45ba171`. Branch: `uc12/dictionary-search-20261203-1420`. Phối hợp [#30](https://github.com/lehs-dev/EStudyV3/issues/30) với UC-10/11/21. Không phải trạng thái hoàn thành UC-12.
+
+## Acceptance / contract tạm
+
+- UC-12 / FR-09 / BR-017: Learner đủ điều kiện theo LearnerOnboarding.RequireEligibleAsync, actor server, GET search/detail authenticated. UI hiện trong learning workspace khi profile đã hoàn thành (giữ pattern hiện hành; API không thêm điều kiện onboarding chưa được UC-12 quy định). Không dựa vào role từ client.
+- GET /api/v1/dictionary?q=...&limit=20: tiếng Anh ban đầu, prefix, raw/normalized tối đa 200 UTF-16 code units, NFC/lower invariant, trim và collapse ASCII spaces, hỗ trợ chữ/số/dấu nối/apostrophe; thiếu hoặc sai → 400 dictionary.invalid_query. limit 1–50, mặc định 20; đọc tối đa limit+1 tại adapter, trả items/hasMore. Adapter phải order ổn định normalized term/sense key/ID, không trả retired. No-result 200 items=[]; adapter unavailable → 503 dictionary.unavailable, không giả no-result.
+- GET /api/v1/dictionary/{entryId}: ID của một canonical sense theo physical data dictionary M4 (UQ LanguageCode+NormalizedTerm+SenseKey), không gom các nghĩa thành một ID. 404 missing; trả displayTerm, meaning, POS, IPA/example tùy có, source/license/attribution. Audio tùy có; chỉ chấp nhận path cùng origin với GUID asset (dự kiến, chờ UC-21 thống nhất endpoint); thiếu rights/audio lỗi → IPA fallback, không autoplay. Không có asset thật.
+- P-14 chưa duyệt nguồn: adapter runtime fail closed 503; không gọi provider, không scrape, không ingest, không bật synthetic fixture runtime. Fixture tự viết trong test, không sao chép từ điển/audio. Kiểm metadata bắt buộc là defense-in-depth, không thay cho evidence approval. Chủ dự án cần duyệt provider/dataset, license/version, quyền lưu và hiển thị IPA/meaning, attribution, quyền audio riêng (accent, tác giả, checksum/evidence), fixture. Không gửi query đến bên ngoài.
+- BR-030/031: UC-10 sở hữu schema, shared save command/endpoint, transaction và SQL uniqueness (UserId, EntryId); UC-12 không tạo store/route ghi cạnh tranh. Đề xuất expectedAccountId chỉ chống stale account, actor server, stage 0 due now theo UC-11. Chờ UC-10 xác nhận ở #30. UI nút save disabled, báo rõ chưa tích hợp; không giả thành công.
+- Không migration, không DB writes, không có transaction UC-12 trong lát cắt đọc. Khi tích hợp phải chứng minh race/retry, scope, rollback trên SQL Server, migration fresh/upgrade nếu thay schema UC-10.
+
+## Kiểm thử
+
+| Acceptance | Test |
+|---|---|
+| Validation, NFC, bounds | DictionaryUseCaseTests |
+| Nhiều nghĩa, distinct ID, no-result/detail, attribution | DictionaryUseCaseTests |
+| Missing license, missing/invalid audio, controlled adapter failure | DictionaryUseCaseTests |
+| Learner eligibility | DictionaryUseCaseTests (port fake; chưa chứng minh HTTP SQL) |
+| Save dedup/scope | Chờ UC-10, chưa chạy |
+| Chromium search/detail/no-result/save | Chờ fixture và contract; chưa chạy |
+
+CI giữ verify hiện có: restore, Release build/test, EF drift và client build. Không claim pass cho tới khi có Actions đúng head. Giữ Draft vì chưa có P-14 và save integration.

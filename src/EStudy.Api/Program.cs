@@ -5,6 +5,7 @@ using EStudy.Application.Common;
 using EStudy.Application.Content;
 using EStudy.Application.Identity;
 using EStudy.Application.Learning;
+using EStudy.Application.Retention;
 using EStudy.Infrastructure;
 using EStudy.Infrastructure.Identity;
 using Microsoft.AspNetCore.Antiforgery;
@@ -161,6 +162,12 @@ sessions.MapPost("", async (StartSessionInput input, ClaimsPrincipal user, IIden
     Results.Ok(await useCases.StartAsync(await GetActor(user, identity, ct), input.EnrollmentId, input.LessonId, input.Mode, input.RequestKey, input.ForceNew, ct)));
 sessions.MapGet("/{id:guid}", async (Guid id, ClaimsPrincipal user, IIdentityAccess identity, SessionUseCases useCases, CancellationToken ct) =>
     await useCases.GetAsync(await GetActor(user, identity, ct), id, ct));
+var dictionary = api.MapGroup("/dictionary").RequireAuthorization();
+dictionary.MapGet("", async (string? q, int? limit, ClaimsPrincipal user, IIdentityAccess identity, DictionaryUseCases useCases, CancellationToken ct) =>
+    await useCases.SearchAsync(await GetActor(user, identity, ct), q, limit ?? 20, ct));
+dictionary.MapGet("/{id:guid}", async (Guid id, ClaimsPrincipal user, IIdentityAccess identity, DictionaryUseCases useCases, CancellationToken ct) =>
+    await useCases.DetailAsync(await GetActor(user, identity, ct), id, ct));
+
 var studio = api.MapGroup("/studio/courses").RequireAuthorization();
 studio.MapGet("", async (ClaimsPrincipal user, IIdentityAccess identity, CourseUseCases useCases, CancellationToken ct) => await useCases.OwnAsync(await GetActor(user, identity, ct), ct));
 studio.MapPost("", async (CreateCourse input, ClaimsPrincipal user, IIdentityAccess identity, CourseUseCases useCases, CancellationToken ct) =>

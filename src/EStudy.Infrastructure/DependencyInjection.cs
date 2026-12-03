@@ -2,6 +2,8 @@ using EStudy.Application.Common;
 using EStudy.Application.Content;
 using EStudy.Application.Identity;
 using EStudy.Application.Learning;
+using EStudy.Application.Retention;
+using EStudy.Infrastructure.Retention;
 using EStudy.Infrastructure.Identity;
 using EStudy.Infrastructure.Persistence;
 using Microsoft.AspNetCore.Identity;
@@ -85,6 +87,8 @@ public static class DependencyInjection
         services.AddScoped<ISessionRepository>(s => s.GetRequiredService<SessionStore>());
         services.AddScoped<ISessionQueries>(s => s.GetRequiredService<SessionStore>());
         services.AddScoped<SessionUseCases>();
+        services.AddScoped<IDictionaryCatalogue, UnavailableDictionaryCatalogue>();
+        services.AddScoped<DictionaryUseCases>();
         services.AddSingleton(TimeProvider.System);
         return services;
     }
