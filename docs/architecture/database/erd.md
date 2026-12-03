@@ -1,6 +1,6 @@
 # ERD — SQL Server target M0–M7
 
-Proposed, not implemented. Diagrams show logical cardinality; exact physical column types, composite keys, optional FKs and index constraints in [dictionary](dictionary.md). Teacher is a separate end-user role using existing Identity; Teacher ownership and Admin course assignment approved; exact application workflow proposed. Roles are Identity roles, Admin review is a responsibility, not a Reviewer actor. Edges depict references, not permission to mutate another context. Optional modules appear only when milestone implemented.
+Trạng thái Proposed cho cardinality và mapping. Xem [dictionary](dictionary.md) cho physical columns, composite keys, FKs và indexes dự kiến. [BR/AUTH](../../business/rules.md), [policy A01–H01](policies-rollout.md#1-decisions-đã-duyệt) và [ADR Teacher-guided](../decisions/0002-teacher-guided-learning.md) ưu tiên khi diagram mô tả lựa chọn cũ. Quan hệ trong sơ đồ biểu diễn tham chiếu dữ liệu. Quyền thao tác theo account kind, grant và scope trong [authorization](../../business/authorization.md).
 
 ## 1. Overall context relationships
 
@@ -285,7 +285,7 @@ erDiagram
   }
 ```
 
-ModerationReport exactly one target (user/course); AuditLog target polymorphic intentionally no FK. Outbox and processed-event independent persistence (no physical FK, because retention differs); event ID logical dedup relationship. AI quota reservation required for metered send; zero-cost operations may omit reservation only if approved. Consent/owner/purpose consistency validated transactionally in app. Additional actor FK edges (creator/reviewer/admin) omitted for readability, defined in dictionary.
+The moderation MVP uses a typed logical course target and a valid FK under F02. User reporting is future scope. AuditLog uses a polymorphic target. Outbox dedup uses the event ID and independent retention. The AI consent/quota relations describe future approved purposes only. [Rollout policy](policies-rollout.md)
 
 ## 7. Conditional policy extensions (not part of base migration)
 

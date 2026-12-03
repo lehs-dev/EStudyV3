@@ -106,3 +106,17 @@ Pull fast-forward đến PR #18 (UC-20). Xem [trạng thái UC-01–30](uc-statu
 | UC-20 malformed answer | Probe .NET gọi validator hiện tại xác nhận MCQ/fill-blank ném `InvalidOperationException` với JSON `null`, mảng, số hoặc boolean. API hiện ánh xạ exception ngoài các nhóm đã xử lý thành 500. Cần ca HTTP regression độc lập trong PR đầu tiên. |
 
 [Run SQL được ghi là đang chạy ở mục PR #16](https://github.com/lehs-dev/EStudyV3/actions/runs/46999586376/job/143888223539) đã kết thúc. Trước khi tích hợp UC-20, upgrade populated UC06, UC03 HTTP/UC06 standalone, UC02 và UC01 đều đạt; full M0 smoke dừng ở chính lần reorder thứ hai. Các ca SQL cục bộ trên `0b7313b` dùng container tạm, loopback và database riêng cho từng script. Chromium chưa chạy lại trong lần đối chiếu này.
+
+## Đối chiếu tích hợp 03/12/2026
+
+Main `6830f277900c284c5d2427775622402dc45ba171` đã qua backend/frontend trên [Actions](https://github.com/lehs-dev/EStudyV3/actions/runs/47055976306). Bảng dưới ghi source/head của từng candidate. Version gốc #31/#44 vẫn có kết quả fail đã lưu trong [inventory](integration-ci-inventory.md). Các candidate chỉ dùng DB kiểm thử cô lập.
+
+| Candidate, source | Kết quả tại head |
+|---|---|
+| Wave 0 `b6aa9992ac5e5d63268775b38b1799a7e78f2940`, #26 `1434589` + #43 `db88b6d` | 9/9 job GitHub, gồm SQL fresh, populated upgrade, Studio/reorder, UC-01/02/03 và UC-04 HTTP. Local 165 xUnit, build 0 cảnh báo/lỗi, EF không drift, TypeScript/Vite và 17 Chromium mock scenarios UC-02/03/04. [Exact-head CI](https://github.com/lehs-dev/EStudyV3/actions/runs/47070474993) |
+| UC-23 `d12b1941a7c0db4d97f4b64e5def12f0d0fd96b4`, #31 `182816a` + #26 `1434589` | Local 161 xUnit, EF không drift, frontend pass và sinh idempotent SQL. Build có một cảnh báo xUnit2031 sẵn có. SQL review, populated upgrade và M0 reorder pass. [Verify](https://github.com/lehs-dev/EStudyV3/actions/runs/47070766793) · [SQL](https://github.com/lehs-dev/EStudyV3/actions/runs/47070766893) |
+| UC-26 `41c3125ca54abd5a4b6c7bd55582ce416f2cba1c`, #44 `423e7bb` + #26 `1434589` | Local 174 xUnit, EF không drift và frontend pass. SQL/HTTP, Chromium Admin nối API và M0 trên DB riêng pass. [Verify](https://github.com/lehs-dev/EStudyV3/actions/runs/47070766963) · [SQL/Chromium](https://github.com/lehs-dev/EStudyV3/actions/runs/47070767081) |
+| UC-10 privacy [#50](https://github.com/lehs-dev/EStudyV3/pull/50) `547eaa40ed3fbbd8db3a5160f10c7747a64ea5d1` | Local 160 xUnit, EF drift, Vite/typecheck. PR verify và SQL fresh/populated, HTTP/Chromium thành công. [PR verify](https://github.com/lehs-dev/EStudyV3/actions/runs/47071129584) · [PR SQL/Chromium](https://github.com/lehs-dev/EStudyV3/actions/runs/47071129495) |
+| UC-07 Test [#51](https://github.com/lehs-dev/EStudyV3/pull/51) `b70eb865c80d5322860e52cd38ec85454c1ad797` | Local 204 xUnit, EF drift, Vite/typecheck và Chromium với API mock. Regression xác nhận lỗi trước sửa và qua sau sửa. Push verify và acceptance SQL/HTTP/Chromium xanh. [Verify](https://github.com/lehs-dev/EStudyV3/actions/runs/47071299226) · [SQL/HTTP/Chromium](https://github.com/lehs-dev/EStudyV3/actions/runs/47071299214) |
+
+Local Docker không tải được image SQL Server. GitHub Actions chạy các suite SQL/Mailpit theo candidate trên. Các trial UC-23 và UC-26 độc lập; kết quả kiểm chứng baseline fix chưa bao gồm round/queue/publication trên cùng head. [E2E matrix](../testing/acceptance-test-plan.md#ma-trận-liên-tính-năng)

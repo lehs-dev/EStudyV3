@@ -1,11 +1,11 @@
 # EStudy V3 — Specification baseline v0.1
 
-Nguồn: các quyết định của cuộc trao đổi về AIO English (video, phân tích chức năng/UI và định hướng platform); quyết định mới nhất: bỏ Reviewer độc lập, Admin phân quyền linh động; .NET 10/C#14/EF Core/SQL Server/React/Clean Layered/Rich Domain. Không coi thuật toán, Admin, font hay asset của AIO là đã xác minh. Đây là đặc tả đề xuất cho EStudy, không phải tài liệu nội bộ AIO.
+EStudy dùng .NET 10, C# 14, EF Core, SQL Server và React theo Clean Architecture/Rich Domain. Tài liệu ghi quyết định của chủ dự án cho Self-learning, Teacher-guided learning và Admin phân quyền linh động. Phân tích AIO English dựa trên mô tả screencast được cung cấp, với thuật toán, giao diện Admin, font và quyền asset chưa xác minh.
 
 ## Thứ tự đọc và nguồn chuẩn
 | Tài liệu | Nội dung |
 |---|---|
-| [product/vision.md](product/vision.md) | PRD, mục tiêu, persona, phạm vi, metrics |
+| [product/vision.md](product/vision.md) | Self-learning, Teacher-guided learning, phạm vi và chỉ số |
 | [product/reference-analysis.md](product/reference-analysis.md) | Feature inventory và đánh giá tham chiếu |
 | [business/glossary.md](business/glossary.md) | Ubiquitous language |
 | [business/rules.md](business/rules.md) | BR-001–059 và AUTH-001–012 |
@@ -22,11 +22,14 @@ Nguồn: các quyết định của cuộc trao đổi về AIO English (video, 
 | [architecture/system-design.md](architecture/system-design.md) | Layers, deployment, API, identity |
 | [architecture/api-contract.md](architecture/api-contract.md) | API starter và contract dự kiến |
 | [architecture/decisions/0001-baseline.md](architecture/decisions/0001-baseline.md) | ADR |
+| [architecture/decisions/0002-teacher-guided-learning.md](architecture/decisions/0002-teacher-guided-learning.md) | Gap analysis và quyết định còn mở cho Teacher-guided learning |
+| [architecture/decisions/0003-learning-attempt-modes.md](architecture/decisions/0003-learning-attempt-modes.md) | Study/Practice retry, Test final và ACK |
 | [testing/acceptance-test-plan.md](testing/acceptance-test-plan.md) | Test scenarios, demo, gates |
 | [delivery/backlog.md](delivery/backlog.md) | Milestones và task dependencies |
 | [delivery/verification.md](delivery/verification.md) | Trạng thái thực tế, hạn chế, kiểm chứng |
+| [delivery/integration-plan.md](delivery/integration-plan.md) | Baseline, thứ tự review và merge, rủi ro tích hợp |
 
-**Quy tắc:** tài liệu mô tả target trừ khi ghi rõ starter. BR/AUTH và ADR là nguồn chuẩn; nếu mâu thuẫn, tạo issue/ADR trước khi đổi hành vi. Không suy luận UI screenshot thành business rule. Các ngưỡng XP, 80% và lịch SRS là giả định cần chủ dự án duyệt.
+BR/AUTH, [chính sách rollout](architecture/database/policies-rollout.md) và ADR ghi hợp đồng target. [Trạng thái UC](delivery/uc-status.md) và [kiểm chứng](delivery/verification.md) ghi phạm vi runtime theo SHA. XP, ngưỡng đạt mặc định 80% và lịch SRS theo chính sách đã duyệt. Các khoảng thời gian hoặc giới hạn được ghi là khởi điểm cần được kiểm chứng khi triển khai.
 
 - [UC-01 registration and verification](delivery/uc01-registration.md) — M1 implementation notes and test scope.
 

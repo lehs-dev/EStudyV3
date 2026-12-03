@@ -1,33 +1,67 @@
-# PRD — EStudy
+# PRD — EStudy V3
 
-## Product vision
-Nền tảng học tiếng Anh tương tác giúp người học tự định hướng, thực hành, nhận phản hồi, ôn lại kiến thức; đồng thời cho giáo viên/creator biến nội dung thành bài học tương tác mà không cần code. Hai nhóm tạo/tiêu thụ nội dung và một nhóm quản trị. Không lấy thương hiệu hoặc học liệu độc quyền của sản phẩm tham chiếu.
+## Tầm nhìn sản phẩm
 
-## Problem statement
-Learner sử dụng nhiều nguồn rời rạc, không biết học tiếp gì, thiếu phản hồi và ôn tập. Creator có kiến thức nhưng khó tạo học liệu tương tác hoặc hiểu câu nào học viên gặp khó. Admin cần kiểm duyệt và vận hành với quyền hạn giới hạn, audit rõ ràng.
+EStudy V3 giúp người học xây dựng khả năng tiếng Anh qua thực hành, phản hồi và ôn tập. Learner có thể tự học hoàn chỉnh hoặc tìm Teacher và đăng ký một khóa học có hướng dẫn. Hai hình thức dùng chung nội dung đã xuất bản, phiên bản khóa học, learning engine, evaluator và lịch sử học tập.
 
-## Actors / persona (giả thuyết)
-- Guest: người chưa có tài khoản, xem catalog và preview có giới hạn.
-- Learner: sinh viên/người đi làm, A1–B2 ban đầu, học theo thời lượng 10–30 phút mỗi ngày.
-- Teacher: role riêng, người dùng cuối, được tự tạo/sở hữu khóa học, biên soạn học liệu, cấu hình threshold và được Admin phân công khóa học khác. Learner xin làm đối tác Teacher qua Settings. Creator là trách nhiệm authoring (M0 legacy role), không phải nhóm end-user riêng trong target.
-- Admin: nhân sự nội dung/vận hành có permission riêng; không có actor Reviewer độc lập.
-Một account có nhiều role; quyền Teacher/Admin không tự cấp. Không thiết kế theo lớp học trường học/tenant trong MVP.
+**Tự học.** Learner học theo CEFR qua câu, cụm từ và ngữ cảnh, kết hợp giải thích, phát âm, bài tập và phản hồi theo Study, Practice và Test. Kho từ cá nhân, SRS, từ điển, Grammar, lộ trình, kế hoạch hằng ngày, mục tiêu và tiến độ giúp Learner biết học tiếp gì. XP, streak, check-in và leaderboard hỗ trợ thói quen học. Phát âm, IPA và video phụ thuộc nguồn học liệu được cấp quyền. Learner có thể dùng các công cụ tự học độc lập với quan hệ gia sư. [Phạm vi và rollout](../delivery/backlog.md)
 
-## Objectives
-OBJ-01 tập trung công cụ học; OBJ-02 lộ trình; OBJ-03 ghi nhớ; OBJ-04 phản hồi/tiến độ; OBJ-05 thói quen; OBJ-06 no-code authoring; OBJ-07 mở rộng catalog; OBJ-08 quản trị chất lượng.
+**Học với Teacher.** Learner khám phá hồ sơ Teacher được phép công khai, xem khóa học và đăng ký với Teacher. Teacher biên soạn, quản lý khóa học trong phạm vi được cấp và hướng dẫn những Learner có quan hệ học tập hợp lệ. Teacher xem tiến độ từng Learner trong phạm vi khóa được hướng dẫn sau khi chính sách chia sẻ dữ liệu được duyệt. Giao bài, nhận xét cá nhân, lớp học và lịch hẹn là các hướng mở rộng. [Phân tích và ADR](../architecture/decisions/0002-teacher-guided-learning.md)
 
-## Value loop
-Khám phá → enroll → practice → feedback → progress / vocabulary → review → recommend. Creator tạo → xem trước → submit → Admin kiểm duyệt → publish → Learner học → analytics → cải tiến phiên bản.
+## Vấn đề cần giải quyết
 
-## MoSCoW (target)
-Must: Identity/RBAC, onboarding, catalog/enrollment, course builder/section/lesson/block, workflow duyệt, typing/MCQ/fill blank, session/progress, kho từ/SRS, admin role management/audit, phiên bản xuất bản bất biến. Should: grammar rich text, daily plan, XP/streak, media audio, basic dictionary, analytics creator, tạo version mới. Could: IPA, video/subtitle, leaderboard, đánh giá khóa học. AI authoring/translation feedback deferred: architecture-only trong M0–M7. Won't: payment/revenue split, real-time chat, mobile native, marketplace thương mại, luyện thi đầy đủ. Starter thực thi một lát cắt nội dung đơn giản, không phải toàn bộ Must.
+- Learner dùng nhiều nguồn rời rạc, khó chọn bài tiếp theo và thiếu phản hồi hoặc lịch ôn. Một số Learner cần Teacher hướng dẫn thêm.
+- Teacher cần công cụ biên soạn học liệu tương tác và dữ liệu tiến độ đủ để hướng dẫn trong phạm vi được phép.
+- Admin cần kiểm duyệt nội dung và vận hành với quyền hạn giới hạn, lịch sử quyết định và audit.
 
-## Success metrics (đề xuất, chưa có dữ liệu)
-Activation = số learner hoàn thành bài đầu trong 24h / đăng ký hợp lệ; retention D7 = learner có hoạt động học ngày 7 / cohort ngày 0; completion = enrollment hoàn tất / enrollment; review due completion = mục từ đến hạn được ôn / mục đến hạn; creator activation = creator gửi duyệt lần đầu / creator được cấp quyền; review SLA = median từ submit đến quyết định; question error rate = số lần sai / số lần trả lời hợp lệ. XP không phải thước đo khả năng tiếng Anh. Thu thập event tối thiểu, phân nhóm cohort và loại demo/bot. Mục tiêu định lượng cần baseline thực tế.
+## Actor và workspace
 
-## Demo tiêu chí đạt
-Hai account Creator/Admin khác nhau; khóa học được tạo, duyệt, xuất bản; learner tìm và học bài, chấm đúng quy tắc, tiến độ/XP/kho từ không trùng; ôn tập xếp lịch; creator xem thống kê tổng hợp. Tất cả deny path và lịch sử nội dung phải chứng minh được. Bản starter chỉ demo đến catalog.
+| Actor | Phạm vi sản phẩm |
+|---|---|
+| Guest | Landing, catalog, preview giới hạn và hồ sơ Teacher được phép công khai. |
+| Learner | Learner workspace cho tự học, đăng ký học với Teacher và quản lý hồ sơ học tập. |
+| Teacher | Tài khoản và workspace riêng để quản lý hồ sơ, soạn khóa học và hướng dẫn Learner trong phạm vi hợp lệ. Quyền authoring dựa trên ownership hoặc Admin assignment. |
+| Admin | Admin workspace dựa trên quyền hiện hành và phạm vi nghiệp vụ. Admin có permission thực hiện content review. |
 
-Review 3: hai nhóm account target: Learner/Teacher sử dụng nền tảng, Admin quản lý với dynamic permissions. Teacher partnership application và Admin course assignment; form/review criteria pending. Leaderboard ngày/tuần/tháng/all-time theo Asia/Ho_Chi_Minh, ShowName mặc định, ẩn danh tùy chọn. SRS 7 stages approved.
+Creator là role legacy M0. Trong target, authoring là trách nhiệm của Teacher được cấp quyền. Teacher Partnership là luồng Learner nộp hồ sơ trong Settings để được xét cấp tài khoản Teacher riêng. Account Learner gốc giữ nguyên và nhận thông báo trong app sau khi được duyệt. Quan hệ học với Teacher phát sinh từ đăng ký học có hướng dẫn. [Authorization và Teacher Partnership](../business/authorization.md)
 
-Teacher Partnership review: authorized Admin approves/rejects; applicant may edit/reapply after rejection. Form: full name, bio, teaching experience, motivation, qualification/certification. Approve provisions a distinct Teacher login/role only and sends in-app notification to original Learner; email future. Teacher workspace/API isolated, no automatic role switch. Approved: retain original Learner account unchanged; separate Teacher login uses a unique system-generated username, password self-set at activation. Proposed activation implementation, expiry/reissue and recovery remain pending. No source/runtime migration implied.
+## Mục tiêu
+
+OBJ-01 tập trung công cụ học. OBJ-02 cung cấp lộ trình. OBJ-03 củng cố ghi nhớ. OBJ-04 cho phản hồi và tiến độ. OBJ-05 xây dựng thói quen. OBJ-06 hỗ trợ authoring tương tác. OBJ-07 mở rộng catalog và lựa chọn học có hướng dẫn. OBJ-08 quản trị chất lượng.
+
+## Hành trình giá trị
+
+- Tự học → khám phá → ghi danh → học và nhận phản hồi → xem tiến độ → lưu từ và ôn tập.
+- Học có hướng dẫn → khám phá Teacher → xem khóa học → đăng ký → học bằng cùng engine → Teacher xem tiến độ được phép và hướng dẫn Learner.
+- Học liệu → Teacher soạn và xem trước → gửi Admin kiểm duyệt → xuất bản → Learner học → Teacher xem thống kê tổng hợp và cải tiến phiên bản.
+
+## Phạm vi và thứ tự
+
+| Mức ưu tiên | Phạm vi target |
+|---|---|
+| Must | Identity, RBAC, onboarding, catalog, enrollment, Studio, workflow kiểm duyệt, course version bất biến và bài tập Instruction, MCQ, fill-blank, typing. Session, progress, kho từ và SRS. Teacher discovery và đăng ký học có hướng dẫn qua engine chung. |
+| Should | Grammar qua Instruction và bài tập hiện có. Kế hoạch học, XP, daily goal, streak, dictionary có nguồn được duyệt, audio hợp lệ, Teacher analytics tổng hợp và version mới. |
+| Theo dependency | Leaderboard sau XP ledger. IPA sau khi có dữ liệu phát âm được cấp quyền. Video runtime theo ưu tiên và quyền media. Placement Test là extension riêng. |
+| Chờ quyết định riêng | Giao bài, nhận xét, lớp học, lịch hẹn, booking, chat, lớp học qua video, chấm thủ công, học phí, payment, commission, payout và hoàn tiền. |
+| Hoãn | AI architecture-only trong M0–M7. |
+
+Trạng thái runtime và bằng chứng được theo dõi theo từng UC. [UC status](../delivery/uc-status.md)
+
+## Chỉ số đề xuất
+
+| Chỉ số | Định nghĩa |
+|---|---|
+| Activation | Learner hoàn thành bài đầu trong 24 giờ trên lượt đăng ký hợp lệ. |
+| Retention D7 | Learner có hoạt động học ngày thứ bảy trên cohort ngày đăng ký. |
+| Completion | Enrollment hoàn tất trên tổng Enrollment cho chỉ số sản phẩm. |
+| Due review completion | Mục từ đã ôn trên tổng mục từ đến hạn. |
+| Teacher activation | Teacher gửi duyệt khóa đầu trên tổng số Teacher được cấp quyền authoring phù hợp. |
+| Review SLA | Median thời gian từ submit đến quyết định. |
+
+Mục tiêu định lượng cần dữ liệu thực tế. Thu thập fact tối thiểu, phân nhóm cohort và loại demo/bot. Teacher analytics theo phiên bản áp dụng mẫu số, cửa sổ và ngưỡng privacy của UC-25. [Phạm vi UC-25](../business/use-cases.md#uc-25--analytics)
+
+## Tiêu chí demo tích hợp
+
+Learner mới hoàn tất onboarding, ghi danh, học, nhận phản hồi, xem tiến độ và ôn từ. Teacher và Admin độc lập đưa một version từ draft đến publish. Learner có thể tìm Teacher và đăng ký khóa có hướng dẫn. Teacher chỉ xem được tiến độ được duyệt của quan hệ đang hợp lệ, với kiểm chứng Teacher ngoài phạm vi bị từ chối và quyền đọc bị thu hồi khi quan hệ kết thúc. [Acceptance plan](../testing/acceptance-test-plan.md)
+
+Quy trình học trong screencast là nguồn tham khảo cho thiết kế tương tác. EStudy dùng nhận diện, học liệu, dữ liệu và quy tắc riêng. [Reference inventory](reference-analysis.md) · [UX/UI](../design/ux-ui.md)

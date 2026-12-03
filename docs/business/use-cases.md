@@ -1,6 +1,6 @@
 # Use Cases
 
-Precondition, main flow, alternate/exception, postcondition (trạng thái cuối main flow) và trace ID. User = account authenticated. Admin thực hiện review theo quyền, không có actor Reviewer.
+Hợp đồng target. [Tiến độ trên main](../delivery/uc-status.md) ghi phạm vi runtime. Teacher phụ trách authoring và có workspace riêng. Creator là vai trò M0 cần đối soát khi chuyển tiếp. Admin thực hiện review theo quyền. [ADR 0002](../architecture/decisions/0002-teacher-guided-learning.md) theo dõi các use case Teacher-guided mới.
 
 ## UC-01 — Đăng ký
 **Actor:** Guest. **Trigger:** actor chọn đăng ký. **Preconditions:** Email/password/confirm password hợp lệ; display name tùy chọn.
@@ -21,49 +21,49 @@ Precondition, main flow, alternate/exception, postcondition (trạng thái cuố
 ## UC-03 — Thiết lập profile
 **Actor:** Learner. **Trigger:** actor chọn thiết lập profile. **Preconditions:** Đã đăng nhập.
 
-**Main flow / success outcome:** Onboarding bắt buộc trước ghi danh/học; tự chọn CEFR A1–C2, goal preset/custom, accent US/UK/null, default 15 phút (5–180), IANA timezone từ browser (chuẩn hóa alias; nếu không ánh xạ được thì bắt buộc chọn), ShowName/Anonymous và alias tùy chọn. Lưu hồ sơ, sửa trong Settings. Placement Test là extension chưa triển khai, không sinh kết quả giả. Guest/Learner catalog và preview không bị khóa kể cả trước onboarding; bấm ghi danh chuyển đến wizard, hoàn tất rồi chủ động ghi danh lại. Legacy management không bị khóa.
+**Main flow / success outcome:** Onboarding bắt buộc trước ghi danh/học. Learner tự chọn CEFR A1–C2, goal preset/custom, accent US/UK/null, default 15 phút (5–180), IANA timezone từ browser và ShowName/Anonymous. Chuẩn hóa timezone alias, yêu cầu tự chọn khi không ánh xạ được. Leaderboard dùng opaque alias theo kỳ khi chọn Anonymous. Lưu hồ sơ và sửa trong Settings. Placement Test là extension chưa triển khai. Guest/Learner vẫn mở catalog và preview trước onboarding. Bấm ghi danh chuyển đến wizard, hoàn tất rồi chủ động ghi danh lại. Legacy management vẫn khả dụng.
 
 **Exceptions / alternate:** Input invalid → 400; incomplete profile → 403 khi ghi danh; revision/account conflict → 409, không partial commit. **Rules:** BR-005–007, BR-041/043.
 
 ## UC-04 — Khám phá khóa học
 **Actor:** Guest/Learner. **Trigger:** actor chọn khám phá khóa học. **Preconditions:** Catalog khả dụng.
 
-**Main flow / success outcome:** Lọc level/topic; chỉ Published; preview. Không yêu cầu LearningProfile để khám phá hoặc xem trước.
+**Main flow / success outcome:** Lọc level/topic và xem preview trên active publication hợp lệ. Khám phá và xem trước khả dụng trước onboarding.
 
 **Exceptions / alternate:** Empty/error state. Khi lỗi không commit trạng thái dở dang. **Rules:** BR-012.
 
 ## UC-05 — Enroll
-**Actor:** Learner. **Trigger:** actor chọn enroll. **Preconditions:** Version published, quyền truy cập.
+**Actor:** Learner. **Trigger:** actor chọn enroll. **Preconditions:** Đã onboarding, active publication hợp lệ và có quyền truy cập.
 
-**Main flow / success outcome:** Tạo unique enrollment version.
+**Main flow / success outcome:** Tạo một enrollment cho mỗi Learner và version. Supersession giữ quyền học và version của enrollment cũ. Emergency block chặn ghi danh mới và học tiếp trên version bị chặn. Teacher-guided bổ sung ngữ cảnh và quyền theo ADR 0002.
 
 **Exceptions / alternate:** Retry trả enrollment hiện tại. Khi lỗi không commit trạng thái dở dang. **Rules:** BR-019.
 
 ## UC-06 — Bắt đầu bài
 **Actor:** Learner. **Trigger:** actor chọn bắt đầu bài. **Preconditions:** Enrollment và lesson hợp lệ.
 
-**Main flow / success outcome:** Chọn mode, tạo session snapshot; hiển thị activity đầu.
+**Main flow / success outcome:** Chọn mode, pin version, activity, rubric và effective threshold; hiển thị activity đầu qua DTO theo mode. Áp dụng shared idle guard và kiểm tra emergency block.
 
-**Exceptions / alternate:** Resume session cũ hoặc tạo mới có chủ ý. Khi lỗi không commit trạng thái dở dang. **Rules:** BR-019–020.
+**Exceptions / alternate:** Tối đa một Active/Paused session trên cùng EnrollmentId + LessonId. Restart yêu cầu hành động abandon/restart tường minh; giữ lịch sử. Request replay giữ nguyên kết quả. **Rules:** BR-019–020.
 
 ## UC-07 — Trả lời câu hỏi
 **Actor:** Learner. **Trigger:** actor chọn trả lời câu hỏi. **Preconditions:** Session active, exercise thuộc snapshot.
 
-**Main flow / success outcome:** Validate answer, evaluate, ghi submission, trả feedback.
+**Main flow / success outcome:** Validate schema và chấm deterministic. Ghi attempt hợp lệ và trả đúng/sai, điểm, authored feedback cho Study/Practice. Có thể hint nếu cấu hình và reveal làm activity 0 điểm cho phần còn lại của session. Test chỉ trả ACK trước Complete. Instruction bắt buộc cần acknowledge tường minh và có 0 điểm.
 
-**Exceptions / alternate:** Stale/duplicate key xử lý; AI pending. Khi lỗi không commit trạng thái dở dang. **Rules:** BR-021,059.
+**Exceptions / alternate:** Key trùng payload trả kết quả persisted; khác payload trả conflict. Test từ chối attempt mới khi exercise đã final. Schema sai trả 400, không tạo attempt. Emergency block, stale state và session không Active chặn mutation. **Rules:** BR-020–022,059.
 
 ## UC-08 — Hoàn thành bài
 **Actor:** Learner. **Trigger:** actor chọn hoàn thành bài. **Preconditions:** Session có mọi required activity.
 
-**Main flow / success outcome:** Tính score, commit result/progress, event XP/SRS.
+**Main flow / success outcome:** Kiểm required results và acknowledgements; chấm theo latest valid final attempt và threshold đã pin, so sánh trước khi làm tròn. MaxPoints bằng 0 cho score/Passed nullable. Commit result, version-scoped progress và một completion fact atomically. Test chỉ mở kết quả theo hợp đồng sau Complete.
 
-**Exceptions / alternate:** Thiếu activity → conflict; retry trả kết quả cũ. Khi lỗi không commit trạng thái dở dang. **Rules:** BR-022–029.
+**Exceptions / alternate:** Thiếu activity → conflict; replay trả kết quả cũ, không sinh completion fact thứ hai. Emergency block chặn Complete mới. **Rules:** BR-022–029.
 
 ## UC-09 — Tiếp tục bài
 **Actor:** Learner. **Trigger:** actor chọn tiếp tục bài. **Preconditions:** Session paused/in progress.
 
-**Main flow / success outcome:** Khôi phục cursor, submissions/settings.
+**Main flow / success outcome:** Shared idle guard dùng server clock, cap 120 giây. Explicit resume khôi phục cursor, attempts, snapshot, mode/settings và đặt mốc hoạt động mới. Poll, heartbeat nền và replay không kéo dài hoạt động.
 
 **Exceptions / alternate:** Snapshot bị gỡ khẩn cấp → thông báo. Khi lỗi không commit trạng thái dở dang. **Rules:** BR-020,025.
 
@@ -84,7 +84,7 @@ Precondition, main flow, alternate/exception, postcondition (trạng thái cuố
 ## UC-12 — Tra từ điển
 **Actor:** Learner. **Trigger:** actor chọn tra từ điển. **Preconditions:** Query hợp lệ.
 
-**Main flow / success outcome:** Search entry/sense, audio, save.
+**Main flow / success outcome:** Search entry/sense có quyền sử dụng; audio tùy chọn. Save qua bank và command UC-10. Replay không đặt lại SRS stage/due của UC-11.
 
 **Exceptions / alternate:** Không tìm thấy; nguồn/license. Khi lỗi không commit trạng thái dở dang. **Rules:** BR-017,030.
 
@@ -110,18 +110,14 @@ Precondition, main flow, alternate/exception, postcondition (trạng thái cuố
 **Exceptions / alternate:** Duplicate day không tăng. Khi lỗi không commit trạng thái dở dang. **Rules:** BR-037–044.
 
 ## UC-16 — AI hỗ trợ
-**Actor:** Learner. **Trigger:** actor chọn ai hỗ trợ. **Preconditions:** Consent, quota.
-
-**Main flow / success outcome:** Gửi tối thiểu dữ liệu, trả feedback labeled.
-
-**Exceptions / alternate:** Timeout/pending, không chấm sai. Khi lỗi không commit trạng thái dở dang. **Rules:** BR-053–059.
+**Trạng thái:** Hoãn runtime M0–M7. BR-053–058 lưu yêu cầu kiến trúc tương lai và sẽ được duyệt riêng nếu kích hoạt. Bài có đáp án cố định dùng evaluator deterministic (BR-059).
 
 ## UC-17 — Review/report
-**Actor:** Learner. **Trigger:** actor chọn review/report. **Preconditions:** Enroll để review.
+**Actor:** Learner. **Trigger:** actor chọn review/report. **Preconditions:** Active/Completed enrollment để review; course đang hiển thị để report.
 
-**Main flow / success outcome:** Upsert rating; report có reason.
+**Main flow / success outcome:** Một review trên mỗi Learner + logical course, rating 1–5, body tùy chọn. Public rating aggregate/count. Report có typed logical course target và reason.
 
-**Exceptions / alternate:** Không enroll → deny; abuse rate-limit. Khi lỗi không commit trạng thái dở dang. **Rules:** BR-048–052.
+**Exceptions / alternate:** Withdrawn-only giữ review cũ và không được cập nhật. Report sai hoặc target ẩn/ngoài scope trả 404. Intake kiểm tra rate limit, request key và fingerprint. **Rules:** BR-048–052.
 
 ## UC-18 — Tạo course
 **Actor:** Creator. **Trigger:** actor chọn tạo course. **Preconditions:** content.create.
@@ -168,16 +164,16 @@ Precondition, main flow, alternate/exception, postcondition (trạng thái cuố
 ## UC-24 — Cập nhật version
 **Actor:** Creator. **Trigger:** actor chọn cập nhật version. **Preconditions:** Owner, Published exists.
 
-**Main flow / success outcome:** Clone snapshot mới, duyệt lại, giữ history.
+**Main flow / success outcome:** Clone Draft cùng logical course ID và physical IDs mới. Giữ logical lesson/section identity theo learning objective và provenance. Duyệt lại rồi atomically chuyển active publication. Giữ version đã pin cho Learner cũ.
 
-**Exceptions / alternate:** Không overwrite version cũ. Khi lỗi không commit trạng thái dở dang. **Rules:** BR-014–016.
+**Exceptions / alternate:** Owner/provenance mơ hồ vào remediation. Emergency takedown có quyền, reason, audit và resolution riêng. **Rules:** BR-014–016.
 
 ## UC-25 — Analytics
-**Actor:** Creator. **Trigger:** actor chọn analytics. **Preconditions:** Owner.
+**Actor:** Teacher. **Trigger:** actor chọn analytics. **Preconditions:** Account active, grant hiện hành và thuộc ownership/assignment scope.
 
-**Main flow / success outcome:** Aggregate completion/error rate theo version.
+**Main flow / success outcome:** Completion rate trên started sessions và error rate trên final graded outcomes, phân theo version pin, tối đa 12 tháng UTC đã đóng. Dùng sealed aggregate release với ít nhất 5 Learner khác nhau trên mỗi denominator.
 
-**Exceptions / alternate:** Không lộ PII; empty cohort. Khi lỗi không commit trạng thái dở dang. **Rules:** BR-052.
+**Exceptions / alternate:** Suppress cohort dưới ngưỡng; chỉ trả aggregate DTO. Tutoring progress dùng hợp đồng riêng theo ADR 0002. **Rules:** BR-052.
 
 ## UC-26 — Kiểm tra nội dung
 **Actor:** Admin. **Trigger:** actor chọn kiểm tra nội dung. **Preconditions:** admin.access + content.review.
@@ -187,29 +183,29 @@ Precondition, main flow, alternate/exception, postcondition (trạng thái cuố
 **Exceptions / alternate:** Không được sửa trực tiếp. Khi lỗi không commit trạng thái dở dang. **Rules:** AUTH-010–011.
 
 ## UC-27 — Duyệt/trả lại/xuất bản
-**Actor:** Admin. **Trigger:** actor chọn duyệt/trả lại/xuất bản. **Preconditions:** Permission tương ứng, không self-review.
+**Actor:** Admin. **Trigger:** actor chọn duyệt/trả lại/xuất bản. **Preconditions:** Permission hiện hành; actor và linked identities liên quan không nằm trong author hoặc contributor history của version.
 
-**Main flow / success outcome:** Approve hoặc return reason; publish sau approve.
+**Main flow / success outcome:** Approve hoặc return với reason trên đúng revision và review round. Publisher độc lập có grant riêng và cần approval còn hiệu lực. Commit audit và chuyển active publication atomically.
 
 **Exceptions / alternate:** Stale/self-review/invalid state → conflict. Khi lỗi không commit trạng thái dở dang. **Rules:** BR-012,018,046.
 
 ## UC-28 — Quản lý role/user
-**Actor:** Admin. **Trigger:** actor chọn quản lý role/user. **Preconditions:** roles.manage/assign hoặc users.*.
+**Actor:** Admin. **Trigger:** actor chọn quản lý role/user. **Preconditions:** Effective capabilities từ DB, scope và grant theo action. Role management/delegation giai đoạn đầu dành cho Super Admin hợp lệ.
 
-**Main flow / success outcome:** Create/edit role, assign/revoke, suspend; audit.
+**Main flow / success outcome:** Create/edit role từ catalogue application, assign/revoke trong giao của effective grants và grantable scope, suspend/reinstate có lý do. Serialize mutation, đọc lại actor/target và bảo vệ Super Admin hợp lệ cuối cùng; audit atomically.
 
 **Exceptions / alternate:** Escalation hoặc last super admin → deny. Khi lỗi không commit trạng thái dở dang. **Rules:** AUTH-005–009.
 
 ## UC-29 — Xử lý report
-**Actor:** Admin. **Trigger:** actor chọn xử lý report. **Preconditions:** reports.resolve.
+**Actor:** Admin. **Trigger:** actor chọn xử lý report. **Preconditions:** Quyền hiện hành theo action và report scope. Assignee active và đủ authority.
 
-**Main flow / success outcome:** Assign, investigate, resolve/dismiss, audit/unpublish nếu quyền.
+**Main flow / success outcome:** Scope queue trước count/filter/page; assign hoặc reassign có audit; investigate dưới Assigned; assignee đủ quyền resolve hoặc dismiss, chốt terminal state. Unpublish là thao tác có grant và audit riêng.
 
 **Exceptions / alternate:** Reason required; concurrent update. Khi lỗi không commit trạng thái dở dang. **Rules:** BR-050–051.
 
 ## UC-30 — Cấu hình/thống kê
 **Actor:** Admin. **Trigger:** actor chọn cấu hình/thống kê. **Preconditions:** system.configure/analytics.read.
 
-**Main flow / success outcome:** Đọc thống kê, chỉnh policy versioned; audit.
+**Main flow / success outcome:** Đọc aggregate Enrollment/Session theo committed facts và scope, UTC [from,to), mặc định 7/30 ngày và custom tối đa 90 ngày. Lát cắt cấu hình bắt đầu với global pass threshold 80%, version Draft/Approved/Active/Retired. Kích hoạt atomically cùng audit; consumer giữ policy đã pin.
 
 **Exceptions / alternate:** Không quyền → deny. Khi lỗi không commit trạng thái dở dang. **Rules:** AUTH-004,008.

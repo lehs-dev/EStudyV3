@@ -1,6 +1,6 @@
 # Tiến độ UC-01–30 trên main — 03/12/2026
 
-Mốc đối chiếu là [`0b7313b`](https://github.com/lehs-dev/EStudyV3/commit/0b7313b235e85005690cb229a8bba32636bc10b0). Các tiêu chí lấy từ [Use Cases](../business/use-cases.md), [quy tắc nghiệp vụ](../business/rules.md) và [quyết định đã duyệt](../architecture/database/policies-rollout.md). Xem [prompt giao việc trên GitHub](chatgpt-pr-prompts.md) để xử lý các phần còn lại.
+Main đã đối chiếu là [`6830f277900c284c5d2427775622402dc45ba171`](https://github.com/lehs-dev/EStudyV3/commit/6830f277900c284c5d2427775622402dc45ba171). Dãy dưới đây ghi phạm vi runtime của main. [Inventory theo head](integration-ci-inventory.md) ghi PR Ready/Draft và kiểm thử trên từng head. [Use Cases](../business/use-cases.md), [quy tắc nghiệp vụ](../business/rules.md) và [chính sách đã duyệt](../architecture/database/policies-rollout.md) là tiêu chí target.
 
 **6 hoàn thành · 12 một phần · 11 chưa triển khai · 1 hoãn.** ✅ là luồng chính được triển khai trong phạm vi ghi rõ. 🟡 là đã có nền tảng hoặc có lỗi hồi quy cần sửa. ⬜ là chưa có luồng chạy. ⏸ là hoãn theo quyết định sản phẩm. Các mốc phát hành public có tiêu chí riêng.
 
@@ -15,7 +15,7 @@ Mốc đối chiếu là [`0b7313b`](https://github.com/lehs-dev/EStudyV3/commit
 | UC-29 Xử lý report | ⬜ Chờ hợp đồng chung và nguồn report từ UC-17. [UC-29](../business/use-cases.md#uc-29--xử-lý-report) | [05](chatgpt-pr-prompts.md#05--uc-29-admin-xử-lý-report) |
 | UC-30 Cấu hình/thống kê | ⬜ Chưa có màn hình/API thống kê và versioned policy. [UC-30](../business/use-cases.md#uc-30--cấu-hìnhthống-kê) | [04](chatgpt-pr-prompts.md#04--uc-30-thống-kê-và-cấu-hình) |
 
-**Admin MFA** ⬜ còn là điều kiện trước public. **Teacher Partnership** là hạng mục phối hợp M1–M2 ngoài 30 UC. PR thiết kế database [#3](https://github.com/lehs-dev/EStudyV3/pull/3) đã merge; một số chính sách vẫn chờ duyệt trước khi đưa vào vận hành. Xem [02 — MFA](chatgpt-pr-prompts.md#02--admin-mfa) và [03 — Teacher Partnership](chatgpt-pr-prompts.md#03--teacher-partnership-và-ownership).
+**Admin MFA** ⬜ là gate public, có Draft [#22](https://github.com/lehs-dev/EStudyV3/pull/22). **Teacher Partnership** có domain draft [#21](https://github.com/lehs-dev/EStudyV3/pull/21); provisioning, activation và workspace vẫn chờ runtime. **Teacher-guided** có gap/ADR và backlog TG-01–04. [ADR 0002](../architecture/decisions/0002-teacher-guided-learning.md)
 
 ## Nhóm 2 — Soạn nội dung & Duyệt · Muse 2
 
@@ -30,7 +30,7 @@ Mốc đối chiếu là [`0b7313b`](https://github.com/lehs-dev/EStudyV3/commit
 | UC-24 Versioning | 🟡 Published bất biến trong luồng hiện tại. Còn thiếu clone, chuyển publication và kiểm chứng lịch sử qua nhiều version. [Aggregate](../../src/EStudy.Domain/Content/CourseVersion.cs) | [08](chatgpt-pr-prompts.md#08--uc-24-clone-và-phát-hành-version-mới) |
 | UC-25 Analytics | ⬜ Chờ dữ liệu từ engine/progress, phạm vi Teacher và quy tắc ẩn cohort nhỏ. [BR-052](../business/rules.md#governance) | [10](chatgpt-pr-prompts.md#10--uc-25-teacher-analytics) |
 | UC-26 Hàng chờ duyệt | 🟡 Admin có danh sách starter. Còn thiếu phân trang, xem chi tiết theo vòng duyệt và phạm vi được cấp nếu có assignment. [Query](../../src/EStudy.Infrastructure/Persistence/CourseStore.cs) | [06](chatgpt-pr-prompts.md#06--uc-23uc-26-gửi-duyệt-và-hàng-chờ) |
-| UC-27 Duyệt/trả lại/publish | 🟡 Starter có đủ ba thao tác, với grant riêng và chặn tác giả tự approve/return. Cần review history, audit, xét contributor và xác nhận điều kiện self-publish. [M0 verification](verification.md) · [API](../../src/EStudy.Api/Program.cs) | [07](chatgpt-pr-prompts.md#07--uc-27-quyết-định-và-publish) |
+| UC-27 Duyệt/trả lại/publish | 🟡 Starter có đủ ba thao tác, grant riêng và chặn tác giả tự approve/return. Target đã duyệt independent publish, contributor provenance, review round/audit và emergency block. [M0 verification](verification.md) · [API](../../src/EStudy.Api/Program.cs) | [07](chatgpt-pr-prompts.md#07--uc-27-quyết-định-và-publish) |
 
 ## Nhóm 3 — Học tập, Ghi nhớ & Tương tác · Muse 1
 
@@ -51,10 +51,10 @@ Mốc đối chiếu là [`0b7313b`](https://github.com/lehs-dev/EStudyV3/commit
 | UC-16 AI | ⏸ Chỉ thiết kế tương lai theo quyết định đã duyệt. [Chính sách AI](../architecture/database/policies-rollout.md#54-ai--deferred-architecture-only-approved) | [M6](chatgpt-pr-prompts.md#m6--grammar-ipa-video-leaderboard-và-uc-16) |
 | UC-17 Review/report | ⬜ Chưa có rating upsert và report intake. [BR-048–052](../business/rules.md#governance) | [20](chatgpt-pr-prompts.md#20--uc-17-learner-review-và-report) |
 
-Grammar, IPA, video và leaderboard là phạm vi mở rộng. Leaderboard chờ XP ledger và chính sách hiển thị còn mở. Xem [prompt M6](chatgpt-pr-prompts.md#m6--grammar-ipa-video-leaderboard-và-uc-16).
+Grammar, IPA, video và leaderboard là phạm vi mở rộng. Leaderboard chờ XP ledger thực; IPA, Dictionary và video cần licence/rights theo asset. [Chính sách rollout](../architecture/database/policies-rollout.md) · [Prompt M6](chatgpt-pr-prompts.md#m6--grammar-ipa-video-leaderboard-và-uc-16)
 
 ## Kiểm chứng
 
-[GitHub Actions trên đúng main `0b7313b`](https://github.com/lehs-dev/EStudyV3/actions/runs/47002205362) xanh. Job backend chạy 147/147 xUnit (58 Domain, 87 Application, 1 Architecture, 1 Infrastructure), Release build và EF model check. Frontend qua `npm ci` và TypeScript/Vite build. Workflow này chỉ có hai job `backend` và `frontend`.
+[GitHub Actions trên đúng main `6830f277`](https://github.com/lehs-dev/EStudyV3/actions/runs/47055976306) xanh cho backend/frontend. Mốc trước [`0b7313b`](https://github.com/lehs-dev/EStudyV3/actions/runs/47002205362) ghi 147 xUnit. #26 xác minh riêng reorder và validation ở head feature, kể cả SQL upgrade. [CI và blocker từng PR](integration-ci-inventory.md)
 
 [Run SQL/Mailpit trước khi merge UC-20](https://github.com/lehs-dev/EStudyV3/actions/runs/46999586376/job/143888223539) đã qua upgrade fixture có dữ liệu UC-06, UC-03/UC-06 standalone, UC-02 và UC-01. Full smoke dừng tại lần thứ hai `POST …/sections/reorder` (HTTP 500). Xem [nhật ký xác minh](verification.md) cho kết quả sau khi pull.

@@ -28,7 +28,7 @@
 | T-21 | two completion retries → one XP, progress consistent | BR-029,038 | SQL planned |
 | T-22 | learner A cannot review B vocab; due log dedup | BR-030–035 | planned |
 | T-23 | streak midnight/timezone and gap | BR-040–042 | planned |
-| T-24 | AI timeout leaves pending/no false wrong | BR-057 | planned |
+| T-24 | AI runtime absent through M0–M7; deterministic exercises continue | BR-053–059 | review #34, verify on release head |
 | T-25 | published snapshot stays unchanged across new version | BR-014,026 | planned |
 | T-26 | keyboard, mobile, error/empty/loading; no answer leak | NFR-02–04 | E2E planned |
 | T-27 | report reason, unpublish audit, creator aggregate privacy | BR-050–052 | planned |
@@ -46,3 +46,25 @@ Optional UI test: run the Vite preview on loopback port 4173, install Playwright
 Trace FR-02/UC-03/14/BR-005,006,041,043/US-01,02. Domain and app tests cover field invariants, immutable failed mutation, expected account/revision and gate. Real SQL `tests/uc03_profile.py`: auth/CSRF, no profile until complete, invalid IANA and field values, concurrent create/update, same account isolation, grants preserved. M0 regression completes profile before enroll and retains six concurrent requests. Browser mock `tests/uc03_browser.py`: wizard/defaults/placement extension/settings and stale response on account switch at 320/768/1280. Actual results see verification.md. No production DB.
 
 UC-03 PR #16 review regression: browser timezone Asia/Kolkata alias, unsupported timezone requires choice; before profile catalog+preview available, enroll goes to wizard without POST, explicit enrollment only after save; options 503 retry then 401 returns Guest. Unit options authorization; HTTP guest options 401 and incomplete-profile catalog parity. See delivery/uc03-learning-profile.md and verification.md.
+
+## Ma trận liên tính năng
+
+Chạy trên SQL Server/Mailpit và HTTP thực, thêm Chromium dùng API thực khi có UI. Ghi commit, workflow/job, test count và kết luận từng gate vào [verification](../delivery/verification.md). [Inventory CI](../delivery/integration-ci-inventory.md) giữ bằng chứng theo feature head.
+
+| ID | Luồng cần chứng minh và tiêu chí âm | Evidence tại snapshot main |
+|---|---|---|
+| E2E-01 Identity | Register → verify → login → onboarding → Settings → reset → invalidate cookie cũ; CSRF, token replay, cookie và account isolation. | Có các suite HTTP UC-01/02/03; Chromium mock có sẵn. Chuỗi liên tính năng live E2E chưa chạy. |
+| E2E-02 Governance | Bootstrap → grant/revoke → cookie hiện tại mất grant → concurrent mutation → fault audit rollback → còn Super Admin hợp lệ. | #20 role inventory slice. |
+| E2E-03 Admin MFA | Enroll → challenge → privileged action → replay/recovery → reset → revoke/regrant → deny stale proof. | #22 draft, HTTP/SQL identity và browser mock. |
+| E2E-04 Teacher Partnership | Apply → reject/reapply → approve → notify → activate riêng → Teacher login → isolation; linked self-review và reuse activation bị chặn. | #21 domain draft. |
+| E2E-05 Content | Teacher draft → section/lesson/exercise → reorder → preview → submit → độc lập approve/return/publish. Giữ positions và revision/ownership khi lỗi. | #26 SQL Studio với Creator M0. #31/#44 cần rerun trên candidate. |
+| E2E-06 Learning | Guest preview → enroll → session snapshot → answer → pause/resume → complete/result → progress/reload; Test chỉ ACK, replay khác với retry, race và idle. | #45/#39/#27 có suite từng phần; chờ #36/#40 và contract mới. |
+| E2E-07 Versioning | Publish v1 → Learner enroll/start → clone v2 → review/publish → catalogs chuyển active version → v1 enrollment tiếp tục học, IDs/history giữ nguyên. | #25/#42 draft; cần publication switch và upgrade fixture. |
+| E2E-08 Emergency takedown | Emergency block → deny catalog/new enroll/start/resume/submit/complete/media → preserve history → resolution audit. | Chờ P-07 integration #42 cùng media/engine. |
+| E2E-09 Retention | Dictionary detail → save canonical sense → bank → due rating → schedule/log → replay/race → reload; scope, rights và internal evidence redaction. | #48/#33 SQL/browser từng phần; chờ #41 adapter và P-14. |
+| E2E-10 Engagement | Complete → first XP → perfect → retake/clone không trùng → due SRS → goal/streak → leaderboard → đổi privacy; overlap/DST, reversal. | #38/#37 chưa có chuỗi live. |
+| E2E-11 Moderation | Review/report → scoped queue → assign/investigate → resolve/dismiss → audit → retry/rollback; redact intake và scope trước counts. | #46/#23 chờ shared migration/runtime. |
+| E2E-12 Analytics | Committed learning facts → scoped Teacher rates → suppress cohort → aggregate Admin → activate policy → old consumer giữ pin. | #35 có SQL oracle; UC-30 theo Issue #19. |
+| E2E-13 Teacher-guided | Teacher active/public theo duyệt → khám phá → ghi danh → học bằng engine chung → Teacher đọc đúng enrollment progress → foreign Teacher denied → revoke/withdraw. | [ADR 0002](../architecture/decisions/0002-teacher-guided-learning.md). Cần quan hệ được lưu thật và policy đã duyệt. |
+
+Mỗi suite dùng database riêng. Schema thay đổi cần fresh và populated upgrade độc lập, kiểm IDs, grants, versions, enrollment, request keys và history. Dùng fake clock cho deadline và context/request riêng cho race. CI theo đúng SHA cuối, giữ Release, xUnit, Architecture, EF drift, TypeScript, npm build, SQL và browser gates.
