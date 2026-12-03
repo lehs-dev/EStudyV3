@@ -134,7 +134,7 @@ jobs:
             esac
           fi
       - uses: actions/upload-artifact@v4
-        if: matrix.suite == 'uc04' || matrix.suite == 'uc28'
+        if: matrix.suite == 'uc04'
         with:
           name: uc04-catalog-actual-api
           path: ${{ runner.temp }}/uc04-catalog/*.png
