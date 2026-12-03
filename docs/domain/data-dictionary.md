@@ -22,9 +22,9 @@ The starter uses email as the username. SQL Server enforces email uniqueness ind
 | Courses | Id, OwnerId, ActivePublicationId, status |
 | CourseVersions | CourseId + Number unique; snapshot policy; Revision |
 | Sections | VersionId + Position unique; Title S(160), Objective S(1000)?, IsDefault (UC-19) |
-| Lessons | SectionId + Position unique; SectionId bắt buộc, bài cũ vào section mặc định "Bài học" (UC-19); logical lesson key (UC-24) |
-| ContentBlocks | LessonId + Position unique; Type, SchemaVersion, payload |
-| Exercises | BlockId unique; evaluator version, answer rubric, required, max points |
+| Lessons | SectionId + Position unique; SectionId bắt buộc, bài cũ vào section mặc định "Bài học" (UC-19); instruction cũ chuyển thành instruction block đầu tiên, cột Instruction bỏ (UC-20); logical lesson key (UC-24) |
+| ContentBlocks | LessonId + Position unique; Type (Instruction/Exercise), SchemaVersion, payload JSON; instruction payload `{"text"}`; exercise block gắn một Exercise (UC-20) |
+| Exercises | BlockId unique; evaluator version (= schema version), answer rubric JSON, feedback ≤2000?, required, max points 1–100 (UC-20) |
 | MediaAssets | Id, OwnerId, object key unique, MIME, bytes, checksum, license, status |
 | Enrollments | UserId + CourseVersionId unique, status, timestamps |
 | LearningSessions | Id, enrollment/lesson refs, mode, status, cursor, revision, score policy snapshot |

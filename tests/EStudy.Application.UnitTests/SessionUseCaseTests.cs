@@ -325,8 +325,8 @@ public sealed class SessionUseCaseTests
     private static CourseVersion PublishedCourse()
     {
         var course = CourseVersion.Create(Guid.NewGuid(), VersionId, Guid.NewGuid(), "Travel", ProficiencyLevel.A1, Guid.NewGuid());
-        course.AddLesson(Lesson1, "Greetings", "Say hello", Guid.NewGuid(), null, Guid.NewGuid());
-        course.AddLesson(Lesson2, "Farewells", "Say goodbye", Guid.NewGuid(), null, Guid.NewGuid());
+        course.AddLesson(Lesson1, "Greetings", "Say hello", Guid.NewGuid(), null, Guid.NewGuid(), Guid.NewGuid());
+        course.AddLesson(Lesson2, "Farewells", "Say goodbye", Guid.NewGuid(), null, Guid.NewGuid(), Guid.NewGuid());
         course.SubmitForReview(Guid.NewGuid());
         course.Approve(Guid.NewGuid(), Guid.NewGuid());
         course.Publish(Now, Guid.NewGuid());

@@ -138,11 +138,11 @@ Precondition, main flow, alternate/exception, postcondition (trạng thái cuố
 **Exceptions / alternate:** Version InReview/Approved/Published → 409 `content.not_editable`; section/bài không tồn tại → 404 `content.not_found`; danh sách reorder thiếu/thừa/trùng id → 400 `content.invalid_order`; vị trí chuyển ngoài khoảng → 400 `content.invalid_position`; revision cũ → 409 `content.stale_revision`. Khi lỗi không commit trạng thái dở dang. **Rules:** BR-008–009,047.
 
 ## UC-20 — Tạo exercise
-**Actor:** Creator. **Trigger:** actor chọn tạo exercise. **Preconditions:** Owner + draft.
+**Actor:** Creator. **Trigger:** actor chọn tạo exercise hoặc đoạn text trong một bài. **Preconditions:** Owner + draft (ChangesRequested cũng sửa được).
 
-**Main flow / success outcome:** Chọn type, schema, answer, feedback, points; preview.
+**Main flow / success outcome:** Bài gồm các block theo thứ tự: instruction block chứa text, exercise block chứa prompt và gắn một exercise. Tạo instruction block: nhập text (≤4000) → thêm vào cuối bài. Tạo exercise: chọn type (mcq, fill-blank, typing), nhập prompt theo schema của type, đáp án, feedback (tùy chọn, ≤2000), points (1–100, mặc định 1), required (mặc định có); hệ thống validate schema → tạo exercise block cuối bài + exercise (evaluator version ghim theo type, vd `mcq/1`) → trả về course kèm blocks để Studio preview (xem như learner: ẩn đáp án; creator vẫn xem được đáp án trong Studio). Lesson mới tạo luôn có instruction block đầu tiên từ instruction; instruction cũ (cột đơn) đã chuyển thành block đầu tiên bằng migration, cột cũ bỏ.
 
-**Exceptions / alternate:** Invalid schema → không lưu. Khi lỗi không commit trạng thái dở dang. **Rules:** BR-011.
+**Exceptions / alternate:** Invalid schema (MCQ <2 lựa chọn, đáp án đúng không thuộc options, fill-blank thiếu blank hoặc đáp án không đủ số blank, typing thiếu đáp án mẫu; type lạ; points ngoài 1–100) → 400 `content.invalid_exercise`, không lưu. Lesson không tồn tại → 404 `content.not_found`. Version khóa (InReview trở đi) → conflict. Khi lỗi không commit trạng thái dở dang. **Rules:** BR-011.
 
 ## UC-21 — Quản lý media
 **Actor:** Creator. **Trigger:** actor chọn quản lý media. **Preconditions:** Owner/rights.

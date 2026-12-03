@@ -1,6 +1,8 @@
 export type Actor = { id: string; permissions: string[] };
 export type CourseTopic = { slug: string; name: string };
-export type CourseLesson = { id: string; sectionId: string; title: string; instruction: string; position: number };
+export type CourseExercise = { id: string; type: string; evaluatorVersion: string; answer: any; feedback: string | null; required: boolean; maxPoints: number };
+export type CourseBlock = { id: string; type: string; position: number; schemaVersion: string; payload: any; exercise: CourseExercise | null };
+export type CourseLesson = { id: string; sectionId: string; title: string; position: number; blocks: CourseBlock[] };
 export type CourseSection = { id: string; title: string; objective: string | null; position: number; isDefault: boolean; lessons: CourseLesson[] };
 export type Course = { id: string; courseId: string; title: string; level: string; status: string; revision: string; reviewNote: string | null; summary: string | null; objective: string | null; topics: CourseTopic[]; lessons: CourseLesson[]; sections: CourseSection[] };
 export type CatalogItem = { id: string; title: string; level: string; publishedAt: string | null };
