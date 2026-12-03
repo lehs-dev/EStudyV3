@@ -15,9 +15,9 @@ Nguồn: [UC-07/20/22](../business/use-cases.md), [BR-021/059](../business/rules
 
 P-13: NFC, trim và collapse Unicode whitespace; ordinal, giữ dấu, case và punctuation. UC-20 v1 chưa có cấu hình case/punctuation, không tự bỏ dấu hay tự nhận cấu hình mới. Mỗi exercise v1 chấm all-or-nothing (0 hoặc MaxPoints), không partial credit; cần owner xác nhận nếu muốn khác. Unknown version fail closed. Shape sai (kể cả duplicate/extra property, empty/whitespace-only) là lỗi, không phải attempt sai hợp lệ. Lỗi không chứa rubric/đáp án.
 
-Feedback đề xuất, CHƯA triển khai/chốt với owner: Study/Practice trả đúng/sai, điểm và feedback authored sau submit; Test chỉ xác nhận đã ghi, chưa trả điểm/đúng sai/rubric. Không trả answer key trong public DTO. Preview dùng projection như Study, không ghi attempts/progress/XP.
+Feedback đã triển khai theo giả định bảo thủ, CHƯA chốt với owner: Study/Practice trả đúng/sai, điểm và feedback authored sau submit; Test chỉ xác nhận đã ghi, chưa trả điểm/đúng sai/rubric. Không trả answer key trong public DTO. Preview dùng projection như Study, không ghi attempts/progress/XP.
 
-## Điều kiện tích hợp (chưa hoàn thành)
+## Điều kiện tích hợp
 
 - UC-06 branch snapshot: chỉ activity server đã pin; legacy text session không được submit bài từ course live.
 - UC-09: dùng một guard deadline server `LastActivityAt + 120s`; authorize trước replay, replay cùng payload không mutation; request mới kiểm revision/state/deadline.
@@ -27,7 +27,7 @@ Feedback đề xuất, CHƯA triển khai/chốt với owner: Study/Practice tr�
 
 ## Verification
 
-Unit tests: `dotnet test tests/EStudy.Domain.UnitTests/EStudy.Domain.UnitTests.csproj -c Release --filter FullyQualifiedName~ExerciseEvaluatorTests`. Chưa có kết quả chạy tại thời điểm commit. CI backend/frontend theo workflow hiện tại. HTTP/SQL concurrency/rollback, snapshot integration và Chromium còn thiếu; giữ Draft.
+Unit tests: `dotnet test tests/EStudy.Domain.UnitTests/EStudy.Domain.UnitTests.csproj -c Release --filter FullyQualifiedName~ExerciseEvaluatorTests`. CI evaluator: 179/179; stack 6d7de4e: 201/201 unit tests, build Release và frontend pass; EF pending-model check fail trước khi scaffold. EF CLI đã tạo migration tại b7ba190. Acceptance UC-07 SQL/HTTP/Chromium riêng được thêm dưới đây; chỉ ghi nhận pass sau khi Actions xác nhận.
 
 ## Tích hợp stack (đang kiểm chứng)
 
