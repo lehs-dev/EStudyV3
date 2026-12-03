@@ -296,6 +296,82 @@ namespace EStudy.Infrastructure.Persistence.Migrations
                         });
                 });
 
+            modelBuilder.Entity("EStudy.Domain.Learning.AnswerSubmission", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<int>("AttemptNumber")
+                        .HasColumnType("int");
+
+                    b.Property<Guid>("BlockId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<int>("EarnedPoints")
+                        .HasColumnType("int");
+
+                    b.Property<string>("EvaluatorVersion")
+                        .IsRequired()
+                        .HasMaxLength(32)
+                        .HasColumnType("nvarchar(32)");
+
+                    b.Property<Guid>("ExerciseId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<string>("Feedback")
+                        .HasMaxLength(2000)
+                        .HasColumnType("nvarchar(2000)");
+
+                    b.Property<bool>("IsCorrect")
+                        .HasColumnType("bit");
+
+                    b.Property<int>("MaxPoints")
+                        .HasColumnType("int");
+
+                    b.Property<DateTimeOffset>("OccurredAt")
+                        .HasColumnType("datetimeoffset");
+
+                    b.Property<string>("PayloadHash")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("nvarchar(64)");
+
+                    b.Property<string>("RequestKey")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("nvarchar(64)")
+                        .UseCollation("Latin1_General_100_BIN2");
+
+                    b.Property<string>("ResponseJson")
+                        .IsRequired()
+                        .HasColumnType("nvarchar(max)");
+
+                    b.Property<Guid>("ResultRevision")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<Guid>("SessionId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("SessionId", "BlockId");
+
+                    b.HasIndex("SessionId", "RequestKey")
+                        .IsUnique()
+                        .HasDatabaseName("UX_AnswerSubmissions_Session_Key");
+
+                    b.HasIndex("SessionId", "ExerciseId", "AttemptNumber")
+                        .IsUnique()
+                        .HasDatabaseName("UX_AnswerSubmissions_Session_Exercise_Attempt");
+
+                    b.ToTable("AnswerSubmissions", "learning", t =>
+                        {
+                            t.HasCheckConstraint("CK_AnswerSubmissions_Attempt", "[AttemptNumber] >= 1");
+
+                            t.HasCheckConstraint("CK_AnswerSubmissions_Points", "[MaxPoints] BETWEEN 1 AND 100 AND [EarnedPoints] BETWEEN 0 AND [MaxPoints] AND (([IsCorrect] = 1 AND [EarnedPoints] = [MaxPoints]) OR ([IsCorrect] = 0 AND [EarnedPoints] = 0))");
+                        });
+                });
+
             modelBuilder.Entity("EStudy.Domain.Learning.Enrollment", b =>
                 {
                     b.Property<Guid>("Id")
@@ -928,6 +1004,21 @@ namespace EStudy.Infrastructure.Persistence.Migrations
                         .IsRequired();
                 });
 
+            modelBuilder.Entity("EStudy.Domain.Learning.AnswerSubmission", b =>
+                {
+                    b.HasOne("EStudy.Domain.Learning.Session", null)
+                        .WithMany("AnswerSubmissions")
+                        .HasForeignKey("SessionId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("EStudy.Domain.Learning.SessionActivity", null)
+                        .WithMany()
+                        .HasForeignKey("SessionId", "BlockId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+                });
+
             modelBuilder.Entity("EStudy.Domain.Learning.Enrollment", b =>
                 {
                     b.HasOne("EStudy.Domain.Content.CourseVersion", null)
@@ -1098,6 +1189,8 @@ namespace EStudy.Infrastructure.Persistence.Migrations
             modelBuilder.Entity("EStudy.Domain.Learning.Session", b =>
                 {
                     b.Navigation("Activities");
+
+                    b.Navigation("AnswerSubmissions");
                 });
 #pragma warning restore 612, 618
         }
