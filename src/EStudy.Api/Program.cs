@@ -195,6 +195,16 @@ studio.MapPost("/{id:guid}/lessons/{lessonId:guid}/instruction-blocks", async (G
     await useCases.AddInstructionBlockAsync(await GetActor(user, identity, ct), id, lessonId, input.Revision, input.Text, ct));
 studio.MapPost("/{id:guid}/lessons/{lessonId:guid}/exercises", async (Guid id, Guid lessonId, AddExercise input, ClaimsPrincipal user, IIdentityAccess identity, CourseUseCases useCases, CancellationToken ct) =>
     await useCases.AddExerciseAsync(await GetActor(user, identity, ct), id, lessonId, input.Revision, input.Type, input.Prompt.GetRawText(), input.Answer.GetRawText(), input.Feedback, input.MaxPoints, input.Required, ct));
+studio.MapGet("/{id:guid}/lessons/{lessonId:guid}/preview", async (HttpContext context, Guid id, Guid lessonId, Guid revision, ClaimsPrincipal user, IIdentityAccess identity, DraftPreviewUseCases useCases, CancellationToken ct) =>
+{
+    context.Response.Headers.CacheControl = "no-store";
+    return Results.Ok(await useCases.GetAsync(await GetActor(user, identity, ct), id, lessonId, revision, ct));
+});
+studio.MapPost("/{id:guid}/lessons/{lessonId:guid}/preview/exercises/{exerciseId:guid}/submit", async (HttpContext context, Guid id, Guid lessonId, Guid exerciseId, DraftPreviewAnswer input, ClaimsPrincipal user, IIdentityAccess identity, DraftPreviewUseCases useCases, CancellationToken ct) =>
+{
+    context.Response.Headers.CacheControl = "no-store";
+    return Results.Ok(await useCases.SubmitAsync(await GetActor(user, identity, ct), id, lessonId, input.Revision, exerciseId, input.Answer, ct));
+});
 studio.MapPost("/{id:guid}/submit", async (Guid id, RevisionInput input, ClaimsPrincipal user, IIdentityAccess identity, CourseUseCases useCases, CancellationToken ct) =>
     await useCases.SubmitAsync(await GetActor(user, identity, ct), id, input.Revision, ct));
 var admin = api.MapGroup("/admin/courses").RequireAuthorization();
@@ -229,6 +239,7 @@ record AddInstructionBlock(Guid Revision, string Text);
 record AddExercise(Guid Revision, string Type, JsonElement Prompt, JsonElement Answer, string? Feedback = null, int? MaxPoints = null, bool? Required = null);
 record ReorderInput(Guid Revision, IReadOnlyList<Guid> Ids);
 record MoveLesson(Guid Revision, Guid SectionId, int? Position = null);
+record DraftPreviewAnswer(Guid Revision, JsonElement Answer);
 record RevisionInput(Guid Revision);
 record ReturnInput(Guid Revision, string Note);
 public partial class Program { }

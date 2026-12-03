@@ -7,7 +7,7 @@ export type ActivityView = {
   options?: { id: string; text: string }[] | null; blankCount?: number | null;
   maxPoints?: number | null; required?: boolean | null; error?: string | null;
 };
-// Proposed wire contract pending UC-07 review. No author DTOs or answer keys.
+// Shared UC-07 and UC-22 wire contract. No author DTOs or answer keys.
 export type ActivityAnswer = { selectedOptionIds: string[] } | { answers: string[] } | { text: string };
 export type ActivityResult = { correct: boolean | null; earnedPoints: number | null; maxPoints: number; feedback?: string | null };
 export function ActivityRenderer({ activity, onSubmit, locked = false }: {
