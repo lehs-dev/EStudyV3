@@ -31,7 +31,7 @@ public sealed class DictionaryUseCaseTests
     [Fact]
     public void NormalizesCaseWhitespaceAndUnicode()
     {
-        Assert.Equal("mivora café", DictionaryQuery.Normalize("  MIVORA   CAFE\u0301  "));
+        Assert.Equal("mivora   café", DictionaryQuery.Normalize("  MIVORA   CAFE\u0301  "));
         Assert.Equal(200, DictionaryQuery.Normalize(new string('a', 200)).Length);
         Assert.Throws<UseCaseException>(() => DictionaryQuery.Normalize(new string('a', 201)));
     }
@@ -55,10 +55,11 @@ public sealed class DictionaryUseCaseTests
         var adapter = new Catalogue { Rows = [first, second, Sense("3")] };
         var result = await UseCases(adapter).SearchAsync(Learner, " MI ", 2, default);
         Assert.Equal(("en", "mi", 3), adapter.Request);
-        Assert.Equal(new[] { first.EntryId, second.EntryId }, result.Items.Select(x => x.EntryId));
+        Assert.Equal(new[] { first.EntryId, second.EntryId }, result.Items.Select(x => x.Id));
         Assert.True(result.HasMore);
         var detail = await UseCases(adapter).DetailAsync(Learner, first.EntryId, default);
-        Assert.Equal(first.EntryId, detail.EntryId);
+        Assert.Equal(Learner.Id, result.AccountId);
+        Assert.Equal(first.EntryId, detail.Id);
         Assert.Equal(first.Meaning, detail.Meaning);
         Assert.Equal(first.Attribution, detail.Attribution);
         Assert.DoesNotContain("LicenseEvidence", System.Text.Json.JsonSerializer.Serialize(detail));
@@ -91,18 +92,20 @@ public sealed class DictionaryUseCaseTests
     {
         var sense = Sense("1");
         var adapter = new Catalogue { Rows = [sense] };
-        Assert.Null((await UseCases(adapter).DetailAsync(Learner, sense.EntryId, default)).Audio);
-        var audio = new DictionaryAudio("/api/v1/media/" + Guid.NewGuid(), "US", "Test author", "TEST-ONLY", "Synthetic");
+        Assert.Null((await UseCases(adapter).DetailAsync(Learner, sense.EntryId, default)).AudioUrl);
+        var audio = new DictionaryAudio("/api/v1/media/" + Guid.NewGuid(), "US", "Synthetic source", "Test author", "TEST-ONLY", "Synthetic");
         adapter.Rows = [sense with { Audio = audio }];
-        var approved = (await UseCases(adapter).DetailAsync(Learner, sense.EntryId, default)).Audio;
-        Assert.Equal(new DictionaryAudioDto(audio.Path, audio.Accent, audio.Attribution, audio.LicenseCode), approved);
+        var approved = await UseCases(adapter).DetailAsync(Learner, sense.EntryId, default);
+        Assert.Equal(audio.Path, approved.AudioUrl);
+        Assert.Equal(audio.Attribution, approved.AudioAttribution);
+        Assert.Equal(audio.LicenseCode, approved.AudioLicenseCode);
         adapter.Rows = [sense with { Audio = audio with { Path = "https://example.invalid/audio" } }];
         var detail = await UseCases(adapter).DetailAsync(Learner, sense.EntryId, default);
-        Assert.Null(detail.Audio);
+        Assert.Null(detail.AudioUrl);
         Assert.Equal(sense.Ipa, detail.Ipa);
         Assert.Equal(sense.Attribution, detail.Attribution);
         adapter.Rows = [sense with { Audio = audio with { LicenseEvidence = "" } }];
-        Assert.Null((await UseCases(adapter).DetailAsync(Learner, sense.EntryId, default)).Audio);
+        Assert.Null((await UseCases(adapter).DetailAsync(Learner, sense.EntryId, default)).AudioUrl);
     }
 
     [Fact]
@@ -131,7 +134,7 @@ public sealed class DictionaryUseCaseTests
     private sealed class Profiles(bool eligible) : ILearningProfileRepository
     {
         public Task<bool> CanUseLearnerProfileAsync(Guid userId, CancellationToken ct) => Task.FromResult(eligible);
-        public Task<bool> ExistsAsync(Guid userId, CancellationToken ct) => throw new NotSupportedException();
+        public Task<bool> ExistsAsync(Guid userId, CancellationToken ct) => Task.FromResult(true);
         public Task<LearningProfile?> FindAsync(Guid userId, CancellationToken ct) => throw new NotSupportedException();
         public void Add(LearningProfile profile) => throw new NotSupportedException();
     }

@@ -8,16 +8,22 @@ def verify(browser, base, width):
     page = browser.new_page(viewport={"width": width, "height": 800})
     actor = "fixture-learner"
     writes = []
+    bank = {}
     senses = [
-        {"entryId": "00000000-0000-0000-0000-000000000001", "displayTerm": "Mivora",
+        {"id": "00000000-0000-0000-0000-000000000001", "displayTerm": "Mivora",
          "meaning": "Synthetic sense one", "partOfSpeech": "noun", "ipa": "/mɪˈvɔːrə/",
          "example": None, "source": "UC12 synthetic fixture", "licenseCode": "TEST-ONLY",
-         "attribution": "EStudy UC12 test authors", "audio": None},
-        {"entryId": "00000000-0000-0000-0000-000000000002", "displayTerm": "Mivora",
+         "attribution": "EStudy UC12 test authors", "audioUrl": None,
+         "audioAccent": None, "audioSource": None, "audioLicenseCode": None, "audioAttribution": None},
+        {"id": "00000000-0000-0000-0000-000000000002", "displayTerm": "Mivora",
          "meaning": "Synthetic sense two", "partOfSpeech": "verb", "ipa": None,
          "example": None, "source": "UC12 synthetic fixture", "licenseCode": "TEST-ONLY",
-         "attribution": "EStudy UC12 test authors", "audio": None},
+         "attribution": "EStudy UC12 test authors", "audioUrl": None,
+         "audioAccent": None, "audioSource": None, "audioLicenseCode": None, "audioAttribution": None},
     ]
+    senses[1].update(audioUrl="/api/v1/media/00000000-0000-0000-0000-000000000003",
+                     audioAccent="US", audioSource="Synthetic audio failure",
+                     audioLicenseCode="TEST-ONLY", audioAttribution="EStudy UC12 test authors")
     profile = {"level": "A1", "goal": "Travel", "accent": "US", "dailyMinutes": 15,
                "timeZoneId": "UTC", "leaderboardDisplayMode": "Anonymous",
                "leaderboardDisplayName": None, "revision": "fixture-rev",
@@ -28,9 +34,20 @@ def verify(browser, base, width):
         request = route.request
         url = urlsplit(request.url)
         path = url.path.removeprefix("/api/v1")
-        if path.startswith(("/dictionary", "/vocabulary")) and request.method != "GET":
-            writes.append(path)
-            route.fulfill(status=500)
+        if path.startswith("/vocabulary/") and path.endswith("/add") and request.method == "POST":
+            assert request.headers["x-csrf-token"] == "fixture"
+            assert actor is not None
+            entry_id = path.split("/")[-2]
+            body = request.post_data_json
+            assert body == {"expectedAccountId": actor}
+            assert entry_id == senses[0]["id"]
+            writes.append((actor, entry_id))
+            item = bank.setdefault((actor, entry_id), {"id": "fixture-bank-item", "entryId": entry_id,
+                "stage": 0, "dueAt": "2026-12-03T00:00:00Z", "addedAt": "2026-12-03T00:00:00Z",
+                "policyVersion": "srs.p05.v1", "isSuspended": False})
+            route.fulfill(json=item)
+        elif path.startswith("/media/"):
+            route.fulfill(status=404)
         elif path == "/auth/me":
             route.fulfill(json={"id": actor, "permissions": []}) if actor else route.fulfill(status=401)
         elif path == "/profile/me":
@@ -54,9 +71,9 @@ def verify(browser, base, width):
             elif q == "!":
                 route.fulfill(status=400, json={"title": "Enter a supported word.", "code": "dictionary.invalid_query"})
             else:
-                route.fulfill(json={"items": senses if q == "mi" else [], "hasMore": q == "mi"})
+                route.fulfill(json={"accountId": actor, "items": senses if q == "mi" else [], "hasMore": q == "mi"})
         elif path.startswith("/dictionary/"):
-            sense = next(s for s in senses if s["entryId"] == path.split("/")[-1])
+            sense = next(s for s in senses if s["id"] == path.split("/")[-1])
             route.fulfill(json=sense)
         else:
             route.fulfill(status=404)
@@ -78,8 +95,17 @@ def verify(browser, base, width):
     expect(dictionary.get_by_text("IPA: /mɪˈvɔːrə/")).to_be_visible()
     expect(dictionary.get_by_text("Chưa có audio.", exact=False)).to_be_visible()
     expect(dictionary.get_by_text("EStudy UC12 test authors", exact=False)).to_be_visible()
-    expect(dictionary.get_by_role("button", name="Lưu vào kho từ")).to_be_disabled()
+    save = dictionary.get_by_role("button", name="Lưu vào kho từ")
+    save.click()
+    expect(dictionary.get_by_text("Đã lưu đúng nghĩa này vào kho cá nhân.")).to_be_visible()
+    save.click()
+    expect(dictionary.get_by_text("Đã lưu đúng nghĩa này vào kho cá nhân.")).to_be_visible()
+    assert writes == [(actor, senses[0]["id"])] * 2
+    assert len(bank) == 1, "Mock contract returns the same sense bank row on retry"
     dictionary.get_by_role("button", name="Mivora — Synthetic sense two").click()
+    audio = dictionary.locator("audio")
+    expect(audio).to_be_visible()
+    audio.evaluate("(element) => element.load()")
     expect(dictionary.get_by_text("Chưa có IPA.", exact=False)).to_be_visible()
     search("missing")
     expect(dictionary.get_by_text("Không tìm thấy từ phù hợp.")).to_be_visible()
@@ -91,9 +117,9 @@ def verify(browser, base, width):
     expect(dictionary.get_by_text("Không tìm thấy từ phù hợp.")).not_to_be_visible()
     page.get_by_role("button", name="Đăng xuất").click()
     expect(dictionary).not_to_be_visible()
-    assert writes == [], "Draft UI must not post to an unapproved save contract"
+    assert len(writes) == 2 and len(bank) == 1
     page.close()
-    print(f"PASS: UC12 mock search/detail/no-result/fallback/invalid/unavailable/save blocked/logout at {width}px")
+    print(f"PASS: UC12 mock search/detail/no-result/fallback/invalid/unavailable/save retry (mock)/logout at {width}px")
 
 
 if __name__ == "__main__":

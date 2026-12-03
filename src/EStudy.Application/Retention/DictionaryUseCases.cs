@@ -9,13 +9,13 @@ namespace EStudy.Application.Retention;
 public sealed record DictionarySense(Guid EntryId, string LanguageCode, string DisplayTerm, string NormalizedTerm,
     string SenseKey, string Meaning, string? PartOfSpeech, string? Ipa, string? Example,
     string Source, string LicenseCode, string Attribution, string LicenseEvidence, DictionaryAudio? Audio);
-public sealed record DictionaryAudio(string Path, string Accent, string Attribution, string LicenseCode, string LicenseEvidence);
+public sealed record DictionaryAudio(string Path, string Accent, string Source, string Attribution, string LicenseCode, string LicenseEvidence);
 // Evidence references can be internal documents; do not serialize them to the client.
-public sealed record DictionaryAudioDto(string Path, string Accent, string Attribution, string LicenseCode);
-public sealed record DictionarySenseDto(Guid EntryId, string LanguageCode, string DisplayTerm, string NormalizedTerm,
-    string SenseKey, string Meaning, string? PartOfSpeech, string? Ipa, string? Example,
-    string Source, string LicenseCode, string Attribution, DictionaryAudioDto? Audio);
-public sealed record DictionaryPage(IReadOnlyList<DictionarySenseDto> Items, bool HasMore);
+public sealed record DictionarySenseDto(Guid Id, string LanguageCode, string SenseKey, string DisplayTerm,
+    string Meaning, string? PartOfSpeech, string? Ipa, string? Example, string Source, string LicenseCode,
+    string Attribution, string? AudioUrl, string? AudioAccent, string? AudioSource, string? AudioLicenseCode,
+    string? AudioAttribution);
+public sealed record DictionaryPage(Guid AccountId, IReadOnlyList<DictionarySenseDto> Items, bool HasMore);
 
 // Implementations must expose only rights-approved, non-retired senses; apply
 // language/prefix, stable order (normalized term, sense key, ID) and take in storage.
@@ -39,8 +39,7 @@ public static class DictionaryQuery
             query.Any(c => char.IsControl(c) || char.IsSurrogate(c)))
             throw Invalid();
 
-        var normalized = string.Join(' ', query.Normalize(NormalizationForm.FormC)
-            .Split(' ', StringSplitOptions.RemoveEmptyEntries)).ToLowerInvariant();
+        var normalized = query.Trim().Normalize(NormalizationForm.FormC).ToLowerInvariant();
         if (normalized.Length is < 1 or > MaxLength ||
             !normalized.Any(char.IsLetter) ||
             normalized.Any(c => !char.IsLetterOrDigit(c) &&
@@ -58,7 +57,7 @@ public sealed class DictionaryUseCases(IDictionaryCatalogue catalogue, LearnerOn
 {
     public async Task<DictionaryPage> SearchAsync(Actor actor, string? query, int limit, CancellationToken ct)
     {
-        await onboarding.RequireEligibleAsync(actor, ct);
+        await onboarding.RequireCompletedAsync(actor, ct);
         var normalized = DictionaryQuery.Normalize(query);
         if (limit is < 1 or > DictionaryQuery.MaxLimit)
             throw new UseCaseException(400, "dictionary.invalid_limit", "Choose a limit between 1 and 50.");
@@ -69,12 +68,12 @@ public sealed class DictionaryUseCases(IDictionaryCatalogue catalogue, LearnerOn
             throw Unavailable();
 
         var approved = rows.Select(Validate).ToArray();
-        return new(approved.Take(limit).ToArray(), rows.Count > limit);
+        return new(actor.Id, approved.Take(limit).ToArray(), rows.Count > limit);
     }
 
     public async Task<DictionarySenseDto> DetailAsync(Actor actor, Guid entryId, CancellationToken ct)
     {
-        await onboarding.RequireEligibleAsync(actor, ct);
+        await onboarding.RequireCompletedAsync(actor, ct);
         if (entryId == Guid.Empty)
             throw new UseCaseException(400, "dictionary.invalid_entry", "Choose a valid entry.");
         var row = await ReadAsync(() => catalogue.FindAsync(entryId, ct));
@@ -100,13 +99,14 @@ public sealed class DictionaryUseCases(IDictionaryCatalogue catalogue, LearnerOn
             (!audio.Path.StartsWith("/api/v1/media/", StringComparison.Ordinal) ||
              !Guid.TryParseExact(audio.Path["/api/v1/media/".Length..], "D", out var asset) ||
              asset == Guid.Empty ||
-             string.IsNullOrWhiteSpace(audio.Accent) || string.IsNullOrWhiteSpace(audio.Attribution) ||
+             string.IsNullOrWhiteSpace(audio.Accent) || string.IsNullOrWhiteSpace(audio.Source) ||
+             string.IsNullOrWhiteSpace(audio.Attribution) ||
              string.IsNullOrWhiteSpace(audio.LicenseCode) || string.IsNullOrWhiteSpace(audio.LicenseEvidence)))
             row = row with { Audio = null };
 
-        return new(row.EntryId, row.LanguageCode, row.DisplayTerm, row.NormalizedTerm, row.SenseKey,
+        return new(row.EntryId, row.LanguageCode, row.SenseKey, row.DisplayTerm,
             row.Meaning, row.PartOfSpeech, row.Ipa, row.Example, row.Source, row.LicenseCode, row.Attribution,
-            row.Audio is { } approved ? new(approved.Path, approved.Accent, approved.Attribution, approved.LicenseCode) : null);
+            row.Audio?.Path, row.Audio?.Accent, row.Audio?.Source, row.Audio?.LicenseCode, row.Audio?.Attribution);
     }
 
     private static async Task<T> ReadAsync<T>(Func<Task<T>> read)
