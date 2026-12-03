@@ -13,7 +13,8 @@ public sealed record AdminReviewQueueFilter(PublicationStatus? Status, int Page,
 public interface IAdminReviewQueries
 {
     Task<AdminReviewQueuePage> ListAsync(AdminReviewQueueFilter filter, CancellationToken ct);
-    Task<AdminReviewDetail?> DetailAsync(Guid versionId, CancellationToken ct);
+    Task<AdminReviewQueueItem?> FindItemAsync(Guid versionId, CancellationToken ct);
+    Task<AdminReviewDetail?> DetailAsync(AdminReviewQueueItem item, CancellationToken ct);
 }
 
 // UC-26 is a query-only use case. No repository or unit of work is available here.
@@ -35,17 +36,20 @@ public sealed class AdminReviewQueue(IAdminReviewQueries queries)
         return await queries.ListAsync(new AdminReviewQueueFilter(filter, page, pageSize), ct);
     }
 
-    public async Task<AdminReviewDetail> DetailAsync(Actor actor, Guid versionId, Guid revision, CancellationToken ct)
+    public async Task<AdminReviewDetail> DetailAsync(Actor actor, Guid versionId, Guid revision, Guid? requestId, CancellationToken ct)
     {
         RequireReview(actor);
-        var detail = await queries.DetailAsync(versionId, ct)
-            ?? throw new UseCaseException(404, "content.not_found", "Course not found.");
-        // M0 has no durable review round. A revision is a freshness guard only,
-        // never a synthetic review request identifier or historical snapshot.
-        if (revision != detail.Item.Revision)
-            throw new UseCaseException(409, "content.stale_revision", "Refresh the review queue.");
-        return detail;
+        var item = await queries.FindItemAsync(versionId, ct) ?? throw NotFound();
+        if (revision != item.Revision) throw Stale();
+        if (requestId is null && item.ReviewRequestId.HasValue)
+            throw new UseCaseException(400, "content.review_request_required", "Choose a review request from the queue.");
+        if (requestId != item.ReviewRequestId) throw NotFound();
+        return await queries.DetailAsync(item, ct) ?? throw Stale();
     }
+
+    private static UseCaseException NotFound() => new(404, "content.not_found", "Course review not found.");
+
+    private static UseCaseException Stale() => new(409, "content.stale_revision", "Refresh the review queue.");
 
     private static void RequireReview(Actor actor)
     {

@@ -3,12 +3,13 @@ import argparse
 from contextlib import contextmanager
 from http import HTTPStatus
 import os
+from pathlib import Path
 import subprocess
 import tempfile
 import time
 from urllib.error import URLError
 from urllib.request import urlopen
-from uuid import uuid4
+from uuid import UUID, uuid4
 
 from playwright.sync_api import sync_playwright, expect
 from m0_workflow import ROOT, Session, confirm_registration, require_isolated_db, run_api, seed_roles
@@ -19,8 +20,9 @@ QUEUE = ADMIN + "/queue"
 STUDIO = "/studio/courses"
 
 
-def route(course):
-    return f"{ADMIN}/{course['id']}/review-detail?revision={course['revision']}"
+def route(course, request_id=None):
+    detail = f"{ADMIN}/{course['id']}/review-detail?revision={course['revision']}"
+    return detail if request_id is None else f"{detail}&requestId={request_id}"
 
 
 def version(session, title, submit=True):
@@ -29,6 +31,20 @@ def version(session, title, submit=True):
         "revision": course["revision"], "title": "Fixture lesson", "instruction": "UC26 read-only content."
     })
     return session.post(f"{STUDIO}/{course['id']}/submit", {"revision": course["revision"]}) if submit else course
+
+
+def record_legacy(options, course, *, with_evidence=True):
+    version_id = UUID(course["id"])
+    sql(options.sql_container, options.database, f"""
+        UPDATE content.CourseVersions SET Status = 'InReview' WHERE Id = '{version_id}';
+        IF @@ROWCOUNT <> 1 THROW 51000, 'Expected a legacy review fixture version.', 1;
+    """)
+    if with_evidence:
+        sql(options.sql_container, options.database, f"""
+            INSERT content.LegacyReviewEvidence (CourseVersionId, AuthorId, Status, ReviewerId, ReviewNote, PublishedAt, Revision)
+            SELECT Id, AuthorId, Status, ReviewerId, ReviewNote, PublishedAt, Revision
+            FROM content.CourseVersions WHERE Id = '{version_id}';
+        """)
 
 
 @contextmanager
@@ -99,7 +115,11 @@ def verify(options, env):
     pending = version(creator, "A UC26 pending")
     approved = version(creator, "B UC26 approved")
     approved = admin.post(f"{ADMIN}/{approved['id']}/approve", {"revision": approved["revision"]})
-    ties = [version(creator, "C UC26 tie") for _ in range(20)]
+    ties = [version(creator, "C UC26 tie") for _ in range(19)]
+    legacy = version(creator, "D UC26 migrated legacy", False)
+    record_legacy(options, legacy)
+    without_evidence = version(creator, "E UC26 hidden without evidence", False)
+    record_legacy(options, without_evidence, with_evidence=False)
     # 22 eligible versions, same-title rows intentionally straddle pages.
     full = admin.request(f"{QUEUE}?pageSize=50")
     first = admin.request(f"{QUEUE}?pageSize=20&page=1")
@@ -113,52 +133,73 @@ def verify(options, env):
     assert full == admin.request(f"{QUEUE}?pageSize=50")
     ids = [row["courseVersionId"] for row in full["items"]]
     assert len(set(ids)) == 22
-    assert set(ids) == {pending["id"], approved["id"], *(c["id"] for c in ties)}
+    assert set(ids) == {pending["id"], approved["id"], legacy["id"], *(c["id"] for c in ties)}
     assert ids[:2] == [pending["id"], approved["id"]]
-    assert all(row["round"] is None and row["reviewRequestId"] is None
-               and row["provenance"] == "LegacyVersion" and "lessons" not in row for row in full["items"])
+    assert all(row["round"] == 1 and row["reviewRequestId"] and row["provenance"] == "ReviewRequest"
+               and "lessons" not in row for row in full["items"][:-1])
+    pending_row, approved_row = full["items"][:2]
+    legacy_row = full["items"][-1]
+    assert legacy_row["courseVersionId"] == legacy["id"] and legacy_row["provenance"] == "LegacyVersion"
+    assert legacy_row["reviewRequestId"] is None and legacy_row["round"] is None
     assert admin.request(QUEUE + "?status=Approved")["total"] == 1
     assert admin.request(QUEUE + "?status=InReview")["total"] == 21
     admin.request(route(draft), HTTPStatus.NOT_FOUND)
+    admin.request(route(without_evidence), HTTPStatus.NOT_FOUND)
     admin.request(missing, HTTPStatus.NOT_FOUND)
 
-    detail = admin.request(route(pending))
+    pending_round = pending_row["reviewRequestId"]
+    pending_route = route(pending, pending_round)
+    admin.request(route(pending), HTTPStatus.BAD_REQUEST, code="content.review_request_required")
+    admin.request(route(pending, approved_row["reviewRequestId"]), HTTPStatus.NOT_FOUND)
+    assert admin.request(route(legacy))["item"] == legacy_row
+    admin.request(route(legacy, pending_round), HTTPStatus.NOT_FOUND)
+    sql(options.sql_container, options.database, f"""
+        IF NOT EXISTS (
+            SELECT 1 FROM content.ReviewRequests
+            WHERE Id = '{UUID(pending_round)}' AND CourseVersionId = '{UUID(pending["id"])}'
+                AND Round = 1 AND Status = 'Open' AND Revision = '{UUID(pending["revision"])}'
+        ) THROW 51000, 'Queue did not return the persisted review request.', 1;
+    """)
+    detail = admin.request(pending_route)
     assert detail["content"] == pending
-    assert detail["item"]["courseVersionId"] == pending["id"] and detail["item"]["round"] is None
+    assert detail["item"] == pending_row
     assert detail["reviewerId"] is None
-    assert admin.request(route(approved))["reviewerId"] == admin.request("/auth/me")["id"]
-    assert admin.request(route(pending)) == detail
-    admin.post(route(pending), {}, HTTPStatus.METHOD_NOT_ALLOWED)
+    assert admin.request(route(approved, approved_row["reviewRequestId"]))["reviewerId"] == admin.request("/auth/me")["id"]
+    assert admin.request(pending_route) == detail
+    admin.post(pending_route, {}, HTTPStatus.METHOD_NOT_ALLOWED)
     admin.post(QUEUE, {}, HTTPStatus.METHOD_NOT_ALLOWED)
     admin.post(f"{STUDIO}/{pending['id']}/lessons", {
         "revision": pending["revision"], "title": "Unauthorized", "instruction": "No"
     }, HTTPStatus.FORBIDDEN)
-    assert admin.request(route(pending)) == detail
-    # Legacy return/edit/resubmit has no durable old snapshot. Never fabricate
-    # a round or show edited content for the old revision.
+    assert admin.request(pending_route) == detail
+    # The closed round keeps metadata, and its detail cannot render newer content.
     returned = admin.post(f"{ADMIN}/{pending['id']}/return", {
         "revision": pending["revision"], "note": "Add one more lesson."
     })
-    admin.request(route(pending), HTTPStatus.NOT_FOUND)
+    admin.request(pending_route, HTTPStatus.NOT_FOUND)
     updated = creator.post(f"{STUDIO}/{pending['id']}/lessons", {
         "revision": returned["revision"], "title": "Second lesson", "instruction": "Actual new content."
     })
     resubmitted = creator.post(f"{STUDIO}/{pending['id']}/submit", {"revision": updated["revision"]})
-    admin.request(route(pending), HTTPStatus.CONFLICT, code="content.stale_revision")
-    fresh = admin.request(route(resubmitted))
-    assert fresh["content"] == resubmitted and fresh["item"]["round"] is None
+    admin.request(pending_route, HTTPStatus.CONFLICT, code="content.stale_revision")
+    admin.request(route(resubmitted, pending_round), HTTPStatus.NOT_FOUND)
+    row = next(row for row in admin.request(QUEUE)["items"] if row["courseVersionId"] == resubmitted["id"])
+    assert row["round"] == 2 and row["reviewRequestId"] != pending_round
+    current_route = route(resubmitted, row["reviewRequestId"])
+    fresh = admin.request(current_route)
+    assert fresh["content"] == resubmitted and fresh["item"] == row
     assert len(fresh["content"]["lessons"]) == 2
 
     # Verify the two grants independently using the SAME existing cookie.
     revoke(options, "admin.access")
-    assert_denied(admin, route(resubmitted))
+    assert_denied(admin, current_route)
     assert "content.review" in admin.request("/auth/me")["permissions"]
     seed_roles(env, creator_login["email"], admin_login["email"])
     revoke(options, "content.approve")
     revoke(options, "content.publish")
-    assert admin.request(route(resubmitted)) == fresh
+    assert admin.request(current_route) == fresh
     assert set(admin.request("/auth/me")["permissions"]) == {"admin.access", "content.review"}
-    print("PASS: SQL/HTTP eligibility, pagination, legacy freshness, two grants and read-only API", flush=True)
+    print("PASS: SQL/HTTP durable and legacy eligibility, exact round/revision, pagination and current grants", flush=True)
 
     with vite(), sync_playwright() as playwright:
         browser = playwright.chromium.launch()
@@ -193,14 +234,17 @@ def verify(options, env):
         expect(queue.get_by_role("status")).to_contain_text("21 nội dung")
         queue.get_by_role("button", name="Xem chi tiết A UC26 pending").click()
         expect(detail).to_contain_text("Actual new content.")
-        expect(detail).to_contain_text("Dữ liệu legacy")
+        expect(detail).to_contain_text("Vòng duyệt 2")
         expect(page.get_by_role("button", name="Phê duyệt", exact=True)).to_have_count(0)
         expect(detail.locator("input, textarea, select, form, button")).to_have_count(0)
         # UC-27 M0 return remains permitted by content.review; it is not part
         # of the read-only detail article.
         expect(page.get_by_role("region", name="Quyết định kiểm duyệt M0").get_by_role("button", name="Trả lại")).to_be_visible()
+        if options.screenshot_dir:
+            options.screenshot_dir.mkdir(parents=True, exist_ok=True)
+            detail.screenshot(path=options.screenshot_dir / "admin-review-round-1280.png")
         revoke(options, "content.review")
-        assert_denied(admin, route(resubmitted))
+        assert_denied(admin, current_route)
         assert set(admin.request("/auth/me")["permissions"]) == {"admin.access"}
         page.get_by_role("button", name="Làm mới hàng chờ", exact=True).click()
         expect(navigation).to_have_count(0)
@@ -214,6 +258,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--sql-container", required=True)
     parser.add_argument("--database", required=True)
+    parser.add_argument("--screenshot-dir", type=Path)
     options = parser.parse_args()
     if not __debug__ or not os.environ.get("ConnectionStrings__StudyDb"):
         raise SystemExit("Enable assertions and configure isolated migrated SQL Server.")

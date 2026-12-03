@@ -19,3 +19,11 @@ Base SHA: `6830f277900c284c5d2427775622402dc45ba171`. Phạm vi UC-26 / US-26 / 
 - Application: AdminReviewQueueTests — 403 trước query khi thiếu một trong hai grants; pagination/status validation; legacy revision/missing.
 - SQL/browser: xem tests/uc26_admin_queue.py và workflow UC-26. Test fixture synthetic trên database SQL Server cô lập; API cookie thật và Chromium qua Vite. Workflow riêng `.github/workflows/uc26-admin-queue.yml` giữ verify hiện có và chạy full M0 smoke trên DB riêng (không nới test; baseline reorder #26 đang xử lý). Chưa có bằng chứng test ngoài scope assignment hoặc durable multi-round, do dependency chưa tồn tại. Legacy return/edit/resubmit chỉ chứng minh không gán lịch sử giả.
 - Chưa quan sát kết quả CI tại thời điểm commit. Không đánh dấu FR-17/UC-26 complete.
+
+## Candidate hợp nhất
+
+Worktree tích hợp dùng dữ liệu UC-23. Queue chọn review round mới nhất của version khi round và version khớp revision, trạng thái và reviewer nếu Approved. SQL áp điều kiện đủ tư cách và status trước count và phân trang theo Title/Version ID. Version chỉ mang `LegacyVersion` khi có bằng chứng migration và chưa từng có round. Candidate dùng grant global hiện hành của M0, reviewer assignment thuộc scope khi được bật.
+
+Detail nhận `revision` và `requestId` của round đã chọn. Round durable thiếu ID trả 400 `content.review_request_required`, ID sai hoặc version ngoài queue trả 404, revision lỗi thời trả 409. Truy vấn nội dung kiểm lại chính selection để vòng đã Return không trả nội dung mới. UI gửi ID vòng và xóa detail khi mất quyền. C03 mutation, contributor provenance và independent publication vẫn có gate riêng.
+
+`dotnet test EStudy.slnx -c Release --no-build` đạt 305/305. `python tests/uc26_admin_queue.py --sql-container <container> --database EStudyM0UC26DurableScope --screenshot-dir <thư-mục>` đạt SQL Server/HTTP và Chromium 1280 px. Ca kiểm dùng Studio submit thật, legacy evidence fixture, phiên bản thiếu evidence, wrong round, stale revision, return/resubmit, filtering, pagination và grant revocation.

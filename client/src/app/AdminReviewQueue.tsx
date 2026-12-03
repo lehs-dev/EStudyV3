@@ -88,7 +88,9 @@ export function AdminReviewQueue({ accountId, permissions, refreshKey, onDenied 
     setDetail(null); setDetailError('');
     if (!selected) { setDetailLoading(false); return; }
     setDetailLoading(true);
-    void loadReview<Detail>(`/admin/courses/${selected.courseVersionId}/review-detail?revision=${selected.revision}`, accountId, controller.signal)
+    const params = new URLSearchParams({ revision: selected.revision });
+    if (selected.reviewRequestId) params.set('requestId', selected.reviewRequestId);
+    void loadReview<Detail>(`/admin/courses/${selected.courseVersionId}/review-detail?${params}`, accountId, controller.signal)
       .then(value => { if (!controller.signal.aborted) setDetail(value); })
       .catch((e: unknown) => {
         if (controller.signal.aborted) return;

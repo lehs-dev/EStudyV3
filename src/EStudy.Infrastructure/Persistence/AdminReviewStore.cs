@@ -6,36 +6,80 @@ namespace EStudy.Infrastructure.Persistence;
 
 internal sealed class AdminReviewStore(StudyDbContext db) : IAdminReviewQueries
 {
-    private IQueryable<CourseVersion> Eligible() => db.CourseVersions.AsNoTracking()
-        .Where(c => c.Status == PublicationStatus.InReview || c.Status == PublicationStatus.Approved);
+    private sealed class QueueRow
+    {
+        public Guid VersionId { get; init; }
+        public Guid CourseId { get; init; }
+        public int VersionNumber { get; init; }
+        public required string Title { get; init; }
+        public ProficiencyLevel Level { get; init; }
+        public PublicationStatus Status { get; init; }
+        public Guid Revision { get; init; }
+        public Guid? RequestId { get; init; }
+        public int? Round { get; init; }
+
+        public AdminReviewQueueItem ToItem() => new(VersionId, CourseId, VersionNumber, Title, Level.ToString(),
+            Status.ToString(), Revision, RequestId, Round, RequestId.HasValue ? "ReviewRequest" : "LegacyVersion");
+    }
+
+    private IQueryable<QueueRow> QueueRows()
+    {
+        var versions = db.CourseVersions.AsNoTracking()
+            .Where(c => c.Status == PublicationStatus.InReview || c.Status == PublicationStatus.Approved);
+        var rounds = db.ReviewRequests.AsNoTracking();
+        var latestRounds = rounds.Where(review =>
+            !rounds.Any(later => later.CourseVersionId == review.CourseVersionId && later.Round > review.Round));
+        return from version in versions
+               join review in latestRounds on version.Id equals review.CourseVersionId into latest
+               from review in latest.DefaultIfEmpty()
+               where (review == null && db.LegacyReviewEvidence.Any(e => e.CourseVersionId == version.Id))
+                   || (review != null && review.Revision == version.Revision
+                       && ((version.Status == PublicationStatus.InReview && review.Status == ReviewRequestStatus.Open
+                               && review.SubmittedRevision == version.Revision)
+                           || (version.Status == PublicationStatus.Approved && review.Status == ReviewRequestStatus.Approved
+                               && review.DecidedBy != null && review.DecidedBy == version.ReviewerId)))
+               select new QueueRow
+               {
+                   VersionId = version.Id,
+                   CourseId = version.CourseId,
+                   VersionNumber = version.Number,
+                   Title = version.Title,
+                   Level = version.Level,
+                   Status = version.Status,
+                   Revision = version.Revision,
+                   RequestId = (Guid?)review!.Id,
+                   Round = (int?)review.Round
+               };
+    }
 
     public async Task<AdminReviewQueuePage> ListAsync(AdminReviewQueueFilter filter, CancellationToken ct)
     {
-        var query = Eligible();
+        var query = QueueRows();
         if (filter.Status.HasValue)
             query = query.Where(c => c.Status == filter.Status.Value);
         var total = await query.CountAsync(ct);
         // Order before Skip/Take; Id breaks ties even under case-insensitive SQL collation.
-        var rows = await query.OrderBy(c => c.Title).ThenBy(c => c.Id)
+        var rows = await query.OrderBy(c => c.Title).ThenBy(c => c.VersionId)
             .Skip((filter.Page - 1) * filter.PageSize).Take(filter.PageSize)
-            .Select(c => new { c.Id, c.CourseId, c.Number, c.Title, c.Level, c.Status, c.Revision })
             .ToListAsync(ct);
-        var items = rows.Select(c => new AdminReviewQueueItem(c.Id, c.CourseId, c.Number,
-            c.Title, c.Level.ToString(), c.Status.ToString(), c.Revision, null, null, "LegacyVersion")).ToArray();
+        var items = rows.Select(c => c.ToItem()).ToArray();
         var totalPages = total / filter.PageSize + (total % filter.PageSize == 0 ? 0 : 1);
         return new AdminReviewQueuePage(items, total, filter.Page, filter.PageSize, totalPages);
     }
 
-    public async Task<AdminReviewDetail?> DetailAsync(Guid versionId, CancellationToken ct)
+    public async Task<AdminReviewQueueItem?> FindItemAsync(Guid versionId, CancellationToken ct) =>
+        (await QueueRows().SingleOrDefaultAsync(c => c.VersionId == versionId, ct))?.ToItem();
+
+    public async Task<AdminReviewDetail?> DetailAsync(AdminReviewQueueItem item, CancellationToken ct)
     {
-        // Single SQL statement: the version revision and nested content come from
-        // the same read. There is no historical content snapshot in M0.
-        var version = await Eligible().Where(c => c.Id == versionId)
+        // Recheck the selection in the statement that reads the nested content.
+        var matchingRows = QueueRows().Where(row => row.VersionId == item.CourseVersionId
+            && row.Revision == item.Revision && row.RequestId == item.ReviewRequestId);
+        var version = await db.CourseVersions.AsNoTracking()
+            .Where(c => c.Id == item.CourseVersionId && c.Revision == item.Revision && matchingRows.Any())
             .Include(c => c.Sections).ThenInclude(s => s.Lessons).ThenInclude(l => l.Blocks).ThenInclude(b => b.Exercise)
             .Include(c => c.Topics).AsSingleQuery().SingleOrDefaultAsync(ct);
         if (version is null) return null;
-        var item = new AdminReviewQueueItem(version.Id, version.CourseId, version.Number,
-            version.Title, version.Level.ToString(), version.Status.ToString(), version.Revision, null, null, "LegacyVersion");
         return new AdminReviewDetail(item, CourseUseCases.ToDto(version), version.ReviewerId);
     }
 }

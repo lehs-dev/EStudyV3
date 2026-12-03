@@ -44,7 +44,12 @@ jobs:
           done
           test "$ready" = 1
           dotnet ef database update --project src/EStudy.Infrastructure --startup-project src/EStudy.Api --context StudyDbContext --configuration Release --no-build
-          python tests/uc26_admin_queue.py --sql-container "$container" --database EStudyM0UC26
+          python tests/uc26_admin_queue.py --sql-container "$container" --database EStudyM0UC26 --screenshot-dir "$RUNNER_TEMP/uc26-admin"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: uc26-admin-actual-api
+          path: ${{ runner.temp }}/uc26-admin/*.png
+          if-no-files-found: error
       - name: M0 smoke regression (separate database)
         shell: bash
         run: |

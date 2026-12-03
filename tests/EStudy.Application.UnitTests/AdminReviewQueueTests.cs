@@ -19,7 +19,7 @@ public sealed class AdminReviewQueueTests
         var queue = new AdminReviewQueue(store);
         var actor = ActorWith(permission);
         Assert.Equal(403, (await Assert.ThrowsAsync<UseCaseException>(() => queue.ListAsync(actor, null, 1, 20, default))).Status);
-        Assert.Equal(403, (await Assert.ThrowsAsync<UseCaseException>(() => queue.DetailAsync(actor, Guid.NewGuid(), Guid.NewGuid(), default))).Status);
+        Assert.Equal(403, (await Assert.ThrowsAsync<UseCaseException>(() => queue.DetailAsync(actor, Guid.NewGuid(), Guid.NewGuid(), null, default))).Status);
         Assert.Equal(0, store.Calls);
     }
 
@@ -79,9 +79,34 @@ public sealed class AdminReviewQueueTests
         var item = new AdminReviewQueueItem(id, Guid.NewGuid(), 1, "Course", "A1", "InReview", revision, null, null, "LegacyVersion");
         var content = new CourseDto(id, item.CourseId, item.Title, item.Level, item.Status, revision, null, []);
         store.Detail = new AdminReviewDetail(item, content, null);
-        Assert.Equal(store.Detail, await queue.DetailAsync(actor, id, revision, default));
-        Assert.Equal(409, (await Assert.ThrowsAsync<UseCaseException>(() => queue.DetailAsync(actor, id, Guid.NewGuid(), default))).Status);
-        Assert.Equal(404, (await Assert.ThrowsAsync<UseCaseException>(() => queue.DetailAsync(actor, Guid.NewGuid(), revision, default))).Status);
+        Assert.Equal(store.Detail, await queue.DetailAsync(actor, id, revision, null, default));
+        Assert.Equal(409, (await Assert.ThrowsAsync<UseCaseException>(() => queue.DetailAsync(actor, id, Guid.NewGuid(), null, default))).Status);
+        Assert.Equal(404, (await Assert.ThrowsAsync<UseCaseException>(() => queue.DetailAsync(actor, Guid.NewGuid(), revision, null, default))).Status);
+        Assert.Equal(1, store.ContentReads);
+    }
+
+    [Fact]
+    public async Task DurableDetailRequiresCurrentRoundBeforeReadingContent()
+    {
+        var store = new Queries();
+        var queue = new AdminReviewQueue(store);
+        var actor = ActorWith(Permissions.AdminAccess, Permissions.Review);
+        var id = Guid.NewGuid();
+        var revision = Guid.NewGuid();
+        var request = Guid.NewGuid();
+        var item = new AdminReviewQueueItem(id, Guid.NewGuid(), 1, "Course", "A1", "InReview", revision, request, 2, "ReviewRequest");
+        var content = new CourseDto(id, item.CourseId, item.Title, item.Level, item.Status, revision, null, []);
+        store.Detail = new AdminReviewDetail(item, content, null);
+
+        var missing = await Assert.ThrowsAsync<UseCaseException>(() => queue.DetailAsync(actor, id, revision, null, default));
+        Assert.Equal("content.review_request_required", missing.Code);
+        Assert.Equal(404, (await Assert.ThrowsAsync<UseCaseException>(() => queue.DetailAsync(actor, id, revision, Guid.NewGuid(), default))).Status);
+        Assert.Equal(0, store.ContentReads);
+        Assert.Equal(store.Detail, await queue.DetailAsync(actor, id, revision, request, default));
+
+        store.ContentChanged = true;
+        Assert.Equal("content.stale_revision", (await Assert.ThrowsAsync<UseCaseException>(
+            () => queue.DetailAsync(actor, id, revision, request, default))).Code);
     }
 
     private sealed class Queries : IAdminReviewQueries
@@ -89,6 +114,8 @@ public sealed class AdminReviewQueueTests
         public int Calls { get; private set; }
         public AdminReviewQueueFilter? Filter { get; private set; }
         public AdminReviewDetail? Detail { get; set; }
+        public int ContentReads { get; private set; }
+        public bool ContentChanged { get; set; }
 
         public Task<AdminReviewQueuePage> ListAsync(AdminReviewQueueFilter filter, CancellationToken ct)
         {
@@ -97,10 +124,17 @@ public sealed class AdminReviewQueueTests
             return Task.FromResult(new AdminReviewQueuePage([], 0, filter.Page, filter.PageSize, 0));
         }
 
-        public Task<AdminReviewDetail?> DetailAsync(Guid versionId, CancellationToken ct)
+        public Task<AdminReviewQueueItem?> FindItemAsync(Guid versionId, CancellationToken ct)
         {
             Calls++;
-            return Task.FromResult(Detail?.Item.CourseVersionId == versionId ? Detail : null);
+            return Task.FromResult(Detail?.Item.CourseVersionId == versionId ? Detail.Item : null);
+        }
+
+        public Task<AdminReviewDetail?> DetailAsync(AdminReviewQueueItem item, CancellationToken ct)
+        {
+            Calls++;
+            ContentReads++;
+            return Task.FromResult(!ContentChanged && Detail?.Item == item ? Detail : null);
         }
     }
 }

@@ -20,7 +20,7 @@ M = Must, S = Should, C = Could. Partial = starter subset; Planned = no implemen
 | FR-14 | Section/lesson/block builder | M | 19,20 | 008–011 | Partial. UC-19 merged (PR #13), with a SQL reorder regression. UC-20 merged (PR #18) with instruction blocks and MCQ/fill-blank/typing; [PR #26 follow-up](../delivery/uc19-20-regression.md) fixes reorder, malformed-answer validation and SQL fixtures; behavior commit `5852e827` verified by 159 xUnit tests and six SQL/Mailpit jobs. Pending integration; this does not claim completion of other authoring or learning-engine UCs. |
 | FR-15 | Media management | S | 21 | 017 | Planned |
 | FR-16 | Preview mode | M | 22 | 011,037 | Partial: Studio shows a visual preview. Shared learner renderer and evaluator pending. |
-| FR-17 | Review lifecycle | M | 23,26,27 | 012,018,045–047 | Partial: starter submit/queue/approve/return/publish. Durable review rounds, scoped queue/detail and decision history/audit pending. |
+| FR-17 | Review lifecycle | M | 23,26,27 | 012,018,045–047 | Partial: ReviewRequest và submission audit đã lưu. Queue và detail theo vòng/revision đã qua SQL/HTTP/Chromium. Independent publication, contributor provenance và decision audit đang chờ tích hợp. [UC-26](../delivery/uc26-admin-queue.md#candidate-hợp-nhất) |
 | FR-18 | Versioning, supersession và emergency takedown | M/S | 24 | 014–016 | Partial: published immutable, branch/archive planned |
 | FR-19 | Teacher-scoped course aggregate analytics | S | 25 | 052 | Planned |
 | FR-20 | Dynamic role management, suspension và Admin MFA | M | 28 | AUTH-001–012 | Partial trên main. Có DB role grants, local seed và account-state kiểm tra ở login/requests. Role mutation, audit, suspend/reinstate và MFA là release gates |

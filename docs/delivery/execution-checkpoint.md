@@ -12,7 +12,7 @@
 - **Integrated** — #52 tại `2cabf2b3bac8441bc7087887451f194e46c95722`. P-12 bao phủ phạm vi AI architecture-only của #34. Đã giữ policy trực tiếp của chủ dự án về Teacher activation/reissue/recovery còn chờ duyệt.
 - **Pending** — threshold override cần quyền scoring và UC-30. Emergency block cần content lifecycle. RBAC mutation/suspend cần catalogue và MFA proof, activation/reissue/recovery chờ quyết định riêng.
 - **Verified local** — role inventory #20 tại `394ef18`. 287 xUnit, HTTP/SQL và Chromium 390/1280 px. [UC-28](uc28-role-inventory.md)
-- **Tiếp theo** — hợp nhất review rounds/queue từ `35f40379be36c6c5f11d0a4baadec5bc21bbc3e5` và kiểm schema chung. Durable round detail, independent publish và takedown là các gate tiếp theo.
+- **Verified** — candidate `42f0759` đạt 7/7 workflow sau sửa nhầm artifact. [Verify](https://github.com/lehs-dev/EStudyV3/actions/runs/47193102597)
 
 ## Resume local
 
@@ -22,4 +22,4 @@ Compose project `estudy-demo-20261204` dùng SQL Server/Mailpit riêng. Mỗi su
 
 Đã ghép `35f40379be36c6c5f11d0a4baadec5bc21bbc3e5` vào cùng candidate. Resolve `App.tsx`, DI, fixture Session và docs; giữ Preview, role inventory và Hint/Reveal. [Kiểm chứng review baseline](verification.md#review-rounds-và-admin-queue-hợp-nhất)
 
-SQL/HTTP UC-23 fresh + populated historical, Studio smoke và UC-26 Chromium đạt local. 304 xUnit, Release/TS build và EF drift đạt. Kiểm nâng cấp chéo DB có dữ liệu learning/review đang chạy. Tiếp theo nối hàng chờ/chi tiết UC-26 với đúng `ReviewRequest` đang hiệu lực, dùng documented legacy evidence cho bản chưa có round. Approval độc lập đầy đủ, publication switch và emergency access còn mở.
+UC-23 fresh/populated historical, Studio smoke và UC-26 đã qua SQL Server/HTTP/Chromium. Nâng cấp chéo learning/review và lặp script idempotent giữ dữ liệu cả hai chiều. UC-26 hiện đọc đúng round/revision, legacy cần evidence. 305 xUnit và build Release/TypeScript đạt. Tiếp theo triển khai C03 independent publish và kiểm tích hợp retention #48/#50/#33; publication switch, takedown và quyền Teacher liên quan còn mở.
