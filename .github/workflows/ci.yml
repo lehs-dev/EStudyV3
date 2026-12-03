@@ -13,6 +13,26 @@ jobs:
       - run: dotnet test EStudy.slnx -c Release --no-build
       - run: dotnet tool restore
       - run: dotnet ef migrations has-pending-model-changes --project src/EStudy.Infrastructure --startup-project src/EStudy.Api --context StudyDbContext --configuration Release --no-build
+      - name: UC-28 HTTP permission checks (isolated SQL Server)
+        shell: bash
+        run: |
+          set -euo pipefail
+          export MSSQL_SA_PASSWORD="Aa1!$(openssl rand -hex 20)"
+          export ConnectionStrings__StudyDb="Server=localhost,1433;Database=EStudyM0UC28;User Id=sa;Password=${MSSQL_SA_PASSWORD};Encrypt=True;TrustServerCertificate=True"
+          trap 'docker compose down -v' EXIT
+          docker compose up -d sqlserver mailpit
+          container="$(docker compose ps -q sqlserver)"
+          ready=0
+          for attempt in {1..60}; do
+            if docker exec "$container" sh -c 'export SQLCMDPASSWORD="$MSSQL_SA_PASSWORD"; /opt/mssql-tools18/bin/sqlcmd -S localhost -U sa -C -b -Q "SELECT 1"' >/dev/null 2>&1; then
+              ready=1
+              break
+            fi
+            sleep 2
+          done
+          test "$ready" = 1
+          dotnet ef database update --project src/EStudy.Infrastructure --startup-project src/EStudy.Api --context StudyDbContext --configuration Release --no-build
+          python3 tests/uc28_role_inventory.py --sql-container "$container" --database EStudyM0UC28
   frontend:
     runs-on: ubuntu-latest
     defaults:
