@@ -1,0 +1,230 @@
+"""UC-26 real HTTP + SQL Server + Chromium Admin (fresh isolated database only)."""
+import argparse
+from contextlib import contextmanager
+from http import HTTPStatus
+import os
+import subprocess
+import tempfile
+import time
+from urllib.error import URLError
+from urllib.request import urlopen
+from uuid import uuid4
+
+from playwright.sync_api import sync_playwright, expect
+from m0_workflow import ROOT, Session, confirm_registration, require_isolated_db, run_api, seed_roles
+from uc01_registration import credentials, register, sql
+
+ADMIN = "/admin/courses"
+QUEUE = ADMIN + "/queue"
+STUDIO = "/studio/courses"
+
+
+def route(course):
+    return f"{ADMIN}/{course['id']}/review-detail?revision={course['revision']}"
+
+
+def version(session, title, submit=True):
+    course = session.post(STUDIO, {"title": title, "level": "A1"})
+    course = session.post(f"{STUDIO}/{course['id']}/lessons", {
+        "revision": course["revision"], "title": "Fixture lesson", "instruction": "UC26 read-only content."
+    })
+    return session.post(f"{STUDIO}/{course['id']}/submit", {"revision": course["revision"]}) if submit else course
+
+
+@contextmanager
+def vite():
+    with tempfile.TemporaryFile() as log:
+        process = subprocess.Popen(["npm", "run", "dev"], cwd=ROOT / "client",
+                                   stdout=log, stderr=subprocess.STDOUT, start_new_session=True)
+        try:
+            deadline = time.monotonic() + 45
+            while time.monotonic() < deadline and process.poll() is None:
+                try:
+                    with urlopen("http://localhost:5173", timeout=2) as response:
+                        if response.status == 200:
+                            break
+                except (URLError, TimeoutError):
+                    time.sleep(0.2)
+            else:
+                log.seek(0)
+                print(log.read().decode(errors="replace"))
+                raise RuntimeError("Vite failed to become ready.")
+            yield
+        finally:
+            if process.poll() is None:
+                import signal
+                os.killpg(process.pid, signal.SIGTERM)
+                try:
+                    process.wait(timeout=10)
+                except subprocess.TimeoutExpired:
+                    os.killpg(process.pid, signal.SIGKILL)
+                    process.wait()
+
+
+def revoke(options, permission):
+    assert permission in {"content.review", "admin.access", "content.approve", "content.publish"}
+    sql(options.sql_container, options.database, f"""
+        DELETE claim FROM dbo.AspNetRoleClaims claim
+        JOIN dbo.AspNetRoles role ON role.Id=claim.RoleId
+        WHERE role.NormalizedName='CONTENTADMIN' AND claim.ClaimType='permission'
+          AND claim.ClaimValue='{permission}';
+        IF @@ROWCOUNT <> 1 THROW 51000, 'Expected one fixture grant.', 1;
+    """)
+
+
+def assert_denied(session, detail, status=HTTPStatus.FORBIDDEN):
+    session.request(QUEUE, status)
+    session.request(detail, status)
+    session.request(ADMIN, status)
+
+
+def verify(options, env):
+    url = "http://localhost:5080"
+    guest, creator, admin, learner = [Session(url) for _ in range(4)]
+    creator_login, admin_login, learner_login = [credentials() for _ in range(3)]
+    missing = f"{ADMIN}/{uuid4()}/review-detail?revision={uuid4()}"
+    assert_denied(guest, missing, HTTPStatus.UNAUTHORIZED)
+    for session, login in ((creator, creator_login), (admin, admin_login), (learner, learner_login)):
+        register(session, login)
+        session.post("/auth/confirm-email", confirm_registration(session, login), HTTPStatus.NO_CONTENT)
+        session.post("/auth/login", login, HTTPStatus.NO_CONTENT)
+    seed_roles(env, creator_login["email"], admin_login["email"])
+    assert_denied(learner, missing)
+    assert_denied(creator, missing)
+    assert admin.request(QUEUE) == {"items": [], "total": 0, "page": 1, "pageSize": 20, "totalPages": 0}
+    for query in ("page=0", "page=-1", "page=1000001", "pageSize=0", "pageSize=51", "status=Published"):
+        admin.request(f"{QUEUE}?{query}", HTTPStatus.BAD_REQUEST)
+
+    draft = version(creator, "UC26 hidden draft", False)
+    pending = version(creator, "A UC26 pending")
+    approved = version(creator, "B UC26 approved")
+    approved = admin.post(f"{ADMIN}/{approved['id']}/approve", {"revision": approved["revision"]})
+    ties = [version(creator, "C UC26 tie") for _ in range(20)]
+    # 22 eligible versions, same-title rows intentionally straddle pages.
+    full = admin.request(f"{QUEUE}?pageSize=50")
+    first = admin.request(f"{QUEUE}?pageSize=20&page=1")
+    last = admin.request(f"{QUEUE}?pageSize=20&page=2")
+    after = admin.request(f"{QUEUE}?pageSize=20&page=3")
+    assert first["total"] == last["total"] == after["total"] == 22
+    assert first["totalPages"] == last["totalPages"] == after["totalPages"] == 2
+    assert len(first["items"]) == 20 and len(last["items"]) == 2
+    assert after["items"] == [] and after["page"] == 3
+    assert first["items"] + last["items"] == full["items"]
+    assert full == admin.request(f"{QUEUE}?pageSize=50")
+    ids = [row["courseVersionId"] for row in full["items"]]
+    assert len(set(ids)) == 22
+    assert set(ids) == {pending["id"], approved["id"], *(c["id"] for c in ties)}
+    assert ids[:2] == [pending["id"], approved["id"]]
+    assert all(row["round"] is None and row["reviewRequestId"] is None
+               and row["provenance"] == "LegacyVersion" and "lessons" not in row for row in full["items"])
+    assert admin.request(QUEUE + "?status=Approved")["total"] == 1
+    assert admin.request(QUEUE + "?status=InReview")["total"] == 21
+    admin.request(route(draft), HTTPStatus.NOT_FOUND)
+    admin.request(missing, HTTPStatus.NOT_FOUND)
+
+    detail = admin.request(route(pending))
+    assert detail["content"] == pending
+    assert detail["item"]["courseVersionId"] == pending["id"] and detail["item"]["round"] is None
+    assert detail["reviewerId"] is None
+    assert admin.request(route(approved))["reviewerId"] == admin.request("/auth/me")["id"]
+    assert admin.request(route(pending)) == detail
+    admin.post(route(pending), {}, HTTPStatus.METHOD_NOT_ALLOWED)
+    admin.post(QUEUE, {}, HTTPStatus.METHOD_NOT_ALLOWED)
+    admin.post(f"{STUDIO}/{pending['id']}/lessons", {
+        "revision": pending["revision"], "title": "Unauthorized", "instruction": "No"
+    }, HTTPStatus.FORBIDDEN)
+    assert admin.request(route(pending)) == detail
+    # Legacy return/edit/resubmit has no durable old snapshot. Never fabricate
+    # a round or show edited content for the old revision.
+    returned = admin.post(f"{ADMIN}/{pending['id']}/return", {
+        "revision": pending["revision"], "note": "Add one more lesson."
+    })
+    admin.request(route(pending), HTTPStatus.NOT_FOUND)
+    updated = creator.post(f"{STUDIO}/{pending['id']}/lessons", {
+        "revision": returned["revision"], "title": "Second lesson", "instruction": "Actual new content."
+    })
+    resubmitted = creator.post(f"{STUDIO}/{pending['id']}/submit", {"revision": updated["revision"]})
+    admin.request(route(pending), HTTPStatus.CONFLICT, code="content.stale_revision")
+    fresh = admin.request(route(resubmitted))
+    assert fresh["content"] == resubmitted and fresh["item"]["round"] is None
+    assert len(fresh["content"]["lessons"]) == 2
+
+    # Verify the two grants independently using the SAME existing cookie.
+    revoke(options, "admin.access")
+    assert_denied(admin, route(resubmitted))
+    assert "content.review" in admin.request("/auth/me")["permissions"]
+    seed_roles(env, creator_login["email"], admin_login["email"])
+    revoke(options, "content.approve")
+    revoke(options, "content.publish")
+    assert admin.request(route(resubmitted)) == fresh
+    assert set(admin.request("/auth/me")["permissions"]) == {"admin.access", "content.review"}
+    print("PASS: SQL/HTTP eligibility, pagination, legacy freshness, two grants and read-only API", flush=True)
+
+    with vite(), sync_playwright() as playwright:
+        browser = playwright.chromium.launch()
+        page = browser.new_page(viewport={"width": 1280, "height": 900})
+        page.goto("http://localhost:5173")
+        page.get_by_role("button", name="Đăng nhập", exact=True).click()
+        dialog = page.get_by_role("dialog")
+        dialog.get_by_label("Email", exact=True).fill(admin_login["email"])
+        dialog.get_by_label("Mật khẩu", exact=True).fill(admin_login["password"])
+        dialog.locator("form").get_by_role("button", name="Đăng nhập", exact=True).click()
+        expect(dialog).not_to_be_visible()
+        navigation = page.get_by_role("button", name="Admin · Kiểm duyệt", exact=True)
+        expect(navigation).to_be_visible()
+        navigation.click()
+        queue = page.get_by_role("region", name="Hàng chờ kiểm duyệt")
+        expect(queue).to_be_visible()
+        expect(queue.get_by_role("status")).to_contain_text("22 nội dung · Trang 1/2")
+        queue.get_by_role("button", name="Trang sau").click()
+        expect(queue.get_by_role("status")).to_contain_text("Trang 2/2")
+        expect(queue.get_by_role("button", name="Trang sau")).to_be_disabled()
+        queue.get_by_role("button", name="Trang trước").click()
+        expect(queue.get_by_role("status")).to_contain_text("Trang 1/2")
+        queue.get_by_label("Trạng thái").select_option("Approved")
+        expect(queue.get_by_role("status")).to_contain_text("1 nội dung")
+        queue.get_by_role("button", name="Xem chi tiết B UC26 approved").click()
+        detail = page.get_by_role("article", name="Chi tiết kiểm duyệt chỉ đọc")
+        expect(detail).to_contain_text("Đã duyệt · chờ xuất bản")
+        expect(detail).to_contain_text("UC26 read-only content.")
+        expect(detail.locator("input, textarea, select, form, button")).to_have_count(0)
+        expect(page.get_by_role("button", name="Xuất bản", exact=True)).to_have_count(0)
+        queue.get_by_label("Trạng thái").select_option("InReview")
+        expect(queue.get_by_role("status")).to_contain_text("21 nội dung")
+        queue.get_by_role("button", name="Xem chi tiết A UC26 pending").click()
+        expect(detail).to_contain_text("Actual new content.")
+        expect(detail).to_contain_text("Dữ liệu legacy")
+        expect(page.get_by_role("button", name="Phê duyệt", exact=True)).to_have_count(0)
+        expect(detail.locator("input, textarea, select, form, button")).to_have_count(0)
+        # UC-27 M0 return remains permitted by content.review; it is not part
+        # of the read-only detail article.
+        expect(page.get_by_role("region", name="Quyết định kiểm duyệt M0").get_by_role("button", name="Trả lại")).to_be_visible()
+        revoke(options, "content.review")
+        assert_denied(admin, route(resubmitted))
+        assert set(admin.request("/auth/me")["permissions"]) == {"admin.access"}
+        page.get_by_role("button", name="Làm mới hàng chờ", exact=True).click()
+        expect(navigation).to_have_count(0)
+        expect(detail).to_have_count(0)
+        expect(queue).to_have_count(0)
+        browser.close()
+    print("PASS: real Chromium Admin pagination/filter/read-only detail and grant revocation on existing cookie", flush=True)
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--sql-container", required=True)
+    parser.add_argument("--database", required=True)
+    options = parser.parse_args()
+    if not __debug__ or not os.environ.get("ConnectionStrings__StudyDb"):
+        raise SystemExit("Enable assertions and configure isolated migrated SQL Server.")
+    env = os.environ | {"ASPNETCORE_ENVIRONMENT": "Development", "DOTNET_ENVIRONMENT": "Development",
+                        "Logging__LogLevel__Default": "Warning"}
+    require_isolated_db(env, options.database)
+    with tempfile.TemporaryDirectory() as keys:
+        env["DataProtection__KeysPath"] = keys
+        with run_api("http://localhost:5080", env):
+            verify(options, env)
+
+
+if __name__ == "__main__":
+    main()
