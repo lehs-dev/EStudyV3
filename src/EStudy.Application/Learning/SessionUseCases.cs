@@ -164,8 +164,7 @@ public sealed class SessionUseCases(
 
     private async Task<SessionDto> ObserveAsync(Session session, CancellationToken ct)
     {
-        if (session.AutoPauseIfIdle(clock.GetUtcNow(), Guid.NewGuid()))
-            await unitOfWork.CommitAsync(ct);
+        await SessionIdleGuard.ObserveAsync(session, clock.GetUtcNow(), unitOfWork, ct);
         return ToDto(session);
     }
 

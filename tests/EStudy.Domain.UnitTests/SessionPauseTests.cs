@@ -73,6 +73,32 @@ public sealed class SessionPauseTests
         Assert.Equal(Now.AddSeconds(10), session.EndedAt);
     }
 
+    [Fact]
+    public void AcceptedActivityMovesDeadlineButPollDoesNot()
+    {
+        var session = Create();
+        var revision = Guid.NewGuid();
+        session.RecordAcceptedActivity(Now.AddSeconds(90), revision);
+        Assert.Equal(revision, session.Revision);
+        Assert.Equal(Now.AddSeconds(90), session.LastActivityAt);
+        Assert.False(session.AutoPauseIfIdle(Now.AddSeconds(120), Guid.NewGuid()));
+        Assert.Equal(Now.AddSeconds(90), session.LastActivityAt);
+        Assert.True(session.AutoPauseIfIdle(Now.AddSeconds(210), Guid.NewGuid()));
+        Assert.Throws<DomainException>(() => session.RecordAcceptedActivity(Now.AddSeconds(211), Guid.NewGuid()));
+        Assert.Equal(Now.AddSeconds(90), session.LastActivityAt);
+        Assert.Equal(Now.AddSeconds(210), session.PausedAt);
+    }
+
+    [Fact]
+    public void ExpiredActivityCannotRefreshBeforeGuard()
+    {
+        var session = Create();
+        var revision = session.Revision;
+        Assert.Throws<DomainException>(() => session.RecordAcceptedActivity(Now.AddSeconds(120), Guid.NewGuid()));
+        Assert.Equal(revision, session.Revision);
+        Assert.Equal(Now, session.LastActivityAt);
+    }
+
     private static Session Create() => Session.Create(Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid(),
         Guid.NewGuid(), SessionMode.Test, "Greetings", "Say hello", "key", "hash", 80m, Guid.NewGuid(), Now);
 }

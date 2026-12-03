@@ -110,6 +110,17 @@ public sealed class Session
         return true;
     }
 
+    // Call only after a learning action is accepted, using the same
+    // server timestamp as the idle guard. A read/poll/replayed key must
+    // never call this method.
+    public void RecordAcceptedActivity(DateTimeOffset now, Guid revision)
+    {
+        if (Status != SessionStatus.Active || now - LastActivityAt >= IdleLimit)
+            throw new DomainException("learning.session_paused", "Resume the session before recording learning activity.");
+        SetRevision(revision, now);
+        if (now > LastActivityAt) LastActivityAt = now;
+    }
+
     private void PauseAt(DateTimeOffset pausedAt, DateTimeOffset observedAt, Guid revision)
     {
         SetRevision(revision, observedAt < pausedAt ? pausedAt : observedAt);

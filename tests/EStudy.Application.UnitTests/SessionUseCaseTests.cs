@@ -394,7 +394,7 @@ public sealed class SessionUseCaseTests
         return Convert.ToHexString(sha.ComputeHash(System.Text.Encoding.UTF8.GetBytes($"{lessonId:D}|{mode}|{forceNew}"))).ToLowerInvariant();
     }
 
-    private static SessionUseCases Service(Store store, TimeProvider? clock = null) => new(store, store, store, store, store, clock ?? TimeProvider.System, new LearnerOnboarding(store));
+    private static SessionUseCases Service(Store store, TimeProvider? clock = null) => new(store, store, store, store, store, clock ?? new TestClock(Now), new LearnerOnboarding(store));
 
     private sealed class Store : ISessionRepository, ISessionQueries, IEnrollmentRepository, ICourseRepository, IUnitOfWork, ILearningProfileRepository
     {
