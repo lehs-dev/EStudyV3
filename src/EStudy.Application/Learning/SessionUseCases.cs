@@ -12,6 +12,7 @@ public sealed record SessionDto(
     string LessonTitle, string LessonInstruction, string Mode, string Status,
     int Cursor, decimal EffectivePassThreshold, string ThresholdSource,
     DateTimeOffset StartedAt, DateTimeOffset LastActivityAt,
+    DateTimeOffset? PausedAt = null, Guid Revision = default,
     int? SnapshotVersion = null, int ActivityCount = 0, SessionActivityDto? CurrentActivity = null,
     SessionModeSettingsDto? ModeSettings = null)
 {
@@ -24,7 +25,7 @@ public sealed record SessionDto(
             session.Id, session.EnrollmentId, session.CourseVersionId, session.LessonId,
             session.LessonTitle, session.LessonInstruction, session.Mode.ToString(), session.Status.ToString(),
             session.Cursor, session.EffectivePassThreshold, session.ThresholdSource.ToString(),
-            session.StartedAt, session.LastActivityAt, session.SnapshotVersion,
+            session.StartedAt, session.LastActivityAt, session.PausedAt, session.Revision, session.SnapshotVersion,
             legacy ? 1 : session.Activities.Count,
             legacy ? (session.Cursor == 0 ? SessionActivityDto.Legacy(session.LessonInstruction) : null)
                 : current is null ? null : SessionActivityDto.FromActivity(current),
@@ -113,7 +114,7 @@ public sealed class SessionUseCases(
         }
         var session = Session.CreateFromLesson(Guid.NewGuid(), enrollmentId, version!, lesson, sessionMode,
             key, payloadHash, DefaultPassThreshold, ThresholdSource.Global, Guid.NewGuid(), now);
-        if (open is not null) open.Abandon(now);
+        if (open is not null) open.Abandon(now, Guid.NewGuid());
         repository.Add(session);
         repository.AddRequest(SessionStartRequest.Create(Guid.NewGuid(), enrollmentId, key, session.Id, payloadHash, now));
         try { await unitOfWork.CommitAsync(ct); }
@@ -143,6 +144,15 @@ public sealed class SessionUseCases(
         catch (UseCaseException ex) when (ex.Code == "learning.request_key_conflict")
         {
             return await ResolveKeyConflict(enrollmentId, key, payloadHash, ct);
+        }
+        catch (UseCaseException ex) when (ex.Code == "learning.session_concurrent_update")
+        {
+            // A same-key restart may lose the old session revision race
+            // before SQL checks request-key uniqueness. Replay the winner
+            // only if the request key and fingerprint match.
+            if (await repository.FindRequestAsync(enrollmentId, key, ct) is not null)
+                return await ResolveKeyConflict(enrollmentId, key, payloadHash, ct);
+            throw;
         }
         return ToDto(session);
     }

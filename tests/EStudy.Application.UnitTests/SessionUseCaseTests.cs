@@ -335,6 +335,8 @@ public sealed class SessionUseCaseTests
         Assert.Equal(blocks[1].Payload, saved.Activities[1].Payload);
         Assert.Equal(1, dto.SnapshotVersion);
         Assert.Equal(4, dto.ActivityCount);
+        Assert.Equal(saved.Revision, dto.Revision);
+        Assert.Null(dto.PausedAt);
         Assert.Equal(120, dto.ModeSettings!.IdleTimeoutSeconds);
         Assert.Equal("LatestValidFinal", dto.ModeSettings.AttemptSelection);
         Assert.Equal("Say hello", dto.CurrentActivity!.Payload.GetProperty("text").GetString());
@@ -353,6 +355,32 @@ public sealed class SessionUseCaseTests
         Assert.Equal(SessionStatus.Abandoned, saved.Status);
         Assert.Equal(4, saved.Activities.Count);
         Assert.Equal(blocks[1].Exercise!.AnswerJson, saved.Activities[1].AnswerJson);
+    }
+
+    [Theory]
+    [InlineData("fill-blank/1")]
+    [InlineData("typing/1")]
+    public void NonMcqProjectionDoesNotExposeAuthoredExtraProperties(string schema)
+    {
+        var course = CourseVersion.Create(Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid(), "Course", ProficiencyLevel.A1, Guid.NewGuid());
+        var lessonId = Guid.NewGuid();
+        course.AddLesson(lessonId, "Lesson", "Instruction", Guid.NewGuid(), null, Guid.NewGuid(), Guid.NewGuid());
+        var fill = schema == "fill-blank/1";
+        course.AddExercise(lessonId, fill ? ExerciseType.FillBlank : ExerciseType.Typing,
+            """{"prompt":"Say ___","expected":"LEAK","rubric":"LEAK","feedback":"LEAK"}""",
+            fill ? """{"acceptedAnswers":[["ANSWER_SECRET"]]}""" : """{"expected":"ANSWER_SECRET"}""",
+            "FEEDBACK_SECRET", 1, true, Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid());
+        var lesson = course.Lessons.Single();
+        var session = Session.CreateFromLesson(Guid.NewGuid(), Guid.NewGuid(), course, lesson, SessionMode.Test,
+            "key", "hash", 72m, ThresholdSource.Lesson, Guid.NewGuid(), Now);
+        var dto = SessionActivityDto.FromActivity(session.Activities[1]);
+        Assert.Equal(schema, dto.SchemaVersion);
+        Assert.Equal("Say ___", dto.Payload.GetProperty("prompt").GetString());
+        Assert.Single(dto.Payload.EnumerateObject());
+        Assert.DoesNotContain("LEAK", System.Text.Json.JsonSerializer.Serialize(dto));
+        Assert.DoesNotContain("SECRET", System.Text.Json.JsonSerializer.Serialize(dto));
+        Assert.Equal(72m, session.EffectivePassThreshold);
+        Assert.Equal(ThresholdSource.Lesson, session.ThresholdSource);
     }
 
     [Fact]

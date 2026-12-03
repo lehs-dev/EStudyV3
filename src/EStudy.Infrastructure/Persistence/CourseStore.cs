@@ -28,7 +28,11 @@ internal sealed class CourseStore(StudyDbContext db) : ICourseRepository, ICours
             // ones; the request scope ends here on every other path.
             var profileConflict = ex is DbUpdateConcurrencyException &&
                 ex.Entries.Any(e => e.Entity is EStudy.Domain.Learning.LearningProfile);
+            var sessionConflict = ex is DbUpdateConcurrencyException &&
+                ex.Entries.Any(e => e.Entity is EStudy.Domain.Learning.Session);
             db.ChangeTracker.Clear();
+            if (sessionConflict)
+                throw new UseCaseException(409, "learning.session_concurrent_update", "Refresh the session and retry.");
             if (profileConflict || IsUniqueViolation(ex, "PK_LearningProfiles"))
                 throw new UseCaseException(409, "profile.concurrent_update", "Reload profile before saving.");
             if (ex is DbUpdateConcurrencyException) throw new UseCaseException(409, "content.concurrent_update", "Refresh the course and retry.");

@@ -20,7 +20,7 @@ public sealed class Session
     public int? SnapshotVersion { get; private set; }
     public int? IdleTimeoutSeconds { get; private set; }
     public string? AttemptSelection { get; private set; }
-    public IReadOnlyList<SessionActivity> Activities => _activities.AsReadOnly();
+    public IReadOnlyList<SessionActivity> Activities => _activities.OrderBy(a => a.Position).ToList().AsReadOnly();
     public Guid Id { get; private set; }
     public Guid EnrollmentId { get; private set; }
     public Guid CourseVersionId { get; private set; }
@@ -107,13 +107,16 @@ public sealed class Session
     }
 
     // BR-025: starting over ends the open session; its history is kept.
-    public void Abandon(DateTimeOffset now)
+    public void Abandon(DateTimeOffset now, Guid revision)
     {
         if (!IsOpen)
             throw new DomainException("learning.session_not_open", "Only an open session can be abandoned.");
+        if (revision == Guid.Empty || revision == Revision)
+            throw new DomainException("learning.invalid_id", "A new revision is required.");
+        Revision = revision;
+        UpdatedAt = now < UpdatedAt ? UpdatedAt : now;
         Status = SessionStatus.Abandoned;
-        EndedAt = now;
-        UpdatedAt = now;
+        EndedAt = UpdatedAt;
         PausedAt = null;
     }
 

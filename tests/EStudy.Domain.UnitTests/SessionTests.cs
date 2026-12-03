@@ -49,7 +49,9 @@ public sealed class SessionTests
     {
         var session = Create();
         var at = Now.AddMinutes(5);
-        session.Abandon(at);
+        var revision = Guid.NewGuid();
+        session.Abandon(at, revision);
+        Assert.Equal(revision, session.Revision);
         Assert.Equal(SessionStatus.Abandoned, session.Status);
         Assert.Equal(at, session.EndedAt);
         Assert.Null(session.PausedAt);
@@ -60,8 +62,8 @@ public sealed class SessionTests
     public void AbandonTwiceThrows()
     {
         var session = Create();
-        session.Abandon(Now);
-        var ex = Assert.Throws<DomainException>(() => session.Abandon(Now));
+        session.Abandon(Now, Guid.NewGuid());
+        var ex = Assert.Throws<DomainException>(() => session.Abandon(Now, Guid.NewGuid()));
         Assert.Equal("learning.session_not_open", ex.Code);
     }
 
