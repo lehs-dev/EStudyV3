@@ -107,6 +107,12 @@ def browser_check(login):
     print("PASS: real Chromium/API/SQL: view exact sense, IPA, missing audio, attribution, recall, add and reload persisted senses, logout")
 
 
+def assert_public_rights(entry):
+    assert (entry["source"], entry["licenseCode"], entry["attribution"]) == (
+        "Synthetic fixture", "test-only", "Fixture author")
+    assert "licenseEvidence" not in entry and "audioLicenseEvidence" not in entry
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--sql-container", required=True)
@@ -134,6 +140,14 @@ def main():
     reject_sql(container, database, f"INSERT retention.VocabularyEntries ({columns}) VALUES {sense(str(uuid4()), 'invalid', 'Missing license', '')}", [547])
     reject_sql(container, database, f"UPDATE retention.VocabularyEntries SET LicenseEvidence='' WHERE Id='{finance}'", [547])
     reject_sql(container, database, f"UPDATE retention.VocabularyEntries SET AudioUrl='/api/v1/media/{uuid4()}' WHERE Id='{finance}'", [547])
+    audio_url = f"/api/v1/media/{uuid4()}"
+    sql(container, database, f"""
+        UPDATE retention.VocabularyEntries
+        SET AudioUrl = '{audio_url}', AudioAccent = 'US', AudioSource = 'Synthetic audio',
+            AudioLicenseCode = 'test-only', AudioAttribution = 'Fixture speaker',
+            AudioLicenseEvidence = 'fixture-only audio evidence'
+        WHERE Id='{finance}';
+    """)
     print("PASS: SQL sense uniqueness and source/license/evidence/audio constraints")
 
     with tempfile.TemporaryDirectory() as keys:
@@ -160,9 +174,14 @@ def main():
             assert a.request("/vocabulary") == {"accountId": a_id, "items": [], "hasMore": False}
             found = a.request("/vocabulary/entries?" + urlencode({"q": "  BANK  "}))
             assert {x["id"] for x in found["items"]} == {finance, river}
-            assert all(x["licenseCode"] == "test-only" and x["licenseEvidence"] == "fixture-only evidence"
-                       and x["attribution"] == "Fixture author" and x["audioUrl"] is None for x in found["items"])
-            assert a.request("/vocabulary/entries/" + river)["meaning"] == "Synthetic river sense"
+            for entry in found["items"]:
+                assert_public_rights(entry)
+            river_detail = a.request("/vocabulary/entries/" + river)
+            assert_public_rights(river_detail)
+            assert river_detail["meaning"] == "Synthetic river sense" and river_detail["audioUrl"] is None
+            finance_detail = a.request("/vocabulary/entries/" + finance)
+            assert_public_rights(finance_detail)
+            assert finance_detail["audioUrl"] == audio_url and finance_detail["audioAttribution"] == "Fixture speaker"
             a.request("/vocabulary/entries/" + retired, HTTPStatus.NOT_FOUND, code="retention.entry_not_found")
             assert not a.request("/vocabulary/entries?q=missing")["items"]
             a.request("/vocabulary/entries?page=0", HTTPStatus.BAD_REQUEST, code="retention.invalid_page")
@@ -188,7 +207,10 @@ def main():
             b_row = b.post(add(finance), {"expectedAccountId": b_id})
             assert b_row["id"] != row["id"]
             assert b.request("/vocabulary")["items"][0]["item"] == b_row
-            assert a.request("/vocabulary")["items"][0]["item"] == row
+            own_item = a.request("/vocabulary")["items"][0]
+            assert own_item["item"] == row
+            assert_public_rights(own_item["entry"])
+            assert own_item["entry"]["audioAttribution"] == "Fixture speaker"
 
             # Verify the unique race at the provider, as well as a later
             # replay which must not reset a schedule already advanced by UC-11.

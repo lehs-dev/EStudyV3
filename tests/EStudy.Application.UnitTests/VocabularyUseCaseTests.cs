@@ -1,3 +1,4 @@
+using System.Text.Json;
 using EStudy.Application.Common;
 using EStudy.Application.Identity;
 using EStudy.Application.Retention;
@@ -80,7 +81,13 @@ public sealed class VocabularyUseCaseTests
         var service = Service(store);
         var page = await service.EntriesAsync(actor, "  BANK ", 1, default);
         Assert.Equal(2, page.Items.Count);
-        Assert.All(page.Items, e => Assert.NotEmpty(e.LicenseEvidence));
+        Assert.All(page.Items, entry =>
+        {
+            var payload = JsonSerializer.SerializeToElement(entry, JsonSerializerOptions.Web);
+            Assert.Equal("Fixture author", payload.GetProperty("attribution").GetString());
+            Assert.False(payload.TryGetProperty("licenseEvidence", out _));
+            Assert.False(payload.TryGetProperty("audioLicenseEvidence", out _));
+        });
         Assert.Empty((await service.EntriesAsync(actor, "missing", 1, default)).Items);
         Assert.Equal(400, (await Assert.ThrowsAsync<UseCaseException>(() => service.EntriesAsync(actor, "bank", 0, default))).Status);
         Assert.Equal(400, (await Assert.ThrowsAsync<UseCaseException>(() => service.EntriesAsync(actor, new string('x',201), 1, default))).Status);

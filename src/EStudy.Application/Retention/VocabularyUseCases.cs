@@ -7,8 +7,8 @@ namespace EStudy.Application.Retention;
 
 public sealed record VocabularyEntryDto(Guid Id, string LanguageCode, string SenseKey, string DisplayTerm, string NormalizedTerm,
     string Meaning, string? PartOfSpeech, string? Ipa, string? Example, string Source, string LicenseCode,
-    string Attribution, string LicenseEvidence, string? AudioUrl, string? AudioAccent, string? AudioSource, string? AudioLicenseCode,
-    string? AudioAttribution, string? AudioLicenseEvidence);
+    string Attribution, string? AudioUrl, string? AudioAccent, string? AudioSource, string? AudioLicenseCode,
+    string? AudioAttribution);
 
 public sealed record LearnerVocabularyDto(Guid Id, Guid EntryId, int Stage, DateTimeOffset DueAt,
     DateTimeOffset AddedAt, string PolicyVersion, bool IsSuspended, Guid Revision);
@@ -96,7 +96,7 @@ public sealed class VocabularyUseCases(IVocabularyRepository repository, IVocabu
 
     public static VocabularyEntryDto ToDto(VocabularyEntry entry) => new(entry.Id, entry.LanguageCode, entry.SenseKey,
         entry.DisplayTerm, entry.NormalizedTerm, entry.Meaning, entry.PartOfSpeech, entry.Ipa, entry.Example, entry.Source, entry.LicenseCode,
-        entry.Attribution, entry.LicenseEvidence, entry.AudioUrl, entry.AudioAccent, entry.AudioSource, entry.AudioLicenseCode, entry.AudioAttribution, entry.AudioLicenseEvidence);
+        entry.Attribution, entry.AudioUrl, entry.AudioAccent, entry.AudioSource, entry.AudioLicenseCode, entry.AudioAttribution);
     public static LearnerVocabularyDto ToDto(LearnerVocabulary item) => new(item.Id, item.EntryId, item.Stage,
         item.DueAt, item.AddedAt, item.PolicyVersion, item.IsSuspended, item.Revision);
 }

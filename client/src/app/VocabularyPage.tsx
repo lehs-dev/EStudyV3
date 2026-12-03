@@ -5,9 +5,9 @@ import { api, ApiError } from '../shared/api';
 type Entry = {
   id: string; displayTerm: string; languageCode: string; senseKey: string; meaning: string;
   partOfSpeech: string | null; ipa: string | null; example: string | null;
-  source: string; licenseCode: string; attribution: string; licenseEvidence: string;
+  source: string; licenseCode: string; attribution: string;
   audioUrl: string | null; audioAccent: string | null; audioSource: string | null;
-  audioLicenseCode: string | null; audioAttribution: string | null; audioLicenseEvidence: string | null;
+  audioLicenseCode: string | null; audioAttribution: string | null;
 };
 type Item = { id: string; entryId: string; stage: number; dueAt: string; addedAt: string; policyVersion: string; isSuspended: boolean; revision: string };
 type BankItem = { item: Item; entry: Entry | null };
