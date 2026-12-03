@@ -90,6 +90,9 @@ internal sealed class CourseStore(StudyDbContext db) : ICourseRepository, ICours
         // SQL Server default collation is case-insensitive; Contains maps to
         // a parameterized LIKE, so search text cannot inject a pattern.
         if (!string.IsNullOrWhiteSpace(filter.Search)) query = query.Where(c => c.Title.Contains(filter.Search!));
+        // Filter the version's own topics (not other versions of its course).
+        // Any translates to EXISTS, preserving one row per version.
+        if (filter.TopicSlug is { } slug) query = query.Where(c => c.Topics.Any(t => t.Slug == slug));
         var total = await query.CountAsync(ct);
         var page = Math.Clamp(filter.Page, 1, 1000);
         var rows = await query.OrderByDescending(c => c.PublishedAt).ThenBy(c => c.Id).Skip((page - 1) * pageSize).Take(pageSize)

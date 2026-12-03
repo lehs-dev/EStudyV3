@@ -133,7 +133,7 @@ api.MapGet("/auth/me", async (ClaimsPrincipal principal, IIdentityAccess identit
 {
     var actor = await GetActor(principal, identity, ct); return Results.Ok(new { actor.Id, actor.Permissions });
 }).RequireAuthorization();
-api.MapGet("/catalog", (string? level, string? q, int? page, CourseUseCases useCases, CancellationToken ct) => useCases.CatalogAsync(level, q, page ?? 1, ct));
+api.MapGet("/catalog", (string? level, string? q, string? topic, int? page, CourseUseCases useCases, CancellationToken ct) => useCases.CatalogAsync(level, q, page ?? 1, ct, topic));
 api.MapGet("/catalog/{id:guid}", (Guid id, CourseUseCases useCases, CancellationToken ct) => useCases.PreviewAsync(id, ct));
 var profile = api.MapGroup("/profile").RequireAuthorization();
 profile.MapGet("/options", async (HttpContext context, ClaimsPrincipal principal, IIdentityAccess identity, LearningProfileUseCases useCases, CancellationToken ct) =>
