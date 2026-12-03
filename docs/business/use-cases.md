@@ -49,9 +49,9 @@ Precondition, main flow, alternate/exception, postcondition (trạng thái cuố
 ## UC-07 — Trả lời câu hỏi
 **Actor:** Learner. **Trigger:** actor chọn trả lời câu hỏi. **Preconditions:** Session active, exercise thuộc snapshot.
 
-**Main flow / success outcome:** Validate answer, evaluate, ghi submission, trả feedback.
+**Main flow / success outcome:** Validate answer, chấm đáp án xác định bằng evaluator deterministic (BR-059), ghi submission, trả feedback; không phụ thuộc AI.
 
-**Exceptions / alternate:** Stale/duplicate key xử lý; AI pending. Khi lỗi không commit trạng thái dở dang. **Rules:** BR-021,059.
+**Exceptions / alternate:** Stale/duplicate key xử lý. Pending assessment do AI chỉ là thiết kế tương lai của UC-16, không thuộc M0–M7. Khi lỗi không commit trạng thái dở dang. **Rules:** BR-021,059.
 
 ## UC-08 — Hoàn thành bài
 **Actor:** Learner. **Trigger:** actor chọn hoàn thành bài. **Preconditions:** Session có mọi required activity.
@@ -110,11 +110,13 @@ Precondition, main flow, alternate/exception, postcondition (trạng thái cuố
 **Exceptions / alternate:** Duplicate day không tăng. Khi lỗi không commit trạng thái dở dang. **Rules:** BR-037–044.
 
 ## UC-16 — AI hỗ trợ
-**Actor:** Learner. **Trigger:** actor chọn ai hỗ trợ. **Preconditions:** Consent, quota.
+**Trạng thái: Hoãn (M0–M7), chỉ thiết kế kiến trúc tương lai.** Theo [P-12 và quyết định AI](../architecture/database/policies-rollout.md#54-ai--deferred-architecture-only-approved), FR-11 không có runtime trong các mốc hiện tại. Không triển khai provider/model SDK, migration/table, endpoint, worker/job, quota/consent AI hoặc UI AI; không tạo port giả định. Chỉ xem xét sau phê duyệt riêng. UC-07 và mọi đáp án xác định vẫn dùng evaluator deterministic, không LLM (BR-059).
 
-**Main flow / success outcome:** Gửi tối thiểu dữ liệu, trả feedback labeled.
+**Actor / trigger / preconditions (tương lai):** Learner chọn AI hỗ trợ; cần consent theo purpose và quota đã được duyệt.
 
-**Exceptions / alternate:** Timeout/pending, không chấm sai. Khi lỗi không commit trạng thái dở dang. **Rules:** BR-053–059.
+**Main flow / success outcome (tương lai):** Gửi tối thiểu dữ liệu; trả feedback có nhãn AI, rubric và model/policy version. Nội dung do AI tạo cần human review trước publish; không đổi đáp án published.
+
+**Exceptions / alternate (tương lai):** Timeout/pending/retry hoặc alternative, không tự chấm sai; không commit trạng thái dở dang. **Rules:** BR-053–058 hoãn tích hợp; BR-059 áp dụng hiện tại.
 
 ## UC-17 — Review/report
 **Actor:** Learner. **Trigger:** actor chọn review/report. **Preconditions:** Enroll để review.

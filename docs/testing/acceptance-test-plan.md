@@ -28,7 +28,7 @@
 | T-21 | two completion retries → one XP, progress consistent | BR-029,038 | SQL planned |
 | T-22 | learner A cannot review B vocab; due log dedup | BR-030–035 | planned |
 | T-23 | streak midnight/timezone and gap | BR-040–042 | planned |
-| T-24 | AI timeout leaves pending/no false wrong | BR-057 | planned |
+| T-24 | AI timeout leaves pending/no false wrong | BR-057 | Deferred beyond M0–M7; future AI approval required, not a current release gate |
 | T-25 | published snapshot stays unchanged across new version | BR-014,026 | planned |
 | T-26 | keyboard, mobile, error/empty/loading; no answer leak | NFR-02–04 | E2E planned |
 | T-27 | report reason, unpublish audit, creator aggregate privacy | BR-050–052 | planned |

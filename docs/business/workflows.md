@@ -50,4 +50,4 @@ Single SaveChanges for starter content. Target lesson completion: record session
 - Return missing reason: reject; no partial state. Self review: reject even with Admin permission. Stale revision: 409 refresh.
 - Offline retry: reuse original key; payload mismatch 409. No duplicate XP. DB failure: do not show success.
 - Timezone change: new study days only, maintain historical dates. SRS due UTC; rating not accepted from other account.
-- AI unavailable: retryable state, no false incorrect mark; quota charged per documented successful/attempt policy to be approved.
+- Future AI integration only (UC-16 deferred beyond M0–M7): AI unavailable → retryable state, no false incorrect mark; quota charged per P-12 policy to be approved. Deterministic grading remains independent.
