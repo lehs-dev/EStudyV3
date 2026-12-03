@@ -1,0 +1,30 @@
+# UC-07 — evaluator dùng chung với UC-22 (Draft)
+
+Base: `6830f277900c284c5d2427775622402dc45ba171`. Branch riêng `feat/uc07-submit-evaluator`.
+Nguồn: [UC-07/20/22](../business/use-cases.md), [BR-021/059](../business/rules.md), [P-03/13](../architecture/database/policies-rollout.md).
+
+## Contract đề xuất để phối hợp
+
+`EStudy.Domain.Content.ExerciseEvaluator.Evaluate(version, promptJson, rubricJson, maxPoints, responseJson)` là hàm thuần, không ghi dữ liệu, không đọc clock/DB, không phụ thuộc mode, không trả rubric. UC-22 gọi cùng evaluator sau khi authorize draft; UC-07 chỉ truyền prompt/rubric từ activity snapshot đã pin.
+
+| Version UC-20 | Response JSON | Chấm |
+|---|---|---|
+| mcq/1 | {"optionIds":["a"]} | Tập ID đúng chính xác, thứ tự không ảnh hưởng; ID lạ/trùng/mảng rỗng là malformed. |
+| fill-blank/1 | {"answers":["one","two"]} | Theo thứ tự blank; mỗi blank khớp một accepted answer; đủ số blank. |
+| typing/1 | {"text":"Hello"} | So với expected. |
+
+P-13: NFC, trim và collapse Unicode whitespace; ordinal, giữ dấu, case và punctuation. UC-20 v1 chưa có cấu hình case/punctuation, không tự bỏ dấu hay tự nhận cấu hình mới. Mỗi exercise v1 chấm all-or-nothing (0 hoặc MaxPoints), không partial credit; cần owner xác nhận nếu muốn khác. Unknown version fail closed. Shape sai (kể cả duplicate/extra property, empty/whitespace-only) là lỗi, không phải attempt sai hợp lệ. Lỗi không chứa rubric/đáp án.
+
+Feedback đề xuất, CHƯA triển khai/chốt với owner: Study/Practice trả đúng/sai, điểm và feedback authored sau submit; Test chỉ xác nhận đã ghi, chưa trả điểm/đúng sai/rubric. Không trả answer key trong public DTO. Preview dùng projection như Study, không ghi attempts/progress/XP.
+
+## Điều kiện tích hợp (chưa hoàn thành)
+
+- UC-06 branch snapshot: chỉ activity server đã pin; legacy text session không được submit bài từ course live.
+- UC-09: dùng một guard deadline server `LastActivityAt + 120s`; authorize trước replay, replay cùng payload không mutation; request mới kiểm revision/state/deadline.
+- Application là transaction owner; DB unique (SessionId, RequestKey), (SessionId, ExerciseId, AttemptNumber); update session revision/accepted submission nguyên tử, replay kiểm fingerprint, không sửa final attempt. Không tự merge.
+- UI cùng response schema UC-22, không giữ rubric; giữ key khi retry network; key mới khi người dùng đổi đáp án.
+- P-03 hint/reveal/ack còn mở, không tự áp penalty.
+
+## Verification
+
+Unit tests: `dotnet test tests/EStudy.Domain.UnitTests/EStudy.Domain.UnitTests.csproj -c Release --filter FullyQualifiedName~ExerciseEvaluatorTests`. Chưa có kết quả chạy tại thời điểm commit. CI backend/frontend theo workflow hiện tại. HTTP/SQL concurrency/rollback, snapshot integration và Chromium còn thiếu; giữ Draft.

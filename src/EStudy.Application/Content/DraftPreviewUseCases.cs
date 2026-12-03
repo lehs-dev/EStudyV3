@@ -12,15 +12,6 @@ public interface IDraftPreviewReader
     Task<CourseVersion?> FindAsync(Guid id, CancellationToken ct);
 }
 
-// Integration seam for UC-07. The adapter must use the pinned evaluator,
-// never client-provided rubric or feedback, and must be side-effect free.
-// Until UC-07 supplies the adapter, requests fail closed (503).
-public interface IPreviewActivityEvaluator
-{
-    PreviewEvaluation Evaluate(ContentBlock block, JsonElement answer);
-}
-
-public sealed record PreviewEvaluation(bool Correct, int EarnedPoints, int MaxPoints, string? Feedback);
 public sealed record ActivityOptionDto(string Id, string Text);
 public sealed record ActivityViewDto(Guid Id, int Position, string Type, string SchemaVersion,
     Guid? ExerciseId = null, string? EvaluatorVersion = null, string? Text = null,
@@ -31,8 +22,8 @@ public sealed record DraftLessonPreviewDto(Guid CourseVersionId, Guid LessonId, 
 public sealed record DraftPreviewResultDto(Guid ExerciseId, bool Correct, int EarnedPoints,
     int MaxPoints, string? Feedback, bool Simulated = true);
 
-// Candidate shared public activity projection; UC-07 can reuse/replace this
-// encoder after agreeing the contract. Never serialize raw prompt JSON:
+// Shared public activity projection proposed for UC-07/06 snapshot integration.
+// Never serialize raw prompt JSON:
 // UC-20 permits extra properties, including nested option properties.
 public static class ActivityViewEncoder
 {
@@ -87,7 +78,7 @@ public static class ActivityViewEncoder
     }
 }
 
-public sealed class DraftPreviewUseCases(IDraftPreviewReader reader, IEnumerable<IPreviewActivityEvaluator> evaluators)
+public sealed class DraftPreviewUseCases(IDraftPreviewReader reader)
 {
     public async Task<DraftLessonPreviewDto> GetAsync(Actor actor, Guid versionId, Guid lessonId,
         Guid revision, CancellationToken ct)
@@ -108,10 +99,19 @@ public sealed class DraftPreviewUseCases(IDraftPreviewReader reader, IEnumerable
         if (answer.ValueKind != JsonValueKind.Object)
             throw new UseCaseException(400, "learning.invalid_answer", "Answer must be an object.");
 
-        var evaluator = evaluators.SingleOrDefault()
-            ?? throw new UseCaseException(503, "content.preview_evaluator_unavailable", "Chưa tích hợp evaluator dùng chung UC-07.");
-        var result = evaluator.Evaluate(block, answer);
-        return new(exerciseId, result.Correct, result.EarnedPoints, result.MaxPoints, result.Feedback);
+        var exercise = block.Exercise!;
+        try
+        {
+            var result = ExerciseEvaluator.Evaluate(exercise.EvaluatorVersion, block.Payload,
+                exercise.AnswerJson, exercise.MaxPoints, answer.GetRawText());
+            return new(exerciseId, result.IsCorrect, result.EarnedPoints, exercise.MaxPoints, exercise.Feedback);
+        }
+        catch (DomainException ex)
+        {
+            if (ex.Code == "learning.invalid_answer")
+                throw new UseCaseException(400, ex.Code, "Câu trả lời không đúng schema.");
+            throw new UseCaseException(409, "content.unsupported_block", "Block không hợp lệ hoặc chưa được hỗ trợ.");
+        }
     }
 
     private async Task<Lesson> LoadAsync(Actor actor, Guid versionId, Guid lessonId, Guid revision,

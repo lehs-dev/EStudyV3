@@ -18,19 +18,6 @@ public sealed class DraftPreviewTests
         }
     }
 
-    private sealed class SpyEvaluator : IPreviewActivityEvaluator
-    {
-        public int Calls { get; private set; }
-        public PreviewEvaluation Evaluate(ContentBlock block, JsonElement answer)
-        {
-            Calls++;
-            Assert.NotNull(block.Exercise);
-            Assert.Contains("/1", block.Exercise!.EvaluatorVersion);
-            Assert.Equal(JsonValueKind.Object, answer.ValueKind);
-            return new(true, block.Exercise.MaxPoints, block.Exercise.MaxPoints, block.Exercise.Feedback);
-        }
-    }
-
     private static (CourseVersion Course, Actor Owner, Guid LessonId) Fixture()
     {
         var owner = new Actor(Guid.NewGuid(), new HashSet<string> { Permissions.Create });
@@ -48,12 +35,11 @@ public sealed class DraftPreviewTests
     }
 
     [Fact]
-    public async Task SafeProjectionAndSubmitDelegationForEveryTypeWithoutMutation()
+    public async Task SafeProjectionAndRealSharedEvaluationForEveryTypeWithoutMutation()
     {
         var (course, owner, lesson) = Fixture();
         var revision = course.Revision;
-        var evaluator = new SpyEvaluator();
-        var service = new DraftPreviewUseCases(new Reader(course), [evaluator]);
+        var service = new DraftPreviewUseCases(new Reader(course));
         var preview = await service.GetAsync(owner, course.Id, lesson, revision, default);
         Assert.Equal(new[] { "instruction", "mcq", "fill-blank", "typing" }, preview.Activities.Select(a => a.Type));
         Assert.Equal(2, preview.Activities[2].BlankCount);
@@ -61,14 +47,26 @@ public sealed class DraftPreviewTests
         var json = JsonSerializer.Serialize(preview);
         foreach (var secret in new[] { "SECRET", "correctOptionIds", "acceptedAnswers", "expected", "rubric", "feedback" })
             Assert.DoesNotContain(secret, json, StringComparison.OrdinalIgnoreCase);
-        using var input = JsonDocument.Parse("{}");
-        foreach (var activity in preview.Activities.Skip(1))
+        var correct = new[] { """{"optionIds":["b"]}""", """{"answers":["FILL_SECRET","other"]}""", """{"text":"TYPING_SECRET"}""" };
+        var wrong = new[] { """{"optionIds":["a"]}""", """{"answers":["wrong","other"]}""", """{"text":"wrong"}""" };
+        for (var i = 0; i < correct.Length; i++)
         {
-            var result = await service.SubmitAsync(owner, course.Id, lesson, revision, activity.ExerciseId!.Value, input.RootElement, default);
-            Assert.True(result.Simulated);
-            Assert.Equal("FEEDBACK_SECRET", result.Feedback);
+            var activity = preview.Activities[i + 1];
+            var block = course.Lessons.Single().Blocks[i + 1];
+            foreach (var (response, expected) in new[] { (correct[i], true), (wrong[i], false) })
+            {
+                using var input = JsonDocument.Parse(response);
+                var result = await service.SubmitAsync(owner, course.Id, lesson, revision,
+                    activity.ExerciseId!.Value, input.RootElement, default);
+                var learnerEvaluator = ExerciseEvaluator.Evaluate(block.Exercise!.EvaluatorVersion,
+                    block.Payload, block.Exercise.AnswerJson, block.Exercise.MaxPoints, response);
+                Assert.True(result.Simulated);
+                Assert.Equal(expected, result.Correct);
+                Assert.Equal(learnerEvaluator.IsCorrect, result.Correct);
+                Assert.Equal(learnerEvaluator.EarnedPoints, result.EarnedPoints);
+                Assert.Equal("FEEDBACK_SECRET", result.Feedback);
+            }
         }
-        Assert.Equal(3, evaluator.Calls);
         Assert.Equal(revision, course.Revision);
         Assert.Equal(PublicationStatus.Draft, course.Status);
     }
@@ -78,8 +76,7 @@ public sealed class DraftPreviewTests
     {
         var (course, owner, lesson) = Fixture();
         var reader = new Reader(course);
-        var spy = new SpyEvaluator();
-        var service = new DraftPreviewUseCases(reader, [spy]);
+        var service = new DraftPreviewUseCases(reader);
         var foreign = new Actor(Guid.NewGuid(), owner.Permissions);
         var denied = new Actor(owner.Id, new HashSet<string>());
         var exercise = course.Lessons.Single().Blocks[1].Exercise!.Id;
@@ -98,18 +95,18 @@ public sealed class DraftPreviewTests
         await AssertDenied(owner, Guid.NewGuid(), 409, "content.stale_revision");
         course.SubmitForReview(Guid.NewGuid());
         await AssertDenied(owner, course.Revision, 409, "content.not_editable");
-        Assert.Equal(0, spy.Calls);
     }
 
     [Fact]
-    public async Task MissingSharedEvaluatorFailsClosed()
+    public async Task MalformedAnswerFailsClosedWithoutFeedback()
     {
         var (course, owner, lesson) = Fixture();
-        var service = new DraftPreviewUseCases(new Reader(course), []);
+        var service = new DraftPreviewUseCases(new Reader(course));
         using var input = JsonDocument.Parse("{}");
         var exercise = course.Lessons.Single().Blocks[1].Exercise!.Id;
         var error = await Assert.ThrowsAsync<UseCaseException>(() => service.SubmitAsync(owner, course.Id, lesson, course.Revision, exercise, input.RootElement, default));
-        Assert.Equal(503, error.Status);
-        Assert.Equal("content.preview_evaluator_unavailable", error.Code);
+        Assert.Equal(400, error.Status);
+        Assert.Equal("learning.invalid_answer", error.Code);
+        Assert.DoesNotContain("SECRET", error.Message);
     }
 }
