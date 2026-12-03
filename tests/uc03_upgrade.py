@@ -73,7 +73,10 @@ def main():
             THROW 51004, 'Account state changed.', 1;
         IF NOT EXISTS (SELECT 1 FROM content.CourseVersions WHERE Id='{version}' AND Revision='{revision}' AND Status='Published')
             OR NOT EXISTS (SELECT 1 FROM content.Sections WHERE Id='{section}' AND CourseVersionId='{version}' AND Position=1)
-            OR NOT EXISTS (SELECT 1 FROM content.Lessons WHERE Id='{lesson}' AND SectionId='{section}' AND Instruction='Legacy instruction')
+            OR NOT EXISTS (SELECT 1 FROM content.Lessons WHERE Id='{lesson}' AND SectionId='{section}' AND CourseVersionId='{version}' AND Position=1 AND Title='Legacy lesson')
+            OR (SELECT COUNT(*) FROM content.ContentBlocks WHERE LessonId='{lesson}') <> 1
+            OR NOT EXISTS (SELECT 1 FROM content.ContentBlocks WHERE LessonId='{lesson}' AND Type='Instruction'
+                AND Position=1 AND SchemaVersion='instruction/1' AND JSON_VALUE(Payload, '$.text')='Legacy instruction')
             OR NOT EXISTS (SELECT 1 FROM learning.Enrollments WHERE Id='{enrollment}' AND UserId='{user}'
                 AND CourseVersionId='{version}' AND Status='Active' AND Revision='{revision}')
             THROW 51005, 'Published content or enrollment changed.', 1;

@@ -35,3 +35,4 @@ Nguồn: các quyết định của cuộc trao đổi về AIO English (video, 
 - [UC-03 Learning Profile và Onboarding](delivery/uc03-learning-profile.md) — policy, API, verification, Muse handoff.
 
 - [UC-23 review request theo vòng (Draft)](delivery/uc23-review-rounds.md) — hợp đồng và giới hạn provenance.
+- [UC-19/20 reorder và exercise regression](delivery/uc19-20-regression.md) — SQL matrix, contract, recovery.
