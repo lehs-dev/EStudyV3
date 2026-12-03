@@ -68,7 +68,12 @@ internal sealed class CourseStore(StudyDbContext db) : ICourseRepository, ICours
             // Raw SQL bypassed EF's snapshots. Align the original positions
             // with the staged database values so EF's unique-index dependency
             // graph does not see a circular swap of the old positions.
-            foreach (var position in sections.Concat(lessons))
+            foreach (var position in sections)
+            {
+                position.OriginalValue = checked(position.OriginalValue + offset);
+                position.IsModified = true;
+            }
+            foreach (var position in lessons)
             {
                 position.OriginalValue = checked(position.OriginalValue + offset);
                 position.IsModified = true;
