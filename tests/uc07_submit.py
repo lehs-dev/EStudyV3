@@ -87,7 +87,8 @@ def browser(learner, title, completion_title):
                 with page.expect_response(lambda r: r.url.endswith("/api/v1/sessions") and r.request.method == "POST") as restart:
                     mode_conflict.get_by_role("button", name="Học lại từ đầu", exact=True).click()
                 restarted = restart.value
-                assert restarted.ok and restarted.json()["mode"] == "Test", f"Restart HTTP {restarted.status}"
+                assert restarted.ok and restarted.json()["mode"] == "Test", (
+                    f"Restart HTTP {restarted.status}: {restarted.json().get('code')}")
                 mcq.get_by_role("checkbox", name="Three").check()
                 mcq.get_by_role("button", name="Kiểm tra đáp án").click()
                 expect(mcq.get_by_role("status")).to_contain_text("Đã ghi nhận")

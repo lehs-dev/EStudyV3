@@ -238,10 +238,14 @@ def upgrade(opts, url, env):
         a, login = learner(url)
         owner = a.request("/auth/me")["id"]
         _, version, lesson, _, _, ids = seed_version(opts, owner)
-        enrollment = a.post("/enrollments", {"courseVersionId": version})["id"]
+        # The current API maps authored columns that do not exist on this
+        # historical schema. Seed the historical enrollment alongside its session.
+        enrollment = guid()
         key, sid, revision = guid(), guid(), guid()
         fingerprint = sha256(f"{lesson}|Study|False".encode()).hexdigest()
         sql(opts.sql_container, opts.database, f"""
+            INSERT learning.Enrollments (Id,UserId,CourseVersionId,Status,EnrolledAt,Revision)
+            VALUES ('{enrollment}','{owner}','{version}','Active',SYSDATETIMEOFFSET(),'{guid()}');
             INSERT learning.Sessions (Id,EnrollmentId,CourseVersionId,LessonId,Mode,Status,[Cursor],EffectivePassThreshold,
                 ThresholdSource,LessonTitle,LessonInstruction,StartRequestKey,StartPayloadHash,StartedAt,LastActivityAt,UpdatedAt,Revision)
             VALUES ('{sid}','{enrollment}','{version}','{lesson}','Study','Active',0,80,'Global',
@@ -273,6 +277,9 @@ def upgrade(opts, url, env):
         assert legacy["currentActivity"]["payload"] == {"text": "Frozen legacy instruction"}
         assert legacy["activityCount"] == 1
         assert_safe(legacy)
+        a.post("/sessions/" + sid + "/complete", {"revision":legacy["revision"],"requestKey":guid()},
+               HTTPStatus.CONFLICT, "learning.snapshot_required")
+        a.request("/sessions/" + sid + "/result", HTTPStatus.NOT_FOUND, code="learning.result_not_found")
         replay = a.post("/sessions", request_body(enrollment, lesson, key=key))
         assert replay["id"] == sid and replay["currentActivity"] == legacy["currentActivity"]
         new = a.post("/sessions", request_body(enrollment, lesson, restart=True))

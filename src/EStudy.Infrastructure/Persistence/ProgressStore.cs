@@ -37,16 +37,20 @@ internal sealed class ProgressStore(StudyDbContext db) : IProgressQueries
         var enrollment = await OwnedEnrollmentAsync(userId, enrollmentId, ct);
         if (enrollment is null) return null;
         var completed = CompletedSessions.Where(s => s.EnrollmentId == enrollmentId);
-        return await (
+        var lessons =
             from lesson in db.Set<Lesson>().AsNoTracking()
             join section in db.Set<Section>().AsNoTracking() on lesson.SectionId equals section.Id
             where EF.Property<Guid>(lesson, "CourseVersionId") == enrollment.CourseVersionId
             orderby section.Position, lesson.Position, lesson.Id
-            let facts = completed.Where(s => s.LessonId == lesson.Id)
-            select new ProgressLessonDto(lesson.Id, lesson.Title, section.Position, lesson.Position,
-                facts.Any(), facts.Any(s => s.Completion!.Passed == true), facts.Max(s => s.Completion!.ScorePercent),
-                facts.OrderByDescending(s => s.CompletedAt).ThenBy(s => s.Id).Select(s => (Guid?)s.Id).FirstOrDefault(),
-                facts.Min(s => s.CompletedAt))).Skip(offset).Take(take).ToListAsync(ct);
+            select new { lesson.Id, lesson.Title, SectionPosition = section.Position, LessonPosition = lesson.Position };
+        return await lessons.Skip(offset).Take(take).Select(lesson => new ProgressLessonDto(
+            lesson.Id, lesson.Title, lesson.SectionPosition, lesson.LessonPosition,
+            completed.Any(s => s.LessonId == lesson.Id),
+            completed.Any(s => s.LessonId == lesson.Id && s.Completion!.Passed == true),
+            completed.Where(s => s.LessonId == lesson.Id).Max(s => s.Completion!.ScorePercent),
+            completed.Where(s => s.LessonId == lesson.Id).OrderByDescending(s => s.CompletedAt).ThenBy(s => s.Id)
+                .Select(s => (Guid?)s.Id).FirstOrDefault(),
+            completed.Where(s => s.LessonId == lesson.Id).Min(s => s.CompletedAt))).ToListAsync(ct);
     }
 
     public async Task<IReadOnlyList<ProgressActivityDto>?> ActivityAsync(Guid userId, Guid enrollmentId, int offset, int take,
