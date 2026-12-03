@@ -237,6 +237,11 @@ studio.MapPost("/{id:guid}/lessons/{lessonId:guid}/preview/exercises/{exerciseId
 });
 studio.MapPost("/{id:guid}/submit", async (Guid id, RevisionInput input, ClaimsPrincipal user, IIdentityAccess identity, CourseUseCases useCases, CancellationToken ct) =>
     await useCases.SubmitAsync(await GetActor(user, identity, ct), id, input.Revision, ct));
+api.MapGet("/admin/roles", async (int? page, HttpContext context, ClaimsPrincipal principal, IIdentityAccess identity, RoleInventoryUseCases useCases, CancellationToken ct) =>
+{
+    context.Response.Headers.CacheControl = "no-store";
+    return Results.Ok(await useCases.ListAsync(await GetActor(principal, identity, ct), page ?? 1, ct));
+}).RequireAuthorization();
 var admin = api.MapGroup("/admin/courses").RequireAuthorization();
 admin.MapGet("", async (ClaimsPrincipal user, IIdentityAccess identity, CourseUseCases useCases, CancellationToken ct) => await useCases.PendingAsync(await GetActor(user, identity, ct), ct));
 admin.MapPost("/{id:guid}/approve", async (Guid id, RevisionInput input, ClaimsPrincipal user, IIdentityAccess identity, CourseUseCases useCases, CancellationToken ct) =>

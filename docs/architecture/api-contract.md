@@ -36,6 +36,7 @@ Base `/api/v1`. JSON camelCase, GUID ids, UTC ISO timestamps, status strings. Er
 | POST /studio/courses/{id}/lessons/{lessonId}/instruction-blocks | revision,text (≤4000) | owner + content.create; CourseDto |
 | POST /studio/courses/{id}/lessons/{lessonId}/exercises | revision,type (mcq, fill-blank, typing),prompt (JSON theo schema của type),answer (JSON đáp án),feedback? (≤2000),maxPoints? (1–100, mặc định 1),required? (mặc định true) | owner + content.create; CourseDto; schema sai → 400 `content.invalid_exercise` |
 | POST /studio/courses/{id}/submit | revision | owner + content.create; CourseDto |
+| GET /admin/roles?page=1 | — | admin.access + roles.manage; chỉ đọc, no-store, 50 role/trang; items [{id,name,permissions[]}], catalogue[], page, hasMore |
 | GET /admin/courses | — | admin.access + content.review; max 50 InReview/Approved |
 | POST /admin/courses/{id}/approve | revision | admin.access + content.approve; not author |
 | POST /admin/courses/{id}/return | revision,note | admin.access + content.review; not author |

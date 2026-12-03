@@ -67,7 +67,8 @@ Grammar, IPA, video và leaderboard là phạm vi mở rộng. Leaderboard chờ
 | 06–09, 13, 22 | Learning candidate đã tích hợp #45/#39/#27/#51/#36/#40/#32. Có required ACK, atomic Complete, result và Progress nối API. | UC-06/07/09/22 cùng đạt CI trên `d501627`, gồm completion/Progress 390 px. Hint/Reveal qua SQL/HTTP/Chromium trên `236f0f3`. Threshold overrides và emergency guard còn mở. [Evidence](verification.md#consolidated-learning--04122026) |
 | 23, 24, 26, 27 | #31 round & #44 queue SQL/HTTP/Chromium trên candidate ghép, #42 review/publication, #25 clone. | Candidate partial. Queue round projection, C03 và version clone/switch chưa đủ. |
 | 10–12 | #48/#50 bank rights delta, #33 SRS, #41 dictionary contract/provider gate. | Trial retention green ở Phase 1, cần restack branch owner và D11. |
-| 14–15, 25, 28–30 | #38/#37 engagement, #35 aggregate contract, #20 inventory, #22 MFA, #23 moderation, #19 policy và #21 Partnership prerequisites. | Main scope như trên, no public security release. |
+| 14–15, 25, 29–30 | #38/#37 engagement, #35 aggregate contract, #23 moderation, #19 policy. | Cần tích hợp và kiểm chứng. |
+| 28 | Inventory #20 đọc role theo quyền hiện hành và phân trang. | Candidate đạt HTTP và Chromium 390/1280 px. Role mutations, suspend/reinstate, MFA và audit là các phần phụ thuộc. [UC-28](uc28-role-inventory.md) |
 | UC-X01–10 | Cross-module/Guided/UX extensions theo [Use Cases](../business/use-cases.md#extension-use-cases-phase-2). | Proposed/Missing/Deferred theo [Feature parity](../product/feature-parity.csv). |
 
 [CI theo từng head](integration-ci-inventory.md#phase-2-github-snapshot) · [Phase 2 verification](verification.md#phase-2-verification)

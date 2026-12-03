@@ -177,3 +177,9 @@ Kết quả này xác minh SHA nguồn. Candidate hợp nhất cần chạy lạ
 
 - `d501627b68a2ffc23f9537a95d79f6355a7e58a9` qua 5/5 workflow. Verify đạt 9/9 jobs, gồm Catalog Chromium với API thật. UC-07 phân biệt mode conflict với thao tác restart có xác nhận, đồng thời đi tới Completion và Progress trên 390 px. [Verify](https://github.com/lehs-dev/EStudyV3/actions/runs/47189718555) · [UC-06](https://github.com/lehs-dev/EStudyV3/actions/runs/47189718572) · [UC-07](https://github.com/lehs-dev/EStudyV3/actions/runs/47189718624) · [UC-09](https://github.com/lehs-dev/EStudyV3/actions/runs/47189718703) · [UC-22](https://github.com/lehs-dev/EStudyV3/actions/runs/47189718704)
 - `236f0f3c7018dfd0e6fd5475da7f232369778572` qua Release build, 280 xUnit, TypeScript/Vite, EF model check, SQL Server/HTTP và Chromium 390 px cho B01. Fresh migration, populated delta script chạy lặp và downgrade bị từ chối khi có receipt. Script toàn lịch sử trên DB đã migrate gặp tham chiếu cột `Instruction` trong migration cũ. [Lệnh và kết quả B01](uc07-submit.md#b01-hint-và-reveal-trên-learning-candidate)
+
+- B01 trên `236f0f3` đã đạt 5/5 workflow, gồm SQL/HTTP và Chromium B01. [UC-07 và B01](https://github.com/lehs-dev/EStudyV3/actions/runs/47191037199) · [Verify](https://github.com/lehs-dev/EStudyV3/actions/runs/47191037249)
+
+### UC-28 role inventory ở Development
+
+Candidate hợp nhất #20 `394ef18` qua 287 xUnit, Release build, TypeScript/Vite, EF drift, SQL/HTTP và Chromium 390/1280 px. Role inventory dùng quyền DB hiện hành, kiểm phân trang và khóa truy cập sau thu hồi quyền trên cùng cookie. [Lệnh và phạm vi](uc28-role-inventory.md#candidate-hợp-nhất)
