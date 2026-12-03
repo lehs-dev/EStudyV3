@@ -5,7 +5,7 @@ namespace EStudy.Domain.Content;
 public enum PublicationStatus { Draft, InReview, ChangesRequested, Approved, Published, Archived }
 public enum ProficiencyLevel { A1, A2, B1, B2, C1, C2 }
 
-// Initial aggregate: one immutable published version; version branching is a future use case.
+// Course version aggregate; publication switching is a separate consistency boundary.
 public sealed class CourseVersion
 {
     private readonly List<Section> _sections = [];
@@ -56,6 +56,77 @@ public sealed class CourseVersion
         };
         version._topics.AddRange(validatedTopics);
         return version;
+    }
+
+    // UC-24 / BR-014: build a detached draft from a published snapshot.
+    // The caller supplies the reserved version number and all new physical
+    // identifiers. Publication, authorization and logical identity policy
+    // are separate concerns; this method never changes the source.
+    public CourseVersion CloneAsDraft(int number, Guid revision, IReadOnlyDictionary<Guid, Guid> physicalIds)
+    {
+        if (Status != PublicationStatus.Published)
+            throw new DomainException("content.invalid_transition", "Only a published version can be cloned.");
+        if (number <= Number)
+            throw new DomainException("content.invalid_version", "The new version number must be greater than the source.");
+        CheckRevision(revision);
+
+        var sourceIds = new HashSet<Guid> { Id };
+        foreach (var section in _sections)
+        {
+            sourceIds.Add(section.Id);
+            foreach (var lesson in section.Lessons)
+            {
+                sourceIds.Add(lesson.Id);
+                foreach (var block in lesson.Blocks)
+                {
+                    sourceIds.Add(block.Id);
+                    if (block.Exercise is { } exercise) sourceIds.Add(exercise.Id);
+                }
+            }
+        }
+
+        if (physicalIds.Count != sourceIds.Count || !sourceIds.SetEquals(physicalIds.Keys)
+            || physicalIds.Values.Any(id => id == Guid.Empty || id == CourseId || sourceIds.Contains(id))
+            || physicalIds.Values.Distinct().Count() != sourceIds.Count)
+            throw new DomainException("content.invalid_id", "Each snapshot entity requires a distinct new physical identifier.");
+
+        var draft = new CourseVersion
+        {
+            Id = physicalIds[Id],
+            CourseId = CourseId,
+            AuthorId = AuthorId,
+            Number = number,
+            Title = Title,
+            Level = Level,
+            Summary = Summary,
+            Objective = Objective,
+            Status = PublicationStatus.Draft,
+            Revision = revision
+        };
+
+        // Topics are immutable shared catalogue entries, not snapshot children.
+        draft._topics.AddRange(_topics);
+        foreach (var section in _sections.OrderBy(s => s.Position))
+        {
+            var newSection = new Section(physicalIds[section.Id], section.Title, section.Objective, section.Position, section.IsDefault);
+            draft._sections.Add(newSection);
+            foreach (var lesson in section.Lessons.OrderBy(l => l.Position))
+            {
+                var newLesson = new Lesson(physicalIds[lesson.Id], newSection.Id, lesson.Title, lesson.Position);
+                newSection.AddLesson(newLesson);
+                draft._lessons.Add(newLesson);
+                foreach (var block in lesson.Blocks.OrderBy(b => b.Position))
+                {
+                    var newBlock = new ContentBlock(physicalIds[block.Id], newLesson.Id, block.Type, block.Position, block.Payload, block.SchemaVersion);
+                    if (block.Exercise is { } exercise)
+                        newBlock.AttachExercise(new Exercise(physicalIds[exercise.Id], newBlock.Id, exercise.EvaluatorVersion,
+                            exercise.AnswerJson, exercise.Feedback, exercise.Required, exercise.MaxPoints));
+                    newLesson.AddBlock(newBlock);
+                }
+            }
+        }
+
+        return draft;
     }
 
     private static List<Topic> ValidateTopics(IReadOnlyList<Topic>? topics)

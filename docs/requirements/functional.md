@@ -21,7 +21,7 @@ M = Must, S = Should, C = Could. Partial = starter subset; Planned = no implemen
 | FR-15 | Media management | S | 21 | 017 | Planned |
 | FR-16 | Preview mode | M | 22 | 011,037 | Partial: Studio shows a visual preview. Shared learner renderer and evaluator pending. |
 | FR-17 | Review lifecycle | M | 23,26,27 | 012,018,045–047 | Partial: starter submit/queue/approve/return/publish. Durable review rounds, scoped queue/detail and decision history/audit pending. |
-| FR-18 | Versioning/archival | M/S | 24 | 014–016 | Partial: published immutable, branch/archive planned |
+| FR-18 | Versioning/archival | M/S | 24 | 014–016 | Partial: published immutable; [domain clone slice](../delivery/uc24-versioning.md), publication switch/API/Studio pending |
 | FR-19 | Creator analytics | S | 25 | 052 | Planned |
 | FR-20 | Dynamic role permission management | M | 28 | AUTH-001–012 | Partial: DB role grants + local seed only; Teacher role separate; Admin assignment approved, permission codes pending |
 | FR-21 | Admin audit and moderation | M | 28–30 | AUTH-008,051 | Planned |
