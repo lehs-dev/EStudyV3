@@ -61,7 +61,10 @@ def verify(browser, base, fixture, width):
         expect(page.locator("video")).to_have_count(0)
         assert not requests
     for mode in ("broken", "broken-caption"):
+        print(f"Checking fallback {mode} at {width}px", flush=True)
+        requests.clear()
         page.goto(url)
+        page.wait_for_function("document.querySelector(\"video\") === null || document.querySelector(\"video\").error !== null || document.querySelector(\"track\").readyState === 3")
         expect(page.get_by_role("status")).to_contain_text("Không thể phát video hoặc tải phụ đề.")
         expect(page.locator("video")).to_have_count(0)
         expect(page.get_by_text("Blue screen; synthetic tone.", exact=False)).to_be_visible()

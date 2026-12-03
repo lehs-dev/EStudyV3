@@ -1,4 +1,4 @@
-import { useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import './video-playback.css';
 
 export type VideoPlaybackDto = {
@@ -33,12 +33,31 @@ export function VideoPlayback({ media }: { media: VideoPlaybackDto }) {
 
 function ReadyVideo({ media }: { media: VideoPlaybackDto }) {
   const video = useRef<HTMLVideoElement>(null);
+  const track = useRef<HTMLTrackElement>(null);
   const [failed, setFailed] = useState(false);
   const [playing, setPlaying] = useState(false);
   function fail() {
     video.current?.pause();
     setFailed(true);
   }
+  // HTMLTrackElement errors do not bubble. Listen on the native element,
+  // rather than relying on React's delegated media error handler.
+  useEffect(() => {
+    const element = track.current;
+    const player = video.current;
+    if (!element || !player) return;
+    function onFailure() {
+      player?.pause();
+      setFailed(true);
+    }
+    element.addEventListener('error', onFailure);
+    player.addEventListener('error', onFailure);
+    if (element.readyState === 3 || player.error) onFailure();
+    return () => {
+      element.removeEventListener('error', onFailure);
+      player.removeEventListener('error', onFailure);
+    };
+  }, []);
   function toggle() {
     const element = video.current;
     if (!element) return;
@@ -52,8 +71,8 @@ function ReadyVideo({ media }: { media: VideoPlaybackDto }) {
         <video ref={video} controls playsInline preload="metadata" aria-label="Video học tập"
           src={media.videoUrl!} onError={fail} onPlay={() => setPlaying(true)}
           onPause={() => setPlaying(false)} onEnded={() => setPlaying(false)}>
-          <track kind="captions" src={media.captionsUrl!} srcLang={media.languageCode!}
-            label={'Phụ đề (' + media.languageCode + ')'} default onError={fail} />
+          <track ref={track} kind="captions" src={media.captionsUrl!} srcLang={media.languageCode!}
+            label={'Phụ đề (' + media.languageCode + ')'} default />
         </video>
         <button type="button" onClick={toggle}>{playing ? 'Tạm dừng video' : 'Phát video'}</button>
       </>}
