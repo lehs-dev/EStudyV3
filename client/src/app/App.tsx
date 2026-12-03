@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import type { FormEvent } from 'react';
 import { AuthModal, AuthPage, authErrorMessage } from './AuthPage';
 import { LearningProfilePage } from './LearningProfilePage';
+import { AdminReviewQueue } from './AdminReviewQueue';
 import type { ProfileView } from './LearningProfilePage';
 import type { LoginInput, ModalMode } from './AuthPage';
 import { api, ApiError } from '../shared/api';
@@ -162,6 +163,7 @@ function Workspace() {
   const [enrollmentsLoading, setEnrollmentsLoading] = useState(false);
   const [enrollmentsError, setEnrollmentsError] = useState('');
   const [courses, setCourses] = useState<Course[]>([]);
+  const [adminRefresh, setAdminRefresh] = useState(0);
   const [error, setError] = useState(''); const [notice, setNotice] = useState('');
   const [busy, setBusy] = useState(false); const [loading, setLoading] = useState(false);
   const [selectedTopics, setSelectedTopics] = useState<string[]>([]);
@@ -270,7 +272,7 @@ function Workspace() {
     const id = ++latestRefresh.current;
     setLoading(true);
     try {
-      if (space === 'learn') await refreshCatalog(); else {
+      if (space === 'learn') await refreshCatalog(); else if (space === 'admin') setAdminRefresh(v => v + 1); else {
         const rows = await api<Course[]>(`/${space}/courses`);
         if (id === latestRefresh.current) setCourses(rows);
       }
@@ -389,10 +391,9 @@ function Workspace() {
         <p className="muted">Luồng học và lưu tiến độ sẽ được triển khai ở milestone tiếp theo.</p></section>}
       {space === 'learn' && actor && profileReady && !showProfile && <section><h2>Khóa học của tôi</h2>{enrollmentsLoading ? <p className="muted">Đang tải danh sách...</p> : enrollmentsError ? <p className="error" role="alert">Không tải được danh sách khóa học đã đăng ký: {enrollmentsError}</p> : enrollments.length === 0 ? <p className="empty">Chưa đăng ký khóa học nào.</p> : <div className="grid">{enrollments.map(e => <article className="panel course" key={e.id}><span className="tag">{e.level}</span><h3>{e.title}</h3><small>Đã đăng ký · {new Date(e.enrolledAt).toLocaleDateString('vi-VN')}</small></article>)}</div>}</section>}
       {space === 'studio' && actor && <section><h2>Khóa học của tôi</h2><form className="panel" onSubmit={create}><label>Tiêu đề<input name="title" required maxLength={160} /></label><label>Trình độ<select name="level">{['A1','A2','B1','B2','C1','C2'].map(l => <option key={l}>{l}</option>)}</select></label><label>Mô tả ngắn<textarea name="summary" maxLength={2000} /></label><label>Mục tiêu<textarea name="objective" maxLength={1000} /></label><fieldset><legend>Chủ đề (tối đa 3)</legend>{topics.map(t => <label key={t.slug}><input type="checkbox" checked={selectedTopics.includes(t.slug)} disabled={!selectedTopics.includes(t.slug) && selectedTopics.length >= 3} onChange={() => toggleTopic(t.slug)} /> {t.name}</label>)}</fieldset><button disabled={busy}>Tạo bản nháp</button></form></section>}
-      {actor && space !== 'learn' && courses.map(c => <article className="panel" key={c.id}><span className="tag">{c.level} · {statuses[c.status] ?? c.status}</span><h3>{c.title}</h3>{c.summary && <p className="breakable">{c.summary}</p>}{c.objective && <p className="breakable">Mục tiêu: {c.objective}</p>}{c.topics?.length > 0 && <p>{c.topics.map(t => t.name).join(' · ')}</p>}{c.reviewNote && <p>Lý do trả lại: {c.reviewNote}</p>}<CourseSections course={c} busy={busy} mutate={mutate} />
+      {actor && space === 'admin' && has('admin.access') && has('content.review') && <AdminReviewQueue key={actor.id} permissions={actor.permissions} refreshKey={adminRefresh} onDenied={refreshActor} />}
+       {actor && space === 'studio' && courses.map(c => <article className="panel" key={c.id}><span className="tag">{c.level} · {statuses[c.status] ?? c.status}</span><h3>{c.title}</h3>{c.summary && <p className="breakable">{c.summary}</p>}{c.objective && <p className="breakable">Mục tiêu: {c.objective}</p>}{c.topics?.length > 0 && <p>{c.topics.map(t => t.name).join(' · ')}</p>}{c.reviewNote && <p>Lý do trả lại: {c.reviewNote}</p>}<CourseSections course={c} busy={busy} mutate={mutate} />
         {space === 'studio' && ['Draft','ChangesRequested'].includes(c.status) && <button className="secondary" disabled={busy || !c.lessons.length} onClick={() => mutate(`/studio/courses/${c.id}/submit`, { revision: c.revision })}>Gửi duyệt</button>}
-        {space === 'admin' && c.status === 'InReview' && <><button disabled={busy || !has('content.approve')} onClick={() => mutate(`/admin/courses/${c.id}/approve`, { revision: c.revision })}>Phê duyệt</button><form onSubmit={e => { e.preventDefault(); const f = new FormData(e.currentTarget); mutate(`/admin/courses/${c.id}/return`, { revision: c.revision, note: f.get('note') }); }}><label>Lý do yêu cầu sửa<textarea name="note" required maxLength={2000} /></label><button className="secondary" disabled={busy}>Trả lại</button></form></>}
-        {space === 'admin' && c.status === 'Approved' && <button disabled={busy || !has('content.publish')} onClick={() => mutate(`/admin/courses/${c.id}/publish`, { revision: c.revision })}>Xuất bản</button>}
       </article>)}
     </main></div>
     {authMode && <AuthModal mode={authMode} onNavigate={setAuthMode} onClose={closeAuth} loginState={{ pending: loginPending, error: loginError, submit: login }} />}
