@@ -17,7 +17,7 @@ internal sealed class ReviewStore(StudyDbContext db) : IReviewStore, IReviewQuer
         var items = await due.OrderBy(x => x.Item.DueAt).ThenBy(x => x.Item.Id)
             .Skip((page - 1) * pageSize).Take(pageSize)
             .Select(x => new DueVocabularyItem(x.Item.Id, x.Item.EntryId, x.Entry.DisplayTerm,
-                x.Entry.Meaning, x.Entry.Ipa, x.Item.Stage, x.Item.DueAt, x.Item.Rev)).ToListAsync(ct);
+                x.Entry.Meaning, x.Entry.Ipa, x.Item.Stage, x.Item.DueAt, x.Item.Revision)).ToListAsync(ct);
         return new(userId, items, total, page, pageSize);
     }
 
@@ -26,7 +26,7 @@ internal sealed class ReviewStore(StudyDbContext db) : IReviewStore, IReviewQuer
         var row = await db.Set<LearnerVocabulary>().AsNoTracking().Where(x => x.Id == id && x.UserId == userId)
             .Join(db.Set<VocabularyEntry>().AsNoTracking(), x => x.EntryId, e => e.Id,
                 (item, entry) => new { Item = item, Retired = entry.RetiredAt != null }).SingleOrDefaultAsync(ct);
-        return row is null ? null : new(row.Item.Id, row.Item.Rev,
+        return row is null ? null : new(row.Item.Id, row.Item.Revision,
             new ReviewSchedule(row.Item.Stage, row.Item.DueAt), row.Item.IsSuspended || row.Retired);
     }
 
@@ -42,7 +42,7 @@ internal sealed class ReviewStore(StudyDbContext db) : IReviewStore, IReviewQuer
         string payloadHash, ReviewResult result, CancellationToken ct)
     {
         var item = await db.Set<LearnerVocabulary>().SingleOrDefaultAsync(x => x.Id == id && x.UserId == userId &&
-            x.Rev == expectedRevision && !x.IsSuspended &&
+            x.Revision == expectedRevision && !x.IsSuspended &&
             db.Set<VocabularyEntry>().Any(e => e.Id == x.EntryId && e.RetiredAt == null), ct);
         if (item is null) return false;
 

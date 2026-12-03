@@ -1,7 +1,7 @@
 # UC-11 — Contract SRS và scheduling (Draft)
 
 Base SHA: `6830f277900c284c5d2427775622402dc45ba171`. BR-030–035, P-05, FR-08, US-11.
-UC-10 chưa có trên main. Đã phối hợp tại [issue #28](https://github.com/lehs-dev/EStudyV3/issues/28) và [#30](https://github.com/lehs-dev/EStudyV3/issues/30); phụ thuộc Draft [UC-10 #48](https://github.com/lehs-dev/EStudyV3/pull/48), snapshot tích hợp `87102eeb845250a107f982fbec00d1aae464859c` trên branch UC-11, không merge PR. Đã nối aggregate, adapter SQL, API, UI; chưa có migration kho và ReviewLogs. Không tạo bảng kho từ thứ hai.
+UC-10 chưa có trên main. Đã phối hợp tại [issue #28](https://github.com/lehs-dev/EStudyV3/issues/28) và [#30](https://github.com/lehs-dev/EStudyV3/issues/30); phụ thuộc Draft [UC-10 #48](https://github.com/lehs-dev/EStudyV3/pull/48), snapshot tích hợp `7f23324a25a56654ced35c93bdf71ede4d7d4e21` trên branch UC-11, không merge PR. Đã nối aggregate, adapter SQL, API, UI; đã có migration kho VocabularyBank do UC-10 sinh, ReviewLogs đang sinh bằng EF CLI. Không tạo bảng kho từ thứ hai.
 
 ## Giao kèo thống nhất với UC-10 và các quyết định kỹ thuật
 

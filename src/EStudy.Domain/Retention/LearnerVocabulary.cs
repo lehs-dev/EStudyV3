@@ -16,7 +16,7 @@ public sealed class LearnerVocabulary
     public DateTimeOffset? LastReviewedAt { get; private set; }
     public bool IsSuspended { get; private set; }
     public string PolicyVersion { get; private set; } = null!;
-    public Guid Rev { get; private set; }
+    public Guid Revision { get; private set; }
 
     public static LearnerVocabulary Add(Guid id, Guid userId, VocabularyEntry entry, Guid revision, DateTimeOffset now)
     {
@@ -28,21 +28,21 @@ public sealed class LearnerVocabulary
         return new LearnerVocabulary
         {
             Id = id, UserId = userId, EntryId = entry.Id, Stage = schedule.Stage,
-            DueAt = schedule.DueAt, AddedAt = schedule.DueAt, PolicyVersion = InitialPolicyVersion, Rev = revision
+            DueAt = schedule.DueAt, AddedAt = schedule.DueAt, PolicyVersion = InitialPolicyVersion, Revision = revision
         };
     }
     public ReviewTransition RecordReview(RecallRating rating, DateTimeOffset now, Guid revision)
     {
         if (IsSuspended)
             throw new DomainException("review.suspended", "Vocabulary item is suspended.");
-        if (revision == Guid.Empty || revision == Rev)
+        if (revision == Guid.Empty || revision == Revision)
             throw new DomainException("review.invalid_revision", "A new revision is required.");
         var transition = new ReviewSchedule(Stage, DueAt).Review(rating, now);
         Stage = transition.Next.Stage;
         DueAt = transition.Next.DueAt;
         LastReviewedAt = transition.ReviewedAt;
         PolicyVersion = transition.PolicyVersion;
-        Rev = revision;
+        Revision = revision;
         return transition;
     }
 }
