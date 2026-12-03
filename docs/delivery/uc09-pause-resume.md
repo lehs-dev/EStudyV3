@@ -23,3 +23,5 @@ API `POST /sessions/{id}/pause` và `/resume` nhận `{revision}`, `GET /session
 
 ## CI regression
 Workflow `.github/workflows/uc09.yml` dùng SQL Server 2022, Mailpit, API thật, Vite và Playwright Chromium thật; test `python3 tests/uc09_pause_resume.py --sql-container ... --database EStudyM0UC09` trên DB cô lập đã migrate. Boundary chính xác 119999/120000/120001ms dùng fake server TimeProvider tại Application/Domain; SQL test backdate 90/121s tránh race wall-clock. Cursor 3 là fixture SQL vì UC-07 chưa có accepted cursor mutation; không coi là đã test attempt restore. Chưa quan sát kết quả workflow trên head cuối.
+
+CI runner cho Playwright pin `ubuntu-24.04` vì run 47058403919 trên `ubuntu-latest` (26.04) không hỗ trợ Chromium ở Playwright 1.51.0. Không skip browser tests. Run 47058127159: backend build và frontend build pass, unit fixture clock sai (đã đổi fake clock; giữ assertion), chưa claim final checks.
