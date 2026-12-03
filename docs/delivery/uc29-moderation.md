@@ -26,3 +26,15 @@ Domain ModerationDecision: validated immutable value object, transition calculat
 ## Verification
 
 Unit tests mới cho domain transition/reason/outcome/stale/terminal và application grant/scope/assignee/page. Chưa chạy local: sandbox không có dotnet và git DNS không resolve GitHub. GitHub Actions là nguồn kết quả thực tế; chưa có SQL/API test UC-29 vì chưa có shared aggregate/mapping/endpoints. Không claim UC hoàn thành.
+
+## Lượt phối hợp và chuẩn bị query/retry/audit
+
+[Issue #29 — UC-17 / UC-29](https://github.com/lehs-dev/EStudyV3/issues/29), [phản hồi UC-29](https://github.com/lehs-dev/EStudyV3/issues/29#issuecomment-7370958293): đồng ý hướng kỹ thuật chung, vẫn chờ owner quyết định persisted Investigating vs audit dưới Assigned, scope/assignment override/privacy. [UC-28 coordination](https://github.com/lehs-dev/EStudyV3/pull/20#issuecomment-7370923958). Không tự coi đề xuất P-11/P-07/scope đã được duyệt.
+
+Phần độc lập bổ sung:
+- ReportModerationQueries thực hiện authorization, bounded pagination, scoped query port và detail guard + scoped projection. DTO nội bộ không reporter identity/raw reason/outcome; adapter phải filter trước count/offset và sort CreatedAt + Id. Chưa có adapter thật hoặc endpoint; detail lý do chờ redaction/privacy. Query unit tests kiểm actor/window, deny, projection, scope miss; không thay bằng fake SQL proof.
+- ReportModerationRequest tạo key + SHA256 fingerprint versioned từ actor/report/action/revision/normalized reason/outcome/assignee; so sánh same-key payload, mismatch 409. Chưa lưu key/receipt, chưa xử lý concurrent retry; không log fingerprint hoặc raw text.
+- ReportModerationAuditFact chuẩn bị metadata action, transition, actor/target, old/new revision, time UTC, correlation và assignee khi assign. Không có narrative/reporter PII. Chưa commit hoặc append vào DB; transaction owner phải lưu report + audit + receipt cùng một lần commit. Tests chỉ chứng minh chuẩn bị evidence, không chứng minh rollback SQL.
+- ReportQueueView / ReportDetailSummary: presentational pagination/loading/empty/error và metadata terminal read-only, chưa mount/HTTP. Workspace phải clear/cancel data khi actor/scope đổi; chưa hiển thị raw free text.
+
+CI trên commit đầu `6766390be4c4d96b411381db198a8eb5e2961637`: [PR verify](https://github.com/lehs-dev/EStudyV3/actions/runs/47057378320) và [push verify](https://github.com/lehs-dev/EStudyV3/actions/runs/47057330735) thành công; Release build 0 warning/error, xUnit 183/183 (80 Domain, 101 Application, 1 Architecture, 1 Infrastructure), EF no pending model changes, frontend npm ci/build. Đây là evidence của commit đầu, không thay cho verification head mới hoặc UC-29 SQL/API. PR vẫn Draft.
