@@ -312,15 +312,25 @@ def verify_workflow(url, env, sql_container, database):
     assert [s["title"] for s in course["sections"]] == ["Bài học", "Basics"]
     default = course["sections"][0]
     basics = course["sections"][1]
+    def observed_positions(label):
+        persisted = creator.request(STUDIO)[0]
+        print("BASELINE persisted", label, json.dumps([
+            {"title": section["title"], "position": section["position"],
+             "lessons": [{"title": lesson["title"], "position": lesson["position"]} for lesson in section["lessons"]]}
+            for section in persisted["sections"]
+        ], ensure_ascii=False), flush=True)
+    observed_positions("before move")
     farewells = [lesson for lesson in course["lessons"] if lesson["title"] == "Farewells"][0]
     course = creator.post(edit + f"/lessons/{farewells['id']}/move", {"revision": course["revision"], "sectionId": basics["id"], "position": 1})
     assert [lesson["title"] for lesson in course["sections"][0]["lessons"]] == ["Greetings"]
     assert [lesson["title"] for lesson in course["sections"][1]["lessons"]] == ["Farewells"]
+    observed_positions("after move, before section swap")
     course = creator.post(edit + f"/sections/{basics['id']}/rename", {"revision": course["revision"], "title": "Getting started", "objective": None})
     assert course["sections"][1]["title"] == "Getting started"
     course = creator.post(edit + "/sections/reorder", {"revision": course["revision"], "ids": [basics["id"], default["id"]]})
     assert [s["title"] for s in course["sections"]] == ["Getting started", "Bài học"]
     assert [lesson["title"] for lesson in course["lessons"]] == ["Farewells", "Greetings"]
+    observed_positions("after first section swap")
     # Reorder back so the published preview keeps the original lesson order.
     course = creator.post(edit + "/sections/reorder", {"revision": course["revision"], "ids": [default["id"], basics["id"]]})
     assert [lesson["title"] for lesson in course["lessons"]] == ["Greetings", "Farewells"]
