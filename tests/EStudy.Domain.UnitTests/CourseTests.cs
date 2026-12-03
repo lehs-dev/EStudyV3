@@ -207,6 +207,12 @@ public sealed class CourseTests
     [InlineData("""{"prompt":"Pick one.","options":[{"id":"a","text":"Only"}]}""", """{"correctOptionIds":["a"]}""")]
     [InlineData(McqPrompt, """{"correctOptionIds":["z"]}""")]
     [InlineData(McqPrompt, """{"correctOptionIds":[]}""")]
+    [InlineData(McqPrompt, "null")]
+    [InlineData(McqPrompt, "[]")]
+    [InlineData(McqPrompt, "42")]
+    [InlineData(McqPrompt, "true")]
+    [InlineData(McqPrompt, "{}")]
+    [InlineData(McqPrompt, "\"text\"")]
     [InlineData("""not json""", McqAnswer)]
     public void AddExerciseRejectsInvalidMcq(string prompt, string answer)
     {
@@ -220,12 +226,20 @@ public sealed class CourseTests
     [InlineData("""{"prompt":"No blank here."}""", FillAnswer)]
     [InlineData(FillPrompt, """{"acceptedAnswers":[["sat"],["sits"]]}""")]
     [InlineData(FillPrompt, """{"acceptedAnswers":[[]]}""")]
+    [InlineData(FillPrompt, "null")]
+    [InlineData(FillPrompt, "[]")]
+    [InlineData(FillPrompt, "42")]
+    [InlineData(FillPrompt, "false")]
+    [InlineData(FillPrompt, "{}")]
+    [InlineData(FillPrompt, "\"text\"")]
     public void AddExerciseRejectsInvalidFillBlank(string prompt, string answer)
     {
         var (c, lessonId) = WithLesson();
+        var rev = c.Revision;
         var ex = Assert.Throws<DomainException>(() => c.AddExercise(lessonId, ExerciseType.FillBlank, prompt, answer, null, 1, true, Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid()));
         Assert.Equal("content.invalid_exercise", ex.Code);
         Assert.Single(c.Lessons.First(l => l.Id == lessonId).Blocks);
+        Assert.Equal(rev, c.Revision);
     }
     [Fact]
     public void AddExerciseRejectsInvalidTypingAndPoints()

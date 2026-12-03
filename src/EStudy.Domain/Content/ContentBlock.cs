@@ -81,6 +81,8 @@ public static class ExerciseSchema
         {
             using var prompt = JsonDocument.Parse(promptJson);
             using var answer = JsonDocument.Parse(answerJson);
+            if (prompt.RootElement.ValueKind != JsonValueKind.Object || answer.RootElement.ValueKind != JsonValueKind.Object)
+                throw Invalid("Exercise prompt and answer must be JSON objects.");
             switch (type)
             {
                 case ExerciseType.Mcq: ValidateMcq(prompt.RootElement, answer.RootElement); break;
