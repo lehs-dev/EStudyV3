@@ -1,6 +1,6 @@
 # ADR-0002 — Đăng ký học với Teacher trên learning engine chung
 
-**Đề xuất cho T01–T08, chờ D01.** Chủ dự án đã xác nhận Teacher là actor gia sư và Learner có thể khám phá Teacher, đăng ký khóa học với Teacher. Teacher Partnership theo A04 cấp account riêng và giữ Learner gốc. Thiết kế offering, relation, consent, scope và disputes dưới đây cần phê duyệt trước khi bật runtime. [Decision register](../database/policies-rollout.md#phase-2-owner-decisions)
+**Accepted — T01–T08 và D01, Phase 3.** Teacher là gia sư và dùng tài khoản độc lập theo Teacher Partnership A04. Bảng dưới ghi hợp đồng triển khai theo từng lát cắt. Việc mở runtime phụ thuộc các gate Identity, publication, learning facts và acceptance. [Decision register](../database/policies-rollout.md#phase-2-owner-decisions)
 
 ## Context và gap
 
@@ -14,13 +14,13 @@
 | UC-25 | [#35](https://github.com/lehs-dev/EStudyV3/pull/35) chuẩn bị contract tổng hợp theo cohort và chưa mở runtime. | Teacher progress theo cá nhân cần quyền, quan hệ và projection riêng. |
 | UC-28–30 | Baseline có lookup DB cho permission và trạng thái account. RBAC, moderation và analytics/policy có dependency riêng. [Authorization](../../business/authorization.md) · [UC status](../../delivery/uc-status.md) | Cần kiểm tra revoke, suspend, scope và audit của Teacher. Mọi thao tác Admin xử lý tranh chấp cần permission và workflow có chủ sở hữu. |
 
-## Thiết kế đề xuất
+## Thiết kế đã duyệt
 
 - **Public Teacher Profile** là projection từ dữ liệu Teacher nhập để công khai và được phép hiển thị. Chỉ trả hồ sơ của Teacher active, đủ quyền, còn đáp ứng policy công khai. Tách nguồn dữ liệu khỏi Teacher Partnership, Identity và Learner Profile.
 - **Teacher Offering** biểu diễn một Teacher cung cấp hướng dẫn cho một logical Course trong phạm vi ownership hoặc assignment hợp lệ. Một offering tham chiếu Course. Lúc đăng ký, server resolve active publication và xác nhận version Learner đã thấy. Nếu version đã đổi, yêu cầu Learner tải lại trước khi đăng ký. Học liệu và lịch sử tiếp tục pin CourseVersion.
 - **Learning Relationship** là record có lifecycle độc lập, liên kết offering với Enrollment và Teacher account đã xác minh. Relation lưu provenance, thời điểm kích hoạt/kết thúc, state/revision và phiên bản thông tin chia sẻ đã được Learner xác nhận. Vai trò gia sư cho Enrollment hiện hữu chỉ được kích hoạt qua thao tác đăng ký có chủ ý.
-- **Enrollment** tiếp tục unique theo Learner và CourseVersion. Tạo hoặc dùng lại Enrollment và tạo relation trong một transaction. Retry cùng key và fingerprint trả outcome đã commit. Input thay đổi với cùng key hoặc relation active khác cho cùng Enrollment trả conflict theo contract. Khi dùng Enrollment đã có, tiến độ riêng đã phát sinh trước activation giữ scope Learner theo khuyến nghị dưới đây.
-- **Learning engine và progress** tiếp tục dùng Enrollment, CourseVersion, Session và committed progress facts. Adapter đọc cho Teacher project tối thiểu theo relation. Completion của Enrollment và kết thúc quan hệ là hai transition riêng, với chính sách hết hạn quan hệ cần xác nhận. Admin assignment mất hiệu lực hoặc nội dung bị emergency takedown phải áp dụng policy tương ứng khi kiểm tra đăng ký và quyền đọc.
+- **Enrollment** tiếp tục unique theo Learner và CourseVersion. Ghi Enrollment mới hoặc dùng lại Enrollment, giữ chỗ nếu có capacity, tạo relationship và audit trong cùng SQL transaction. Retry cùng key và fingerprint trả outcome đã commit. Input thay đổi với cùng key hoặc relation active khác trên Enrollment trả conflict. Tiến độ riêng có trước activation giữ scope Learner.
+- **Learning engine và progress** dùng Enrollment, CourseVersion, Session và committed progress facts hiện có. Completion của Enrollment và kết thúc relationship là hai transition riêng. Admin assignment mất hiệu lực hoặc emergency takedown được xét theo policy tương ứng khi kiểm tra đăng ký và đọc hiện hành.
 
 Thiết kế target nằm trong các module hiện hành. Catalog đọc Public Teacher Profile và offering theo active publication. Application điều phối onboard, publication, account và quan hệ qua các port sẵn có hoặc bổ sung có chủ đích. Domain giữ lifecycle và invariants. Infrastructure thực hiện query đã scope, SQL transaction, unique constraints, concurrency và kiểm tra revocation. API và UI dùng cùng kết quả server, dẫn xuất actor từ principal. [Domain model](../../domain/model.md)
 
@@ -29,20 +29,20 @@ Thiết kế target nằm trong các module hiện hành. Catalog đọc Public 
 | Phương án | Đánh đổi |
 |---|---|
 | Thêm Teacher trực tiếp vào Enrollment | Một aggregate cho ghi danh và hướng dẫn có thể đơn giản hóa join. Việc chuyển hoặc kết thúc Teacher, tự học trước/sau quan hệ và provenance đòi đổi nghĩa Enrollment hoặc ghi đè lịch sử. |
-| Dùng Enrollment và Learning Relationship riêng | Thêm record/query và invariant xuyên aggregate. Cho phép pin nội dung, giữ lịch sử ghi danh và thu hồi quyền Teacher theo lifecycle riêng. Đây là hướng đề xuất. |
+| Dùng Enrollment và Learning Relationship riêng | Thêm record/query và invariant xuyên aggregate. Cho phép pin nội dung, giữ lịch sử ghi danh và thu hồi quyền Teacher theo lifecycle riêng. Đây là lựa chọn đã duyệt. |
 | Tạo loại Course riêng dành cho Teacher | Gắn cách cung cấp khóa học vào content lifecycle. Một offering trên logical Course giữ arity Teacher theo policy và dùng chung CourseVersion, review, renderer, evaluator và learning history. |
 
-## Vòng đời và quyền truy cập đề xuất
+## Vòng đời và quyền truy cập
 
 - Guest và Learner khám phá chỉ những profile và offering đủ điều kiện công khai. Learner thấy Teacher, phiên bản đang mở và phạm vi dữ liệu trước khi xác nhận. Server re-read Teacher status, published snapshot và assignment/ownership trong transaction đăng ký. Precondition hoặc provenance conflict có outcome xác định để UI tải lại.
-- Với MVP direct-enroll, relation bắt đầu Active sau khi commit. Learner có thể kết thúc relation. Thu hồi hoặc suspend Teacher chặn Teacher đọc ở request kế tiếp và chặn đăng ký mới. Relation đã kết thúc giữ provenance và không tự mở lại khi Teacher trở lại active. Trạng thái và hiệu lực cho tài khoản phục hồi cần policy rõ trước triển khai.
+- Direct enroll đưa relation thành Active sau commit. Learner rút khỏi relation hoặc Teacher có quyền kết thúc kèm reason/notice. End và revoke giữ immutable activation/end timestamps, provenance, history và giải phóng chỗ. Suspend/revoke chặn Teacher đọc, ghi và nhận đăng ký kể từ request kế tiếp. Reinstate tài khoản không khôi phục quyền trên relation đã thu hồi. Rejoin hoặc transfer cần join chủ ý qua offering hợp lệ với consent mới, sau khi relation trước đã kết thúc.
 - Query Teacher phải đồng thời có account kind Teacher active, effective permission hiện hành, đúng Teacher và quan hệ active cho chính Enrollment, pinned version và phạm vi offering còn hợp lệ. Scope áp dụng trước count, phân trang và projection. ID từ client chỉ dùng để định vị đối tượng. Cache private dùng `no-store`, UI xóa dữ liệu khi mất scope. Content ownership, content review, Creator grant và UC-25 cohort analytics để nguyên nghĩa.
-- Khuyến nghị projection cho Teacher gồm mã hoặc alias học tập được duyệt và trạng thái bài học đã commit trong version được hướng dẫn. Giới hạn vào session bắt đầu từ lúc relation active, kể cả khi Learner từng ghi danh cùng version. Chặn truy xuất email, raw answer, attempt chi tiết, lịch sử self-learning, kho từ, SRS và goal riêng.
+- Teacher projection gồm alias Learner cho phép, course trong scope, completion/pass, scoped score, thời điểm học gần nhất và active time của facts được phép. Chỉ lấy facts đã commit của đúng Enrollment và pinned version, từ session bắt đầu trong khoảng hiệu lực của relationship. Query bỏ mọi session bắt đầu trước activation, kể cả khi Learner tiếp tục session đó sau direct enroll. Giữ raw answer, attempts, dữ liệu tài khoản, vocabulary/SRS, goals và history ngoài scope ở phía Learner. Cache private dùng `no-store`; reload hoặc đổi actor kiểm điều kiện quyền lại.
 - Admin xử lý tranh chấp qua quyền và resource scope được duyệt. Audit ghi actor, action, resource, outcome, reason code phù hợp và thời điểm. Không lưu nội dung raw answer hoặc PII thừa trong audit. Precondition, state transition và audit phải commit nhất quán.
 
-## Quyết định nghiệp vụ cần owner duyệt trước runtime
+## Hợp đồng T01–T08 đã duyệt
 
-| Quyết định đề xuất | Khuyến nghị cho lát cắt đầu | Gate |
+| Quyết định | Hợp đồng lát cắt đầu | Gate |
 |---|---|---|
 | T01 Public Profile | Allowlist display name, approved avatar, intro, specialties, kinh nghiệm tự khai, supported CEFR và available offerings. Admin duyệt bản công khai độc lập. Update chỉ thay sau duyệt. Hide, suspend và revoke chặn list và direct detail. | TG-01. Public payload bỏ email, phone, Identity IDs, hồ sơ/evidence Partnership. |
 | T02 Direct enrollment | Offering đang mở, Learner thấy Teacher/CourseVersion/sharing scope và xác nhận rõ trước ghi danh. Teacher accept từng Learner là lựa chọn mở rộng. | TG-02. Không sử dụng payment ở scope này. |
@@ -58,7 +58,7 @@ Thiết kế target nằm trong các module hiện hành. Catalog đọc Public 
 | Lát cắt | Dependency | Acceptance |
 |---|---|---|
 | TG-01 — Teacher discovery và profile | Teacher active từ [#21](https://github.com/lehs-dev/EStudyV3/pull/21), RBAC [#20](https://github.com/lehs-dev/EStudyV3/pull/20), allowlist và visibility policy | Guest/Learner chỉ xem profile/offerings đủ điều kiện công khai. Omit hồ sơ suspend, private và dữ liệu Partnership. Ẩn hồ sơ có hiệu lực trong đường dẫn trực tiếp và danh sách. |
-| TG-02 — Guided enrollment, danh sách và lifecycle | UC-03/05, publication [#42](https://github.com/lehs-dev/EStudyV3/pull/42), versioning [#25](https://github.com/lehs-dev/EStudyV3/pull/25), approval cho enrollment/withdrawal | Trình bày rõ tự học và có Teacher. Existing Enrollment được giữ. Test retry, concurrent join, stale publication, suspend, withdraw và audit rollback trên SQL Server và HTTP/CSRF. |
+| TG-02 — Guided enrollment, danh sách và lifecycle | UC-03/05, publication [#42](https://github.com/lehs-dev/EStudyV3/pull/42), versioning [#25](https://github.com/lehs-dev/EStudyV3/pull/25) | Trình bày rõ tự học và có Teacher. Existing Enrollment được giữ. Test retry, race ghế cuối, stale publication, suspend/reinstate, withdraw/transfer và audit rollback trên SQL Server và HTTP/CSRF. |
 | TG-03 — Learner roster và Teacher progress | TG-02, committed learning facts của [#36](https://github.com/lehs-dev/EStudyV3/pull/36), UC-13 [#40](https://github.com/lehs-dev/EStudyV3/pull/40), policy privacy/authorization | Teacher đúng quan hệ chỉ đọc Learner và phiên bản được phép. Test foreign Teacher, inactive relationship, quyền thu hồi, account switch, projection không PII và historical self-learning isolation. |
 | TG-04 — Admin dispute và vận hành | TG-02/03, RBAC/MFA, scope/audit và policy dispute | Admin đúng quyền hành động có lý do và lịch sử. Test unauthorized cross-scope, concurrent update và rollback. Quản lý lớp, giao bài, nhận xét, booking, live call và payment nằm ngoài lát cắt này. |
 | TG-05 — Teacher Assignment | TG-01–03, D02, một engine và committed facts | Một lesson đủ điều kiện, phiên bản được pin. Check relation trước giao/đọc, giữ history và không cấp XP trùng khi complete. [ADR-0007](0007-teacher-assignment.md) |

@@ -110,7 +110,7 @@ Hợp đồng target. [Tiến độ trên main](../delivery/uc-status.md) ghi ph
 **Exceptions / alternate:** Duplicate day không tăng. Khi lỗi không commit trạng thái dở dang. **Rules:** BR-037–044.
 
 ## UC-16 — AI hỗ trợ
-**Trạng thái:** Hoãn runtime M0–M7. BR-053–058 lưu yêu cầu kiến trúc tương lai và sẽ được duyệt riêng nếu kích hoạt. Bài có đáp án cố định dùng evaluator deterministic (BR-059).
+**Trạng thái:** Hoãn runtime M0–M7. BR-053–058 lưu yêu cầu kiến trúc tương lai. Bài có đáp án cố định dùng evaluator deterministic (BR-059). [P-12](../architecture/database/policies-rollout.md#54-ai--deferred-architecture-only-approved)
 
 ## UC-17 — Review/report
 **Actor:** Learner. **Trigger:** actor chọn review/report. **Preconditions:** Active/Completed enrollment để review; course đang hiển thị để report.

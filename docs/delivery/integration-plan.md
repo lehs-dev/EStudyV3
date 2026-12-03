@@ -47,7 +47,7 @@ Chủ dự án duyệt và merge từng bước. Dùng nhánh candidate để ki
 | #42 và #25 | Giữ Draft. Independent publish và historical contributors/linked identity C03, one active publication, audited takedown và cross-version history phải đạt trên candidate chain. UI và aggregate conflicts đã ghi. |
 | #48/#50/#33/#41 | Duyệt #50 vào #48, giữ model bank duy nhất, rồi restack delta #33, xác minh #41 shared Add và D11. Chưa retarget stacked PR thẳng main. |
 | #45/#39/#27/#51/#32/#36/#40 | Nghĩa Session/evaluator/renderer chung và giữ missing final commits theo dependency. Đề nghị hợp nhất #51 delta khi đã reconcile ACK, exact replay trước idle guard, no pre-Complete Test projection và atomic completion. Không merge riêng các hunk snapshot trùng. |
-| #52 và #34 | Review #52 làm nguồn policy/documentation, giữ T01–T08 và ADR-0004–0007 ở Proposed. #34 là phương án hẹp cho AI, bảy file giao nhau cần reconcile nếu chọn #34 trước. |
-| #20/#22/#21 | Giữ production guard. Ưu tiên last-Super-Admin/active grants/audit, MFA/proof và separate Teacher ID. TG-01–05 chờ decisions theo feature. |
+| #52 và #34 | #52 ghi quyết định T01–T08 và D01–D16. P-12 chứa policy AI hoãn M0–M7 và các cross-reference từ phạm vi #34. Xử lý #34 sau khi #52 đã land. |
+| #20/#22/#21 | Giữ production guard. Ưu tiên last-Super-Admin/active grants/audit, MFA/proof và separate Teacher ID. TG-01–05 theo gate Identity, publication và committed facts trong ADR-0002/0007. |
 
 [Exact evidence](verification.md#phase-2-verification) · [Roadmap slices](backlog.md#roadmap-phase-2) · [Handoff prompts](chatgpt-pr-prompts.md#phase-2-follow-up)

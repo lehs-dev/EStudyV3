@@ -1,15 +1,23 @@
-# ADR-0005 — Daily Plan theo study day
+# ADR-0005 — Daily Plan ghim theo study day
 
-**Đề xuất, chờ D04.** FR-22, UC-X02. Daily Plan là danh sách việc học dự kiến. Daily Goal, check-in, streak và XP giữ nguồn và policy riêng theo E01–E03. [Rules](../../business/rules.md#xp-daily-goal-và-streak)
+**Accepted direction theo D04.** FR-22 và UC-X02. Tạo plan bằng rule-based planner. Daily Goal, check-in, streak và XP dùng policy fact hiện hành. Quy tắc version đầu dưới đây là thiết kế cần review cùng acceptance trước implementation. [Rules](../../business/rules.md#xp-daily-goal-và-streak)
 
-## Lựa chọn
+## Quy tắc version đầu
 
-Một projection tức thời đòi ít schema nhưng có thể đổi task khi due list, timezone hoặc publication đổi giữa ngày. Plan versioned pin theo study day giữ ID/UX ổn định và cần persistence, idempotency cùng quy tắc regenerate. Đề xuất pinned plan khi bắt đầu lát tích hợp. Home có thể dùng Continue/next và due counts thực từ các projection trong Slice 2.
+1. Xác định study day từ server UTC instant và timezone trong Learner settings. Dùng date địa phương làm khóa unique cùng Learner ID. Chụp timezone, date, ranh giới UTC của ngày theo timezone, mục tiêu phút và algorithm version khi materialize. Ranh giới dùng giờ địa phương đầu ngày và đầu ngày kế tiếp để xử lý ngày DST. Thay đổi timezone/goal không sửa plan đã ghim.
+2. Lấy các đề mục có quyền, pin version và đủ metadata để ước tính. Thứ tự là resume phiên đang mở (last activity giảm dần, SessionId tăng dần), assignment đến hạn trước cuối study day kể cả quá hạn (DueAt tăng dần, AssignmentId tăng dần), due SRS (DueAt tăng dần, canonical sense ID tăng dần), rồi curriculum item chưa complete (chapter order, item order, stable item ID). Các assignment thiếu due date chưa tham gia nhóm ưu tiên này. Các ngưỡng trên coi assignment hôm nay hoặc quá hạn là sắp đến hạn ở version đầu.
+3. Duyệt tuần tự theo thứ tự đó, đưa task vào khi estimated duration fits phần budget còn lại, có estimate dương và có availability. Dùng metadata authored/versioned hoặc duration rule đã pin theo loại task. Bỏ qua task không có estimate và tiếp tục xét task sau. Hợp nhất lesson trùng theo pinned resource, giữ nhiệm vụ ưu tiên cao nhất và context đủ để projection cập nhật từ cùng fact. Trả partial/empty state với reason khi ít hoặc không có task.
+4. Materialize qua command idempotent. Transaction giữ một plan và các task keys ổn định mỗi Learner/study day. GET chỉ đọc. Retry dùng key/fingerprint, ràng buộc unique giữ một plan khi race. Regenerate theo revision, giữ completed và in-progress còn hợp lệ, tính budget trên thời lượng ước tính các task được giữ. Pending resource mất quyền hoặc đã takedown ghi reason và được thay bằng task hợp lệ nếu còn budget. Giữ key khi vẫn là cùng task scope.
+5. Deep link có opaque task ID để khôi phục context. Server kiểm own plan, exact target/version, authority và availability. Completion chỉ lấy từ committed fact khớp task scope; thời lượng ước tính không tính active time, click không ghi completion. Giữ historical dates, completion và facts khi regenerate, hết ngày hoặc mất quyền. XP do learning facts theo rules hiện hành.
 
-- Input có scope gồm current/target CEFR đã biết, goal, timezone, active path, outstanding sessions, due senses và assignments nếu D02 duyệt. Sắp theo phiên đang mở, due review và item path hợp lệ theo tie-break ổn định, assignment priority và task limit cần D04. Không đủ dữ liệu thì trả partial/empty với lối vào catalog.
-- Pin study date/timezone theo rule study day, ghi revision và algorithm version. Materialize lần đầu qua command hoặc trigger đã duyệt, unique Learner + study day. Dùng server clock. GET chi tiết phục vụ đọc. Thay timezone chỉ tác động study day kế tiếp và history giữ ngày đã pin.
-- Task có key xác định từ plan, type và canonical resource/version hoặc due batch scope. Regenerate theo revision/idempotency, giữ completed và đang làm hợp lệ, thay pending unavailable, trả pending/removed reason có thể đọc. Due count biến động thể hiện live summary, task scope ghi theo plan. Assignment không thể xuất hiện khi relationship hết quyền.
-- Deep link có opaque task ID để khôi phục context. Server kiểm owner, resource/version, publication và actual launch. Task complete chỉ từ committed facts phù hợp với mapping. Estimated duration chia budget UI, active time tính từ intervals được chấp nhận. Các sự kiện học dùng một ledger và stable fact keys.
-- Emergency takedown đổi availability và next action, giữ history. Rollout ban đầu chưa cấp XP cho bản thân task/plan và không backfill plan không có evidence.
+## Acceptance trước implementation
 
-Gate E2E-16, simultaneous first materialization, clock biên ngày/DST, duplicate regen/complete, publication revoked, due changes, empty plan, consistency SQL và no private cross-account. [Decision register](../database/policies-rollout.md#phase-2-owner-decisions)
+| Fixture | Kỳ vọng |
+|---|---|
+| Ngày qua DST và đổi zone/goal | Hai ngày kề nhau với ranh giới UTC chính xác, đọc lại snapshot cũ giữ dữ liệu đã ghim. |
+| Phiên mở, assignment hôm nay/quá hạn, due SRS và curriculum trùng lesson | Thứ tự và tie-break ổn định qua lần đọc, trùng resource dùng một task, context dùng cùng committed fact. |
+| Budget không đủ cho ứng viên đầu, ứng viên sau còn phù hợp | Chọn task sau có estimate hợp lệ; trả partial/empty và không suy ra active time. |
+| Hai materialize đồng thời và regenerate với revision cũ | Một plan, task IDs ổn định, stale revision có conflict. GET hoặc deep link không thêm hàng. |
+| Takedown, revoke relation hoặc thay lịch SRS | Task completed và in-progress hợp lệ được giữ, pending unavailable ghi reason, history và XP không đổi do planner. |
+
+[Decision register](../database/policies-rollout.md#phase-2-owner-decisions) · [E2E-16](../../testing/acceptance-test-plan.md#phase-2-e2e-14-25)
