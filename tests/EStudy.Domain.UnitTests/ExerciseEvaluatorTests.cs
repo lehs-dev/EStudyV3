@@ -13,9 +13,9 @@ public sealed class ExerciseEvaluatorTests
     private const string TypingRubric = """{"expected":"Tiếng Việt!"}""";
 
     [Theory]
-    [InlineData("""{"optionIds":["b","a"]}""", true)]
-    [InlineData("""{"optionIds":["a"]}""", false)]
-    [InlineData("""{"optionIds":["a","b","c"]}""", false)]
+    [InlineData("""{"selectedOptionIds":["b","a"]}""", true)]
+    [InlineData("""{"selectedOptionIds":["a"]}""", false)]
+    [InlineData("""{"selectedOptionIds":["a","b","c"]}""", false)]
     public void Mcq_scores_exact_set(string response, bool correct) =>
         AssertGrade("mcq/1", McqPrompt, McqRubric, response, correct);
 
@@ -40,13 +40,13 @@ public sealed class ExerciseEvaluatorTests
     [InlineData("null")]
     [InlineData("[]")]
     [InlineData("{")]
-    [InlineData("""{"optionIds":[]}""")]
-    [InlineData("""{"optionIds":["a","a"]}""")]
-    [InlineData("""{"optionIds":["missing"]}""")]
-    [InlineData("""{"optionIds":["A"]}""")]
-    [InlineData("""{"optionIds":[1]}""")]
-    [InlineData("""{"optionIds":["a"],"optionIds":["b"]}""")]
-    [InlineData("""{"optionIds":["a"],"correct":true}""")]
+    [InlineData("""{"selectedOptionIds":[]}""")]
+    [InlineData("""{"selectedOptionIds":["a","a"]}""")]
+    [InlineData("""{"selectedOptionIds":["missing"]}""")]
+    [InlineData("""{"selectedOptionIds":["A"]}""")]
+    [InlineData("""{"selectedOptionIds":[1]}""")]
+    [InlineData("""{"selectedOptionIds":["a"],"selectedOptionIds":["b"]}""")]
+    [InlineData("""{"selectedOptionIds":["a"],"correct":true}""")]
     public void Malformed_mcq_is_not_a_wrong_attempt(string response) =>
         Assert.Equal("learning.invalid_answer", Assert.Throws<DomainException>(() =>
             ExerciseEvaluator.Evaluate("mcq/1", McqPrompt, McqRubric, 5, response)).Code);
@@ -78,7 +78,7 @@ public sealed class ExerciseEvaluatorTests
     [InlineData("""{"correctOptionIds":["missing"]}""")]
     public void Invalid_rubric_is_not_scored(string rubric) =>
         Assert.Equal("content.invalid_exercise", Assert.Throws<DomainException>(() =>
-            ExerciseEvaluator.Evaluate("mcq/1", McqPrompt, rubric, 5, """{"optionIds":["a"]}""")).Code);
+            ExerciseEvaluator.Evaluate("mcq/1", McqPrompt, rubric, 5, """{"selectedOptionIds":["a"]}""")).Code);
 
     private static void AssertGrade(string version, string prompt, string rubric, string response, bool correct)
     {
