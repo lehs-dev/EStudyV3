@@ -17,7 +17,7 @@ M = Must, S = Should, C = Could. Partial = starter subset; Planned = no implemen
 | FR-11 | AI assist | C | 16 | 053–059 | Deferred: architecture only, no integration M0–M7 |
 | FR-12 | Review/report | C | 17,29 | 048–051 | Planned |
 | FR-13 | Course draft | M | 18 | 010,013 | UC-18 complete in current Creator Studio (PR #8): draft with optional Summary/Objective and up to three predefined Topics. |
-| FR-14 | Section/lesson/block builder | M | 19,20 | 008–011 | Partial. UC-19 merged (PR #13), with a SQL reorder regression. UC-20 merged (PR #18) with instruction blocks and MCQ/fill-blank/typing; regression fix for reorder, malformed-answer validation and SQL fixtures is tracked in [UC-19/20 follow-up](../delivery/uc19-20-regression.md), pending final CI verification. |
+| FR-14 | Section/lesson/block builder | M | 19,20 | 008–011 | Partial. UC-19 merged (PR #13), with a SQL reorder regression. UC-20 merged (PR #18) with instruction blocks and MCQ/fill-blank/typing; [PR #26 follow-up](../delivery/uc19-20-regression.md) fixes reorder, malformed-answer validation and SQL fixtures; behavior commit `5852e827` verified by 159 xUnit tests and six SQL/Mailpit jobs. Pending integration; this does not claim completion of other authoring or learning-engine UCs. |
 | FR-15 | Media management | S | 21 | 017 | Planned |
 | FR-16 | Preview mode | M | 22 | 011,037 | Partial: Studio shows a visual preview. Shared learner renderer and evaluator pending. |
 | FR-17 | Review lifecycle | M | 23,26,27 | 012,018,045–047 | Partial: starter submit/queue/approve/return/publish. Durable review rounds, scoped queue/detail and decision history/audit pending. |

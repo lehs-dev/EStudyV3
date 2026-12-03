@@ -109,4 +109,8 @@ Pull fast-forward đến PR #18 (UC-20). Xem [trạng thái UC-01–30](uc-statu
 
 ### UC-19/20 — regression follow-up
 
-Xem [phân tích, test scope và recovery](uc19-20-regression.md). Thêm SQL Server/Mailpit matrix riêng; chưa xác nhận CI head cuối, không thay trạng thái baseline ở trên.
+Xem [phân tích, test scope và recovery](uc19-20-regression.md).
+
+Tái hiện độc lập trên code main `6830f277` với test chỉ bổ sung log GET mới: [SQL Studio baseline](https://github.com/lehs-dev/EStudyV3/actions/runs/47058698793/job/144088451363). Trước move: section 1/2, lesson 1/2. Sau move: section 100001/100002, Greetings 100001, Farewells 1. Sau swap section lần đầu: section 1/2, Farewells 100001, Greetings 200001. Swap-back trả HTTP 500. Đây là database SQL Server test cô lập, không phải production. Run baseline cũng đỏ ở hai fixture UC03.
+
+Code head `5852e827cfbad63254c90cb3a28bce06d96842d2`: [PR verify](https://github.com/lehs-dev/EStudyV3/actions/runs/47058237580) và [push verify](https://github.com/lehs-dev/EStudyV3/actions/runs/47058228804) đều xanh 8/8 job (16/16 check). Release build, xUnit 159/159 (70 domain, 87 application, 1 architecture, 1 infrastructure), EF không drift, frontend build; SQL Server + Mailpit: fresh migration/idempotency, populated upgrade, UC01, UC02, UC03 và Studio đều pass. [Studio log](https://github.com/lehs-dev/EStudyV3/actions/runs/47058237580/job/144086938264) xác nhận swap/back/no-op, lesson reorder/move, race, rollback, position liên tục; ba exercise types và malformed answer không đổi revision/blocks; các ca quyền, CSRF, enrollment/session/restart còn xanh. Không có browser E2E mới. Head chứa bản cập nhật tài liệu này phải được kiểm tra lại trước Ready for review.
