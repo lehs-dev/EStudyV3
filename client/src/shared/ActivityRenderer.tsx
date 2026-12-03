@@ -10,8 +10,10 @@ export type ActivityView = {
 // Proposed wire contract pending UC-07 review. No author DTOs or answer keys.
 export type ActivityAnswer = { selectedOptionIds: string[] } | { answers: string[] } | { text: string };
 export type ActivityResult = { correct: boolean | null; earnedPoints: number | null; maxPoints: number; feedback?: string | null };
-export function ActivityRenderer({ activity, onSubmit }: {
-  activity: ActivityView; onSubmit?: (exerciseId: string, answer: ActivityAnswer) => Promise<ActivityResult>;
+export function ActivityRenderer({ activity, onSubmit, locked = false }: {
+  activity: ActivityView;
+  onSubmit?: (exerciseId: string, answer: ActivityAnswer) => Promise<ActivityResult>;
+  locked?: boolean;
 }) {
   const [selected, setSelected] = useState<string[]>([]);
   const [answers, setAnswers] = useState<string[]>([]);
@@ -30,7 +32,7 @@ export function ActivityRenderer({ activity, onSubmit }: {
     return <p role="alert">Block không hợp lệ.</p>;
   const submit = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
-    if (pending || !onSubmit || !activity.exerciseId) return;
+    if (pending || locked || !onSubmit || !activity.exerciseId) return;
     setPending(true); setError(''); setResult(null);
     const answer: ActivityAnswer = activity.type === 'mcq' ? { selectedOptionIds: selected } :
       activity.type === 'fill-blank' ? { answers: Array.from({ length: activity.blankCount ?? 0 }, (_, i) => answers[i] ?? '') } : { text };
@@ -43,7 +45,7 @@ export function ActivityRenderer({ activity, onSubmit }: {
     Array.from({ length: activity.blankCount ?? 0 }, (_, i) => answers[i]?.trim()).every(Boolean) : !!text.trim();
   return <form onSubmit={submit}>
     <p className="breakable" style={{ whiteSpace: 'pre-wrap' }}>{activity.text}</p>
-    <fieldset disabled={pending}>
+    <fieldset disabled={pending || locked}>
       <legend>{activity.type === 'mcq' ? 'Chọn đáp án' : activity.type === 'fill-blank' ? 'Điền khuyết' : 'Gõ đáp án'}</legend>
       {activity.type === 'mcq' && activity.options?.map(o => <label key={o.id}><input type="checkbox"
         checked={selected.includes(o.id)} onChange={e => { changed(); setSelected(p => e.target.checked ? [...p, o.id] : p.filter(id => id !== o.id)); }} /> {o.text}</label>)}
@@ -53,7 +55,7 @@ export function ActivityRenderer({ activity, onSubmit }: {
       {activity.type === 'typing' && <label>Câu trả lời<textarea required maxLength={4000} value={text}
         onChange={e => { changed(); setText(e.target.value); }} /></label>}
     </fieldset>
-    <button disabled={pending || !valid || !onSubmit}>{pending ? 'Đang chấm…' : 'Kiểm tra đáp án'}</button>
+    <button disabled={pending || locked || !valid || !onSubmit}>{pending ? 'Đang chấm…' : 'Kiểm tra đáp án'}</button>
     {error && <p role="alert">{error}</p>}
     {result && <div role="status"><strong>{result.correct === null ? 'Đã ghi nhận câu trả lời' : `${result.correct ? 'Chính xác' : 'Chưa chính xác'} · ${result.earnedPoints}/${result.maxPoints} điểm`}</strong>
       {result.feedback && <p className="breakable">{result.feedback}</p>}</div>}

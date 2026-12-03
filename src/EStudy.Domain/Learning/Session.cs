@@ -243,6 +243,8 @@ public sealed class Session
             : null;
         if (activity is null)
             throw new DomainException("learning.exercise_not_in_snapshot", "Exercise not found in this session snapshot.");
+        if (Mode == SessionMode.Test && LatestValidAttempt(exerciseId) is not null)
+            throw new DomainException("learning.test_attempt_finalized", "This exercise already has a final answer in this test.");
         if (activity.EvaluatorVersion != activity.SchemaVersion || activity.AnswerJson is null)
             throw new DomainException("content.invalid_exercise", "Exercise snapshot is invalid.");
 

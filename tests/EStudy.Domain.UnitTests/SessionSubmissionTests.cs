@@ -11,11 +11,13 @@ public sealed class SessionSubmissionTests
     private static readonly string Hash2 = new('b', 64);
 
     [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public void Latest_final_is_highest_server_attempt_not_best(bool firstCorrect)
+    [InlineData(SessionMode.Study, false)]
+    [InlineData(SessionMode.Study, true)]
+    [InlineData(SessionMode.Practice, false)]
+    [InlineData(SessionMode.Practice, true)]
+    public void Latest_final_is_highest_server_attempt_not_best(SessionMode mode, bool firstCorrect)
     {
-        var session = Create();
+        var session = Create(mode);
         var exercise = session.Activities.Single(a => a.ExerciseId.HasValue).ExerciseId!.Value;
         var first = Submit(session, exercise, "one", Hash1, firstCorrect ? "a" : "b").Submission!;
         var second = Submit(session, exercise, "two", Hash2, firstCorrect ? "b" : "a").Submission!;
@@ -26,6 +28,31 @@ public sealed class SessionSubmissionTests
         Assert.Same(second, session.LatestValidAttempt(exercise));
         Assert.Equal(2, session.AnswerSubmissions.Count);
         Assert.Equal(firstCorrect ? 5 : 0, first.EarnedPoints);
+    }
+
+    [Fact]
+    public void Test_rejects_a_second_attempt_but_replays_the_original_request()
+    {
+        var session = Create(SessionMode.Test);
+        var exercise = session.Activities.Single(a => a.ExerciseId.HasValue).ExerciseId!.Value;
+        var originalRevision = session.Revision;
+        var first = Submit(session, exercise, "one", Hash1, "b").Submission!;
+        Assert.False(first.IsCorrect);
+
+        var revision = session.Revision;
+        var activityTime = session.LastActivityAt;
+        var rejection = Assert.Throws<DomainException>(() => session.SubmitAnswer(
+            exercise, revision, "two", Hash2, """{"selectedOptionIds":["a"]}""",
+            Guid.NewGuid(), Guid.NewGuid(), Now.AddSeconds(2)));
+        Assert.Equal("learning.test_attempt_finalized", rejection.Code);
+
+        var replay = session.SubmitAnswer(exercise, originalRevision, "one", Hash1,
+            """{"selectedOptionIds":["b"]}""", Guid.NewGuid(), Guid.NewGuid(), Now.AddSeconds(2));
+        Assert.True(replay.Replayed);
+        Assert.Same(first, replay.Submission);
+        Assert.Same(first, Assert.Single(session.AnswerSubmissions));
+        Assert.Equal(revision, session.Revision);
+        Assert.Equal(activityTime, session.LastActivityAt);
     }
 
     [Fact]
@@ -107,7 +134,7 @@ public sealed class SessionSubmissionTests
         session.SubmitAnswer(exercise, session.Revision, key, hash, System.Text.Json.JsonSerializer.Serialize(new { selectedOptionIds = new[] { option } }),
             Guid.NewGuid(), Guid.NewGuid(), Now.AddSeconds(1));
 
-    private static Session Create()
+    private static Session Create(SessionMode mode = SessionMode.Study)
     {
         var course = CourseVersion.Create(Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid(), "Travel", ProficiencyLevel.A1, Guid.NewGuid());
         var lesson = Guid.NewGuid();
@@ -118,7 +145,7 @@ public sealed class SessionSubmissionTests
         course.SubmitForReview(Guid.NewGuid());
         course.Approve(Guid.NewGuid(), Guid.NewGuid());
         course.Publish(Now, Guid.NewGuid());
-        return Session.CreateFromLesson(Guid.NewGuid(), Guid.NewGuid(), course, course.Lessons.Single(), SessionMode.Study,
+        return Session.CreateFromLesson(Guid.NewGuid(), Guid.NewGuid(), course, course.Lessons.Single(), mode,
             "start", "hash", 80, ThresholdSource.Global, Guid.NewGuid(), Now);
     }
 }

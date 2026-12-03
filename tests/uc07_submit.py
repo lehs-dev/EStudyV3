@@ -62,7 +62,8 @@ def browser(learner, title):
                 page = context.new_page()
                 page.goto("http://localhost:5173")
                 page.get_by_role("article").filter(has=page.get_by_role("heading", name=title, exact=True)).get_by_role("button", name="Xem trước", exact=True).click()
-                page.get_by_role("listitem").filter(has_text="UC07 lesson").get_by_role("button", name="Học", exact=True).click()
+                lesson = page.get_by_role("listitem").filter(has_text="UC07 lesson")
+                lesson.get_by_role("button", name="Học", exact=True).click()
                 mcq = page.get_by_role("region", name="Hoạt động 2")
                 expect(mcq.get_by_text("Choose the number")).to_be_visible()
                 expect(page.get_by_text("UC07 feedback secret", exact=True)).to_have_count(0)
@@ -79,11 +80,29 @@ def browser(learner, title):
                 typing.get_by_role("textbox", name="Câu trả lời").fill("Sai")
                 typing.get_by_role("button", name="Kiểm tra đáp án").click()
                 expect(typing.get_by_role("status")).to_contain_text("Chưa chính xác")
+
+                page.get_by_role("button", name="Đóng", exact=True).click()
+                lesson.get_by_role("button", name="Kiểm tra", exact=True).click()
+                mode_conflict = page.get_by_role("alert").filter(has_text="Đã có phiên đang mở")
+                mode_conflict.get_by_role("button", name="Học lại từ đầu", exact=True).click()
+                mcq.get_by_role("checkbox", name="Three").check()
+                mcq.get_by_role("button", name="Kiểm tra đáp án").click()
+                expect(mcq.get_by_role("status")).to_contain_text("Đã ghi nhận")
+                expect(mcq.get_by_role("checkbox", name="Four")).to_be_disabled()
+                expect(mcq.get_by_role("button", name="Kiểm tra đáp án")).to_be_disabled()
+                expect(page.get_by_text("UC07 feedback secret", exact=True)).to_have_count(0)
+                expect(fill.get_by_role("textbox", name="Chỗ trống 1")).to_be_enabled()
+
+                page.get_by_role("button", name="Đóng", exact=True).click()
+                lesson.get_by_role("button", name="Kiểm tra", exact=True).click()
+                expect(mcq.get_by_text("Lần trả lời 1: Đã ghi nhận")).to_be_visible()
+                expect(mcq.get_by_role("checkbox", name="Four")).to_be_disabled()
+                expect(fill.get_by_role("textbox", name="Chỗ trống 1")).to_be_enabled()
                 chromium.close()
         finally:
             vite.terminate()
             vite.wait(timeout=15)
-    print("PASS browser Chromium: catalog → Study → MCQ/fill/typing → API feedback", flush=True)
+    print("PASS browser Chromium: Study MCQ/fill/typing feedback and Test final answer locks on submit/reopen", flush=True)
 
 def verify(url, env, opts):
     creator, creator_login = account(url)
@@ -217,13 +236,34 @@ def verify(url, env, opts):
     assert state["status"] == "Abandoned"
     learner.post(endpoint, body(mcq, {"selectedOptionIds":["b"]}), H.CONFLICT, "learning.session_not_open")
     count(10)
-    result = learner.post("/sessions/" + test_state["id"] + "/answers", body(mcq, {"selectedOptionIds":["b"]}, revision=test_state["revision"]))
+    test_route = "/sessions/" + test_state["id"]
+    test_endpoint = test_route + "/answers"
+    test_request = body(mcq, {"selectedOptionIds":["a"]}, revision=test_state["revision"])
+    result = learner.post(test_endpoint, test_request)
     assert result["correct"] is None and result["earnedPoints"] is None and result["feedback"] is None
+    assert result["attemptNumber"] == 1
+    saved_test = learner.request(test_route)
+    learner.post(test_endpoint, body(mcq, {"selectedOptionIds":["b"]}, revision=result["revision"]),
+                 H.CONFLICT, "learning.test_attempt_finalized")
+    assert learner.post(test_endpoint, test_request) == result
+    learner.post(test_endpoint, test_request | {"answer": {"selectedOptionIds":["b"]}},
+                 H.CONFLICT, "learning.conflicting_request")
+    assert learner.request(test_route) == saved_test
+    another = learner.post(test_endpoint,
+                           body(fill, {"answers":["café","xin chào"]}, revision=result["revision"]))
+    assert another["attemptNumber"] == 1 and another["correct"] is None
+    sql(opts.sql_container, opts.database,
+        f"IF (SELECT COUNT(*) FROM learning.AnswerSubmissions WHERE SessionId='{test_state['id']}') <> 2 THROW 51000, 'Unexpected Test attempts', 1;")
+
     practice = start("Practice", True)
-    result = learner.post("/sessions/" + practice["id"] + "/answers", body(mcq, {"selectedOptionIds":["b"]}, revision=practice["revision"]))
+    practice_endpoint = "/sessions/" + practice["id"] + "/answers"
+    result = learner.post(practice_endpoint, body(mcq, {"selectedOptionIds":["a"]}, revision=practice["revision"]))
+    assert result["correct"] is False and result["attemptNumber"] == 1
+    result = learner.post(practice_endpoint, body(mcq, {"selectedOptionIds":["b"]}, revision=result["revision"]))
     assert result["correct"] is True and result["earnedPoints"] == 5 and result["feedback"] == "UC07 feedback secret"
+    assert result["attemptNumber"] == 2
     start("Study", True)
-    print("PASS HTTP/SQL: normalization, both latest transitions, malformed, owner, snapshot, state, idle, same/different key races, rollback, Test projection", flush=True)
+    print("PASS HTTP/SQL: normalization, both latest transitions, malformed, owner, snapshot, state, idle, same/different key races, rollback, Test final attempt and replay", flush=True)
     browser(learner, title)
 
 def main():

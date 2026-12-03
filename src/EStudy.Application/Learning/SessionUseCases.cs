@@ -274,7 +274,7 @@ public sealed class SessionUseCases(
         ex.Code switch
         {
             "learning.conflicting_request" or "learning.session_paused" or "learning.session_not_open"
-                or "learning.session_concurrent_update" => 409,
+                or "learning.session_concurrent_update" or "learning.test_attempt_finalized" => 409,
             "learning.exercise_not_in_snapshot" => 404,
             "content.invalid_exercise" or "learning.unsupported_evaluator" => 409,
             _ => 400

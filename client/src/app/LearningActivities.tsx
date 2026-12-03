@@ -65,11 +65,15 @@ export function LearningActivities({ session, onUpdated, onUnauthorized }: {
   return <>
     {session.status === 'Paused' && <button disabled={busy} onClick={() => void resume()}>Tiếp tục phiên học</button>}
     {notice && <p role="alert">{notice}</p>}
-    {activities.map(activity => <section key={activity.blockId ?? 'legacy'} aria-label={`Hoạt động ${activity.position}`}>
-      <p className="muted">Hoạt động {activity.position}/{session.activityCount ?? activities.length}</p>
-      <ActivityRenderer activity={viewOf(activity)} onSubmit={session.status === 'Active' && !busy ? submit : undefined} />
-      {(session.latestAttempts ?? []).filter(a => a.exerciseId === activity.exerciseId).map(a =>
-        <p key={a.submissionId} className="muted">Lần trả lời {a.attemptNumber}: {a.correct === null ? 'Đã ghi nhận' : a.correct ? 'Chính xác' : 'Chưa chính xác'}</p>)}
-    </section>)}
+    {activities.map(activity => {
+      const attempt = session.latestAttempts?.find(item => item.exerciseId === activity.exerciseId);
+      const finalized = session.mode === 'Test' && attempt !== undefined;
+      return <section key={activity.blockId ?? 'legacy'} aria-label={`Hoạt động ${activity.position}`}>
+        <p className="muted">Hoạt động {activity.position}/{session.activityCount ?? activities.length}</p>
+        <ActivityRenderer activity={viewOf(activity)} locked={finalized}
+          onSubmit={session.status === 'Active' && !busy ? submit : undefined} />
+        {attempt && <p className="muted">Lần trả lời {attempt.attemptNumber}: {attempt.correct === null ? 'Đã ghi nhận' : attempt.correct ? 'Chính xác' : 'Chưa chính xác'}</p>}
+      </section>;
+    })}
   </>;
 }
