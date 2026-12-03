@@ -6,7 +6,7 @@ Base: `6830f277900c284c5d2427775622402dc45ba171` (main, 03/12/2026). PR đã mer
 
 [Verification baseline](verification.md#kiểm-tra-main-0b7313b--03122026) ghi nhận lần đảo section thứ hai HTTP 500. Phân tích code baseline: SQL cộng 100000 cho toàn bộ section/lesson; EF chỉ UPDATE Position của hàng có giá trị thay đổi so với snapshot. Ví dụ swap 1/2 trong version có section 3: section 3 có thể còn 100003, lesson không di chuyển còn 100001. No-op cũng bị ảnh hưởng. Đây là suy luận từ code, không phải số liệu production đã truy vấn.
 
-Sửa bằng cách khóa root theo revision gốc trong transaction trước staging, chọn offset theo max vị trí gốc/đích, buộc EF ghi lại Position mọi hàng đã stage. Không nới CHECK Position >= 1 hoặc unique index, revision token vẫn được EF kiểm tra. Lỗi hoặc writer thua rollback. No-op vẫn đổi revision theo contract hiện có. Không tự retry user intent.
+Sửa bằng cách khóa root theo revision gốc trong transaction trước staging, chọn offset theo max vị trí gốc/đích, đồng bộ OriginalValue của Position theo giá trị staging (tránh EF phát hiện chu trình unique-index) và buộc EF ghi lại Position mọi hàng đã stage. MoveLesson sắp xếp source/target theo Position trước khi chèn để không phụ thuộc thứ tự materialization của EF. Không nới CHECK Position >= 1 hoặc unique index, revision token vẫn được EF kiểm tra. Lỗi hoặc writer thua rollback. No-op vẫn đổi revision theo contract hiện có. Không tự retry user intent.
 
 ## BR-011 / UC-20
 
@@ -35,4 +35,4 @@ Nếu có lệch: xuất danh sách ID/vị trí/revision, đối chiếu backup
 
 ## Verification
 
-Workflow `verify` giữ backend build/xUnit/EF drift và frontend build; thêm matrix SQL Server 2022 + Mailpit với DB fresh riêng cho fresh migration, populated upgrade, UC01, UC02, UC03, Studio/M0. Studio kiểm tra GET mới sau reorder để phát hiện position bị offset, swap/back/no-op, lesson reorder, cross-section move, stale revision, race hai request, rollback khi SQL save lỗi và ba exercise types. Kết quả CI chưa được xác nhận tại thời điểm commit; không coi pass trước khi run trên head cuối hoàn tất.
+Workflow `verify` giữ backend build/xUnit/EF drift và frontend build; thêm matrix SQL Server 2022 + Mailpit với DB fresh riêng cho fresh migration, populated upgrade, UC01, UC02, UC03, Studio/M0. Studio kiểm tra GET mới sau reorder để phát hiện position bị offset, swap/back/no-op, lesson reorder, cross-section move, stale revision, race hai request, rollback khi SQL save lỗi và ba exercise types. CI [lượt đầu](https://github.com/lehs-dev/EStudyV3/actions/runs/47057356445) xanh 7/8 job; Studio fail HTTP 500 tại lesson reorder. [Log chẩn đoán](https://github.com/lehs-dev/EStudyV3/actions/runs/47057747330/job/144085275293) xác nhận EF `InvalidOperationException` circular dependency trên index SectionId/Position vì snapshot gốc chưa đồng bộ với SQL staging. Đã sửa theo mô tả trên, chưa xác nhận CI head cuối; không coi pass trước khi run trên head cuối hoàn tất.

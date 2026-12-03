@@ -334,6 +334,16 @@ def verify_workflow(url, env, sql_container, database):
     assert [lesson["title"] for lesson in course["sections"][0]["lessons"]] == ["Greetings"]
     assert [lesson["title"] for lesson in course["sections"][1]["lessons"]] == ["Farewells"]
     persisted_order(course)
+    # Insert into an occupied target, then move back to restore the fixture.
+    greetings_id = course["sections"][0]["lessons"][0]["id"]
+    move_greetings = edit + f"/lessons/{greetings_id}/move"
+    course = creator.post(move_greetings, {"revision": course["revision"], "sectionId": basics["id"], "position": 1})
+    persisted_order(course)
+    assert [l["title"] for l in course["sections"][1]["lessons"]] == ["Greetings", "Farewells"]
+    course = creator.post(move_greetings, {"revision": course["revision"], "sectionId": default["id"], "position": 1})
+    persisted_order(course)
+    assert [l["title"] for l in course["sections"][0]["lessons"]] == ["Greetings"]
+    assert [l["title"] for l in course["sections"][1]["lessons"]] == ["Farewells"]
     course = creator.post(edit + f"/sections/{basics['id']}/rename", {"revision": course["revision"], "title": "Getting started", "objective": None})
     assert course["sections"][1]["title"] == "Getting started"
     course = creator.post(edit + "/sections/reorder", {"revision": course["revision"], "ids": [basics["id"], default["id"], extra["id"]]})
@@ -353,19 +363,17 @@ def verify_workflow(url, env, sql_container, database):
     persisted_order(course)
     if sql_container:
         from uc01_registration import sql
-        # Test-only trigger on the isolated database: fail the final write.
+        # Test-only constraint accepts the existing and staged rows, but
+        # rejects the requested final position of Extra. No runtime change.
         sql(sql_container, database, f"""
-            CREATE TRIGGER content.TestReorderRollback ON content.Sections AFTER UPDATE AS
-            BEGIN
-                IF EXISTS (SELECT 1 FROM inserted WHERE CourseVersionId='{course_id}' AND Position=1)
-                    THROW 51001, 'Injected reorder rollback', 1;
-            END
+            ALTER TABLE content.Sections ADD CONSTRAINT CK_TestReorderRollback
+                CHECK (Id <> '{extra["id"]}' OR Position <> 1);
         """)
         try:
             creator.post(reorder, {"revision": course["revision"], "ids": section_ids[::-1]}, HTTPStatus.INTERNAL_SERVER_ERROR)
             persisted_order(course)
         finally:
-            sql(sql_container, database, "DROP TRIGGER content.TestReorderRollback;")
+            sql(sql_container, database, "ALTER TABLE content.Sections DROP CONSTRAINT CK_TestReorderRollback;")
     from threading import Barrier
     barrier = Barrier(2)
     cookies = tuple(copy(c) for c in creator.cookies)

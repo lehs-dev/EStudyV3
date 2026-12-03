@@ -198,6 +198,10 @@ public sealed class CourseVersion
             throw new DomainException("content.invalid_position", "Position is out of range.");
         var insertAt = position ?? target.Lessons.Count + 1;
         CheckRevision(revision);
+        // EF may materialize a collection in key order, not Position order.
+        // Preserve the relative order of all lessons not being moved.
+        source.SortByPosition();
+        if (source != target) target.SortByPosition();
         source.RemoveLesson(lesson);
         if (insertAt > target.Lessons.Count + 1) insertAt = target.Lessons.Count + 1;
         lesson.Relocate(target.Id, insertAt);
@@ -304,6 +308,7 @@ public sealed class Section
     internal void Rename(string title, string? objective) { Title = title; Objective = objective; }
     internal void SetPosition(int position) => Position = position;
     internal void AddLesson(Lesson lesson) => _lessons.Add(lesson);
+    internal void SortByPosition() => _lessons.Sort((a, b) => a.Position.CompareTo(b.Position));
     internal void RemoveLesson(Lesson lesson) => _lessons.Remove(lesson);
     internal void InsertLesson(Lesson lesson, int position) => _lessons.Insert(position - 1, lesson);
     internal void Renumber() { for (var i = 0; i < _lessons.Count; i++) _lessons[i].SetPosition(i + 1); }

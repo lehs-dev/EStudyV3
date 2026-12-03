@@ -65,8 +65,14 @@ internal sealed class CourseStore(StudyDbContext db) : ICourseRepository, ICours
                 .DefaultIfEmpty(0).Max();
             await db.Database.ExecuteSqlInterpolatedAsync($"UPDATE content.Sections SET [Position] = [Position] + {offset} WHERE [CourseVersionId] = {courseId}", ct);
             await db.Database.ExecuteSqlInterpolatedAsync($"UPDATE content.Lessons SET [Position] = [Position] + {offset} WHERE [CourseVersionId] = {courseId}", ct);
-            foreach (var position in sections) position.IsModified = true;
-            foreach (var position in lessons) position.IsModified = true;
+            // Raw SQL bypassed EF's snapshots. Align the original positions
+            // with the staged database values so EF's unique-index dependency
+            // graph does not see a circular swap of the old positions.
+            foreach (var position in sections.Concat(lessons))
+            {
+                position.OriginalValue = checked(position.OriginalValue + offset);
+                position.IsModified = true;
+            }
             await db.SaveChangesAsync(ct);
             await tx.CommitAsync(ct);
         }
