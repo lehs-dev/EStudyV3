@@ -115,6 +115,7 @@ def browser_flow(base, login_a, login_b, session_id):
         expect(b.get_by_role("button", name="Tạm dừng")).to_be_visible()
         b.get_by_role("button", name="Tạm dừng").click()
         expect(b.get_by_role("button", name="Tiếp tục học")).to_be_visible()
+        a.bring_to_front()
         a.reload()
         expect(a.get_by_role("button", name="Tiếp tục học")).to_be_visible()
         expect(a.get_by_text("Vị trí: 3", exact=True)).to_be_visible()
@@ -135,6 +136,7 @@ def browser_flow(base, login_a, login_b, session_id):
                 break
             a.wait_for_timeout(50)
         assert held, "No authenticated session response captured"
+        b.bring_to_front()
         b.get_by_role("button", name="Đăng xuất").click()
         expect(b.get_by_role("button", name="Đăng nhập", exact=True)).to_be_visible()
         login(b, login_b)
@@ -144,6 +146,7 @@ def browser_flow(base, login_a, login_b, session_id):
         expect(a.get_by_text("Vị trí: 3", exact=True)).not_to_be_visible()
         # A foreign direct link also must not display old content.
         a.unroute("**/api/v1/sessions/" + session_id)
+        a.bring_to_front()
         a.goto(path)
         expect(a.get_by_role("alert").filter(has_text="Session not found")).to_be_visible()
         expect(a.get_by_role("heading", name="Bài học đang học")).not_to_be_visible()
@@ -200,7 +203,7 @@ def main():
             # A nonzero cursor is a fixture because UC-07's cursor mutation
             # is not yet available. Only reload/preservation is asserted.
             sql(opts.sql_container, opts.database, f"""
-                UPDATE learning.Sessions SET Cursor=3, LastActivityAt=DATEADD(second,-90,SYSDATETIMEOFFSET())
+                UPDATE learning.Sessions SET [Cursor]=3, LastActivityAt=DATEADD(second,-90,SYSDATETIMEOFFSET())
                 WHERE Id='{sid}';
             """)
             early = a.request(path)
