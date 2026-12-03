@@ -1,12 +1,12 @@
 import { useEffect, useRef, useState } from 'react';
 import type { FormEvent } from 'react';
-import { api } from '../shared/api';
+import { api, ApiError } from '../shared/api';
 
 type Audio = { path: string; accent: string; attribution: string; licenseCode: string };
 type Sense = { entryId: string; displayTerm: string; meaning: string; partOfSpeech: string | null; ipa: string | null; example: string | null; source: string; licenseCode: string; attribution: string; audio: Audio | null };
 type SearchPage = { items: Sense[]; hasMore: boolean };
 
-export function DictionaryPage() {
+export function DictionaryPage({ onUnauthorized }: { onUnauthorized: () => void }) {
   const [query, setQuery] = useState('');
   const [result, setResult] = useState<SearchPage | null>(null);
   const [detail, setDetail] = useState<Sense | null>(null);
@@ -26,7 +26,10 @@ export function DictionaryPage() {
       const value = await api<T>(path, undefined, controller.signal);
       if (!controller.signal.aborted) accept(value);
     } catch (e) {
-      if (!controller.signal.aborted) setError(e instanceof Error ? e.message : 'Không tải được từ điển.');
+      if (!controller.signal.aborted) {
+        if (e instanceof ApiError && e.status === 401) onUnauthorized();
+        else setError(e instanceof Error ? e.message : 'Không tải được từ điển.');
+      }
     } finally {
       if (!controller.signal.aborted) setBusy(false);
     }

@@ -57,7 +57,11 @@ public sealed class DictionaryUseCaseTests
         Assert.Equal(("en", "mi", 3), adapter.Request);
         Assert.Equal(new[] { first.EntryId, second.EntryId }, result.Items.Select(x => x.EntryId));
         Assert.True(result.HasMore);
-        Assert.Equal(first, await UseCases(adapter).DetailAsync(Learner, first.EntryId, default));
+        var detail = await UseCases(adapter).DetailAsync(Learner, first.EntryId, default);
+        Assert.Equal(first.EntryId, detail.EntryId);
+        Assert.Equal(first.Meaning, detail.Meaning);
+        Assert.Equal(first.Attribution, detail.Attribution);
+        Assert.DoesNotContain("LicenseEvidence", System.Text.Json.JsonSerializer.Serialize(detail));
     }
 
     [Fact]
@@ -90,7 +94,8 @@ public sealed class DictionaryUseCaseTests
         Assert.Null((await UseCases(adapter).DetailAsync(Learner, sense.EntryId, default)).Audio);
         var audio = new DictionaryAudio("/api/v1/media/" + Guid.NewGuid(), "US", "Test author", "TEST-ONLY", "Synthetic");
         adapter.Rows = [sense with { Audio = audio }];
-        Assert.Equal(audio, (await UseCases(adapter).DetailAsync(Learner, sense.EntryId, default)).Audio);
+        var approved = (await UseCases(adapter).DetailAsync(Learner, sense.EntryId, default)).Audio;
+        Assert.Equal(new DictionaryAudioDto(audio.Path, audio.Accent, audio.Attribution, audio.LicenseCode), approved);
         adapter.Rows = [sense with { Audio = audio with { Path = "https://example.invalid/audio" } }];
         var detail = await UseCases(adapter).DetailAsync(Learner, sense.EntryId, default);
         Assert.Null(detail.Audio);

@@ -10,7 +10,12 @@ public sealed record DictionarySense(Guid EntryId, string LanguageCode, string D
     string SenseKey, string Meaning, string? PartOfSpeech, string? Ipa, string? Example,
     string Source, string LicenseCode, string Attribution, string LicenseEvidence, DictionaryAudio? Audio);
 public sealed record DictionaryAudio(string Path, string Accent, string Attribution, string LicenseCode, string LicenseEvidence);
-public sealed record DictionaryPage(IReadOnlyList<DictionarySense> Items, bool HasMore);
+// Evidence references can be internal documents; do not serialize them to the client.
+public sealed record DictionaryAudioDto(string Path, string Accent, string Attribution, string LicenseCode);
+public sealed record DictionarySenseDto(Guid EntryId, string LanguageCode, string DisplayTerm, string NormalizedTerm,
+    string SenseKey, string Meaning, string? PartOfSpeech, string? Ipa, string? Example,
+    string Source, string LicenseCode, string Attribution, DictionaryAudioDto? Audio);
+public sealed record DictionaryPage(IReadOnlyList<DictionarySenseDto> Items, bool HasMore);
 
 // Implementations must expose only rights-approved, non-retired senses; apply
 // language/prefix, stable order (normalized term, sense key, ID) and take in storage.
@@ -63,10 +68,11 @@ public sealed class DictionaryUseCases(IDictionaryCatalogue catalogue, LearnerOn
             rows.Any(x => x.LanguageCode != "en" || !x.NormalizedTerm.StartsWith(normalized, StringComparison.Ordinal)))
             throw Unavailable();
 
-        return new(rows.Select(Validate).Take(limit).ToArray(), rows.Count > limit);
+        var approved = rows.Select(Validate).ToArray();
+        return new(approved.Take(limit).ToArray(), rows.Count > limit);
     }
 
-    public async Task<DictionarySense> DetailAsync(Actor actor, Guid entryId, CancellationToken ct)
+    public async Task<DictionarySenseDto> DetailAsync(Actor actor, Guid entryId, CancellationToken ct)
     {
         await onboarding.RequireEligibleAsync(actor, ct);
         if (entryId == Guid.Empty)
@@ -78,7 +84,7 @@ public sealed class DictionaryUseCases(IDictionaryCatalogue catalogue, LearnerOn
         return Validate(row);
     }
 
-    private static DictionarySense Validate(DictionarySense row)
+    private static DictionarySenseDto Validate(DictionarySense row)
     {
         // Metadata is a defensive requirement, not proof of approval. The adapter
         // may be enabled only after source and media rights are reviewed under P-14.
@@ -96,9 +102,11 @@ public sealed class DictionaryUseCases(IDictionaryCatalogue catalogue, LearnerOn
              asset == Guid.Empty ||
              string.IsNullOrWhiteSpace(audio.Accent) || string.IsNullOrWhiteSpace(audio.Attribution) ||
              string.IsNullOrWhiteSpace(audio.LicenseCode) || string.IsNullOrWhiteSpace(audio.LicenseEvidence)))
-            return row with { Audio = null };
+            row = row with { Audio = null };
 
-        return row;
+        return new(row.EntryId, row.LanguageCode, row.DisplayTerm, row.NormalizedTerm, row.SenseKey,
+            row.Meaning, row.PartOfSpeech, row.Ipa, row.Example, row.Source, row.LicenseCode, row.Attribution,
+            row.Audio is { } approved ? new(approved.Path, approved.Accent, approved.Attribution, approved.LicenseCode) : null);
     }
 
     private static async Task<T> ReadAsync<T>(Func<Task<T>> read)
