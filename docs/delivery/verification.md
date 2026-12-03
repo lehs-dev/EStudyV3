@@ -106,3 +106,7 @@ Pull fast-forward đến PR #18 (UC-20). Xem [trạng thái UC-01–30](uc-statu
 | UC-20 malformed answer | Probe .NET gọi validator hiện tại xác nhận MCQ/fill-blank ném `InvalidOperationException` với JSON `null`, mảng, số hoặc boolean. API hiện ánh xạ exception ngoài các nhóm đã xử lý thành 500. Cần ca HTTP regression độc lập trong PR đầu tiên. |
 
 [Run SQL được ghi là đang chạy ở mục PR #16](https://github.com/lehs-dev/EStudyV3/actions/runs/46999586376/job/143888223539) đã kết thúc. Trước khi tích hợp UC-20, upgrade populated UC06, UC03 HTTP/UC06 standalone, UC02 và UC01 đều đạt; full M0 smoke dừng ở chính lần reorder thứ hai. Các ca SQL cục bộ trên `0b7313b` dùng container tạm, loopback và database riêng cho từng script. Chromium chưa chạy lại trong lần đối chiếu này.
+
+### UC-19/20 — regression follow-up
+
+Xem [phân tích, test scope và recovery](uc19-20-regression.md). Thêm SQL Server/Mailpit matrix riêng; chưa xác nhận CI head cuối, không thay trạng thái baseline ở trên.
