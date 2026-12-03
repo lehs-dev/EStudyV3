@@ -23,6 +23,7 @@ public sealed class StudyDbContext(DbContextOptions<StudyDbContext> options)
     protected override void OnModelCreating(ModelBuilder builder)
     {
         base.OnModelCreating(builder);
+        builder.ConfigureVocabulary();
 
         builder.Entity<IdentityUser<Guid>>()
             .HasIndex(user => user.NormalizedEmail)

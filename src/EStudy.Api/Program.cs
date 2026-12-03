@@ -161,6 +161,27 @@ sessions.MapPost("", async (StartSessionInput input, ClaimsPrincipal user, IIden
     Results.Ok(await useCases.StartAsync(await GetActor(user, identity, ct), input.EnrollmentId, input.LessonId, input.Mode, input.RequestKey, input.ForceNew, ct)));
 sessions.MapGet("/{id:guid}", async (Guid id, ClaimsPrincipal user, IIdentityAccess identity, SessionUseCases useCases, CancellationToken ct) =>
     await useCases.GetAsync(await GetActor(user, identity, ct), id, ct));
+var vocabulary = api.MapGroup("/vocabulary").RequireAuthorization();
+vocabulary.MapGet("/entries", async (HttpContext context, string? q, int? page, ClaimsPrincipal user, IIdentityAccess identity, EStudy.Application.Retention.VocabularyUseCases useCases, CancellationToken ct) =>
+{
+    context.Response.Headers.CacheControl = "no-store";
+    return await useCases.EntriesAsync(await GetActor(user, identity, ct), q, page ?? 1, ct);
+});
+vocabulary.MapGet("/entries/{entryId:guid}", async (HttpContext context, Guid entryId, ClaimsPrincipal user, IIdentityAccess identity, EStudy.Application.Retention.VocabularyUseCases useCases, CancellationToken ct) =>
+{
+    context.Response.Headers.CacheControl = "no-store";
+    return await useCases.EntryAsync(await GetActor(user, identity, ct), entryId, ct);
+});
+vocabulary.MapGet("", async (HttpContext context, int? page, ClaimsPrincipal user, IIdentityAccess identity, EStudy.Application.Retention.VocabularyUseCases useCases, CancellationToken ct) =>
+{
+    context.Response.Headers.CacheControl = "no-store";
+    return await useCases.BankAsync(await GetActor(user, identity, ct), page ?? 1, ct);
+});
+vocabulary.MapPost("/{entryId:guid}/add", async (HttpContext context, Guid entryId, EStudy.Application.Retention.VocabularyAddInput input, ClaimsPrincipal user, IIdentityAccess identity, EStudy.Application.Retention.VocabularyUseCases useCases, CancellationToken ct) =>
+{
+    context.Response.Headers.CacheControl = "no-store";
+    return Results.Ok(await useCases.AddAsync(await GetActor(user, identity, ct), entryId, input, ct));
+});
 var studio = api.MapGroup("/studio/courses").RequireAuthorization();
 studio.MapGet("", async (ClaimsPrincipal user, IIdentityAccess identity, CourseUseCases useCases, CancellationToken ct) => await useCases.OwnAsync(await GetActor(user, identity, ct), ct));
 studio.MapPost("", async (CreateCourse input, ClaimsPrincipal user, IIdentityAccess identity, CourseUseCases useCases, CancellationToken ct) =>
