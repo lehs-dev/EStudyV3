@@ -15,6 +15,7 @@ public sealed class StudyDbContext(DbContextOptions<StudyDbContext> options)
     public DbSet<CourseVersion> CourseVersions => Set<CourseVersion>();
     public DbSet<ReviewRequest> ReviewRequests => Set<ReviewRequest>();
     public DbSet<ReviewSubmissionAudit> ReviewSubmissionAudits => Set<ReviewSubmissionAudit>();
+    public DbSet<LegacyReviewEvidence> LegacyReviewEvidence => Set<LegacyReviewEvidence>();
     public DbSet<Section> Sections => Set<Section>();
     public DbSet<ContentBlock> ContentBlocks => Set<ContentBlock>();
     public DbSet<Exercise> Exercises => Set<Exercise>();
@@ -154,6 +155,15 @@ public sealed class StudyDbContext(DbContextOptions<StudyDbContext> options)
             b.HasOne<IdentityUser<Guid>>().WithMany().HasForeignKey(r => r.SubmittedBy).OnDelete(DeleteBehavior.Restrict);
             b.HasOne<IdentityUser<Guid>>().WithMany().HasForeignKey(r => r.DecidedBy).OnDelete(DeleteBehavior.Restrict);
             b.HasOne(r => r.SubmissionAudit).WithOne().HasForeignKey<ReviewSubmissionAudit>(a => a.ReviewRequestId).OnDelete(DeleteBehavior.Restrict);
+        });
+        builder.Entity<LegacyReviewEvidence>(b =>
+        {
+            b.ToTable("LegacyReviewEvidence", "content");
+            b.HasKey(e => e.CourseVersionId);
+            b.Property(e => e.CourseVersionId).ValueGeneratedNever();
+            b.Property(e => e.Status).HasConversion<string>().HasMaxLength(32);
+            b.Property(e => e.ReviewNote).HasMaxLength(2000);
+            b.HasOne<CourseVersion>().WithOne().HasForeignKey<LegacyReviewEvidence>(e => e.CourseVersionId).OnDelete(DeleteBehavior.Restrict);
         });
         builder.Entity<ReviewSubmissionAudit>(b =>
         {

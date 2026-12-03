@@ -1,0 +1,34 @@
+name: UC23 temporary EF scaffold
+on:
+  push:
+    branches: [chatgpt/uc23-review-rounds-20261203-6830f277]
+permissions:
+  contents: read
+jobs:
+  scaffold:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '10.0.x'
+      - run: dotnet restore EStudy.slnx
+      - run: dotnet build EStudy.slnx -c Release --no-restore
+      - run: dotnet tool restore
+      - run: dotnet ef migrations add AddReviewRounds --project src/EStudy.Infrastructure --startup-project src/EStudy.Api --context StudyDbContext --configuration Release --no-build --output-dir Persistence/Migrations
+      - name: Emit generated sources for review
+        run: |
+          python3 - <<'PY'
+          import pathlib, base64, hashlib
+          root = pathlib.Path('src/EStudy.Infrastructure/Persistence/Migrations')
+          files = sorted(root.glob('*_AddReviewRounds*.cs')) + [root / 'StudyDbContextModelSnapshot.cs']
+          assert len(files) == 3
+          for p in files:
+              data = p.read_bytes()
+              print('UC23_FILE ' + str(p) + ' ' + hashlib.sha256(data).hexdigest())
+              encoded = base64.b64encode(data).decode()
+              for i in range(0, len(encoded), 1800):
+                  print('UC23_CHUNK ' + encoded[i:i+1800])
+              print('UC23_END')
+          PY
