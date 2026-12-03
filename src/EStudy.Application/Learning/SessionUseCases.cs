@@ -11,7 +11,27 @@ public sealed record SessionDto(
     Guid Id, Guid EnrollmentId, Guid CourseVersionId, Guid LessonId,
     string LessonTitle, string LessonInstruction, string Mode, string Status,
     int Cursor, decimal EffectivePassThreshold, string ThresholdSource,
-    DateTimeOffset StartedAt, DateTimeOffset LastActivityAt);
+    DateTimeOffset StartedAt, DateTimeOffset LastActivityAt,
+    int? SnapshotVersion = null, int ActivityCount = 0, SessionActivityDto? CurrentActivity = null,
+    SessionModeSettingsDto? ModeSettings = null)
+{
+    // Shared by start, replay, resume and the owner-scoped read port.
+    public static SessionDto FromSession(Session session)
+    {
+        var legacy = session.SnapshotVersion is null;
+        var current = session.Activities.SingleOrDefault(a => a.Position == session.Cursor + 1);
+        return new SessionDto(
+            session.Id, session.EnrollmentId, session.CourseVersionId, session.LessonId,
+            session.LessonTitle, session.LessonInstruction, session.Mode.ToString(), session.Status.ToString(),
+            session.Cursor, session.EffectivePassThreshold, session.ThresholdSource.ToString(),
+            session.StartedAt, session.LastActivityAt, session.SnapshotVersion,
+            legacy ? 1 : session.Activities.Count,
+            legacy ? (session.Cursor == 0 ? SessionActivityDto.Legacy(session.LessonInstruction) : null)
+                : current is null ? null : SessionActivityDto.FromActivity(current),
+            session.IdleTimeoutSeconds is int idle && session.AttemptSelection is string selection
+                ? new SessionModeSettingsDto(idle, selection) : null);
+    }
+}
 
 public interface ISessionRepository
 {
@@ -91,9 +111,9 @@ public sealed class SessionUseCases(
             var resolved = await CommitResolvingKeyConflict(enrollmentId, key, payloadHash, ct);
             return resolved ?? ToDto(open);
         }
+        var session = Session.CreateFromLesson(Guid.NewGuid(), enrollmentId, version!, lesson, sessionMode,
+            key, payloadHash, DefaultPassThreshold, ThresholdSource.Global, Guid.NewGuid(), now);
         if (open is not null) open.Abandon(now);
-        var session = Session.Create(Guid.NewGuid(), enrollmentId, enrollment.CourseVersionId, lessonId, sessionMode,
-            lesson.Title, lesson.InstructionText, key, payloadHash, DefaultPassThreshold, Guid.NewGuid(), now);
         repository.Add(session);
         repository.AddRequest(SessionStartRequest.Create(Guid.NewGuid(), enrollmentId, key, session.Id, payloadHash, now));
         try { await unitOfWork.CommitAsync(ct); }
@@ -105,6 +125,12 @@ public sealed class SessionUseCases(
             // key is recorded against the winner before returning 200, so
             // retrying that key later returns the same session instead of
             // creating a new one after a restart.
+            // SQL may report the open-session index before the request-key
+            // index. Resolve an already committed key first, regardless of mode.
+            if (await repository.FindRequestAsync(enrollmentId, key, ct) is not null)
+                return await ResolveKeyConflict(enrollmentId, key, payloadHash, ct);
+            // A distinct explicit restart must not silently become a resume.
+            if (forceNew) throw;
             var winner = await repository.FindOpenAsync(enrollmentId, lessonId, ct);
             if (winner is null) throw;
             if (winner.Mode != sessionMode)
@@ -173,9 +199,5 @@ public sealed class SessionUseCases(
     private static string ComputeHash(Guid lessonId, SessionMode mode, bool forceNew) =>
         Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes($"{lessonId:D}|{mode}|{forceNew}"))).ToLowerInvariant();
 
-    private static SessionDto ToDto(Session session) => new(
-        session.Id, session.EnrollmentId, session.CourseVersionId, session.LessonId,
-        session.LessonTitle, session.LessonInstruction, session.Mode.ToString(), session.Status.ToString(),
-        session.Cursor, session.EffectivePassThreshold, session.ThresholdSource.ToString(),
-        session.StartedAt, session.LastActivityAt);
+    private static SessionDto ToDto(Session session) => SessionDto.FromSession(session);
 }

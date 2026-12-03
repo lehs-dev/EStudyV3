@@ -213,6 +213,9 @@ public sealed class StudyDbContext(DbContextOptions<StudyDbContext> options)
             b.Property(s => s.ThresholdSource).HasConversion<string>().HasMaxLength(16);
             b.Property(s => s.LessonTitle).IsRequired().HasMaxLength(160);
             b.Property(s => s.LessonInstruction).IsRequired().HasMaxLength(4000);
+            b.Property(s => s.AttemptSelection).HasMaxLength(32);
+            b.HasMany(s => s.Activities).WithOne().HasForeignKey(a => a.SessionId).OnDelete(DeleteBehavior.Restrict);
+            b.Navigation(s => s.Activities).HasField("_activities").UsePropertyAccessMode(PropertyAccessMode.Field);
             b.Property(s => s.StartRequestKey).IsRequired().HasMaxLength(64);
             b.Property(s => s.StartPayloadHash).IsRequired().HasMaxLength(64);
             b.Property(s => s.Revision).IsConcurrencyToken();
@@ -222,6 +225,26 @@ public sealed class StudyDbContext(DbContextOptions<StudyDbContext> options)
             b.HasIndex(s => new { s.EnrollmentId, s.LessonId }).IsUnique().HasFilter("[EndedAt] IS NULL");
             b.HasIndex(s => new { s.Status, s.LastActivityAt, s.Id });
             b.HasIndex(s => new { s.EnrollmentId, s.LessonId, s.Status, s.UpdatedAt, s.Id });
+        });
+
+        builder.Entity<SessionActivity>(b =>
+        {
+            b.ToTable("SessionActivities", "learning", t =>
+            {
+                t.HasCheckConstraint("CK_SessionActivities_Position", "[Position] >= 1");
+                t.HasCheckConstraint("CK_SessionActivities_Type", "[Type] IN ('Instruction', 'Exercise')");
+                t.HasCheckConstraint("CK_SessionActivities_Exercise",
+                    "([Type] = 'Instruction' AND [ExerciseId] IS NULL AND [EvaluatorVersion] IS NULL AND [AnswerJson] IS NULL AND [Feedback] IS NULL AND [Required] = 0 AND [MaxPoints] = 0) OR " +
+                    "([Type] = 'Exercise' AND [ExerciseId] IS NOT NULL AND [EvaluatorVersion] IS NOT NULL AND [AnswerJson] IS NOT NULL AND [MaxPoints] BETWEEN 1 AND 100)");
+            });
+            b.HasKey(a => new { a.SessionId, a.BlockId });
+            b.HasIndex(a => new { a.SessionId, a.Position }).IsUnique();
+            b.HasIndex(a => new { a.SessionId, a.ExerciseId }).IsUnique().HasFilter("[ExerciseId] IS NOT NULL");
+            b.Property(a => a.Type).HasConversion<string>().HasMaxLength(32);
+            b.Property(a => a.Payload).IsRequired();
+            b.Property(a => a.SchemaVersion).IsRequired().HasMaxLength(32);
+            b.Property(a => a.EvaluatorVersion).HasMaxLength(32);
+            b.Property(a => a.Feedback).HasMaxLength(2000);
         });
         // PR #12 item 1: one recorded answer per (enrollment, request key).
         builder.Entity<SessionStartRequest>(b =>

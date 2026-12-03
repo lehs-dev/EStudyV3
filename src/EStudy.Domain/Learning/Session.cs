@@ -1,4 +1,5 @@
 using EStudy.Domain.Common;
+using EStudy.Domain.Content;
 
 namespace EStudy.Domain.Learning;
 
@@ -13,7 +14,13 @@ public enum ThresholdSource { Global, Course, Lesson }
 
 public sealed class Session
 {
+    private readonly List<SessionActivity> _activities = [];
     private Session() { }
+    // Null for pre-UC-20 sessions; their saved text remains authoritative.
+    public int? SnapshotVersion { get; private set; }
+    public int? IdleTimeoutSeconds { get; private set; }
+    public string? AttemptSelection { get; private set; }
+    public IReadOnlyList<SessionActivity> Activities => _activities.AsReadOnly();
     public Guid Id { get; private set; }
     public Guid EnrollmentId { get; private set; }
     public Guid CourseVersionId { get; private set; }
@@ -40,7 +47,7 @@ public sealed class Session
     public static Session Create(
         Guid id, Guid enrollmentId, Guid courseVersionId, Guid lessonId, SessionMode mode,
         string lessonTitle, string lessonInstruction, string requestKey, string payloadHash,
-        decimal threshold, Guid revision, DateTimeOffset now)
+        decimal threshold, Guid revision, DateTimeOffset now, ThresholdSource thresholdSource = ThresholdSource.Global)
     {
         if (id == Guid.Empty || enrollmentId == Guid.Empty || courseVersionId == Guid.Empty
             || lessonId == Guid.Empty || revision == Guid.Empty)
@@ -51,7 +58,7 @@ public sealed class Session
             throw new DomainException("learning.invalid_request_key", "A request key is required.");
         if (string.IsNullOrWhiteSpace(payloadHash) || payloadHash.Length > 64)
             throw new DomainException("learning.invalid_request", "A payload hash is required.");
-        if (threshold is < 0 or > 100)
+        if (threshold is < 0 or > 100 || !Enum.IsDefined(thresholdSource))
             throw new DomainException("learning.invalid_threshold", "Pass threshold must be 0-100.");
         return new Session
         {
@@ -63,7 +70,7 @@ public sealed class Session
             Status = SessionStatus.Active,
             Cursor = 0,
             EffectivePassThreshold = threshold,
-            ThresholdSource = ThresholdSource.Global,
+            ThresholdSource = thresholdSource,
             LessonTitle = RequireText(lessonTitle, 160),
             LessonInstruction = RequireText(lessonInstruction, 4000),
             StartRequestKey = requestKey.Trim(),
@@ -73,6 +80,30 @@ public sealed class Session
             UpdatedAt = now,
             Revision = revision
         };
+    }
+
+    // UC-06: snapshot the enrolled version, not a current publication or
+    // mutable authoring DTO. Only approved settings are pinned (P-01/02/03/06).
+    public static Session CreateFromLesson(Guid id, Guid enrollmentId, CourseVersion version, Lesson lesson,
+        SessionMode mode, string requestKey, string payloadHash, decimal threshold, ThresholdSource thresholdSource,
+        Guid revision, DateTimeOffset now)
+    {
+        if (!version.Lessons.Contains(lesson))
+            throw new DomainException("learning.invalid_snapshot", "Lesson does not belong to the version.");
+        var blocks = lesson.Blocks.OrderBy(b => b.Position).ToArray();
+        if (blocks.Length == 0 || blocks.Any(b => b.LessonId != lesson.Id)
+            || blocks.Select(b => b.Id).Distinct().Count() != blocks.Length
+            || blocks.Where((b, index) => b.Position != index + 1).Any()
+            || blocks.Where(b => b.Exercise is not null).Select(b => b.Exercise!.Id).Distinct().Count()
+                != blocks.Count(b => b.Exercise is not null))
+            throw new DomainException("learning.invalid_snapshot", "Lesson activity order is invalid.");
+        var session = Create(id, enrollmentId, version.Id, lesson.Id, mode, lesson.Title,
+            lesson.InstructionText, requestKey, payloadHash, threshold, revision, now, thresholdSource);
+        session._activities.AddRange(blocks.Select(b => SessionActivity.Capture(id, b)));
+        session.SnapshotVersion = 1;
+        session.IdleTimeoutSeconds = 120;
+        session.AttemptSelection = "LatestValidFinal";
+        return session;
     }
 
     // BR-025: starting over ends the open session; its history is kept.

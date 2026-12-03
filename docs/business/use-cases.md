@@ -42,7 +42,7 @@ Precondition, main flow, alternate/exception, postcondition (trạng thái cuố
 ## UC-06 — Bắt đầu bài
 **Actor:** Learner. **Trigger:** actor chọn bắt đầu bài. **Preconditions:** Enrollment và lesson hợp lệ.
 
-**Main flow / success outcome:** Chọn mode, tạo session snapshot; hiển thị activity đầu.
+**Main flow / success outcome:** Chọn mode, tạo session snapshot; hiển thị activity đầu. Xem [contract activity snapshot UC-06](../delivery/uc06-activity-snapshot.md).
 
 **Exceptions / alternate:** Resume session cũ hoặc tạo mới có chủ ý. Khi lỗi không commit trạng thái dở dang. **Rules:** BR-019–020.
 

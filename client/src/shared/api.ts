@@ -10,7 +10,8 @@ export type CatalogPage = { items: CatalogItem[]; total: number; page: number; p
 export type CoursePreview = { id: string; courseId: string; title: string; level: string; publishedAt: string | null; lessons: { id: string; title: string; position: number }[] };
 export type Enrollment = { id: string; courseVersionId: string; courseId: string; title: string; level: string; status: string; enrolledAt: string };
 export type SessionMode = 'Study' | 'Practice' | 'Test';
-export type Session = { id: string; enrollmentId: string; courseVersionId: string; lessonId: string; lessonTitle: string; lessonInstruction: string; mode: string; status: string; cursor: number; effectivePassThreshold: number; thresholdSource: string; startedAt: string; lastActivityAt: string };
+export type SessionActivity = { blockId: string | null; exerciseId: string | null; position: number; type: 'Instruction' | 'Exercise'; schemaVersion: string; evaluatorVersion: string | null; payload: { text?: string; prompt?: string; options?: { id: string; text: string }[] }; required: boolean; maxPoints: number };
+export type Session = { id: string; enrollmentId: string; courseVersionId: string; lessonId: string; lessonTitle: string; lessonInstruction: string; mode: string; status: string; cursor: number; effectivePassThreshold: number; thresholdSource: string; startedAt: string; lastActivityAt: string; snapshotVersion?: number | null; activityCount?: number; currentActivity?: SessionActivity | null; modeSettings?: { idleTimeoutSeconds: number; attemptSelection: string } | null };
 export class ApiError extends Error { constructor(public status: number, message: string, public code: string | null = null, public existingMode: string | null = null) { super(message); } }
 export async function api<T>(path: string, body?: object, signal?: AbortSignal): Promise<T> {
   const headers: Record<string, string> = { Accept: 'application/json' };
