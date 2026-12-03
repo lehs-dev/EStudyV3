@@ -23,7 +23,7 @@ ASP.NET Core Identity Guid key, cookie HttpOnly/SameSite Lax, Secure in non-loca
 EF Core SQL Server, private collection mapping; application revision concurrency checked client and DB. SaveChanges atomic for content aggregate; no automatic startup migrations. Design factory env connection string. Unique course/number and lesson position. Concurrent duplicate child insert may produce provider constraint error; target map known constraint conflicts to 409 and test real provider. Version/snapshot/history and idempotency as domain specs. Migrations reviewed/generated with tool, never fabricated. No destructive reset production.
 
 ## External services future
-Audio TTS and AI through ports with quota, consent, retry/timeouts, model/version metadata; media object storage with rights, upload scan. Background jobs only when durable need; outbox + idempotency; no distributed infra for MVP.
+Approved audio TTS and media storage require verified rights, resource scope and upload scanning as applicable. AI is future architecture beyond M0–M7. Provider, SDK, endpoints, migration, workers, UI and runtime consent require separate approval. Fixed-answer grading remains deterministic. Background jobs and an outbox require a durable consumer. [P-12](database/policies-rollout.md#54-ai--deferred-architecture-only-approved)
 
 ## References
 - https://learn.microsoft.com/ef/core/providers/sql-server/

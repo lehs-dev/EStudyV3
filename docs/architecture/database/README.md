@@ -1,11 +1,11 @@
 # Đặc tả thiết kế cơ sở dữ liệu EStudy V3 (M0–M7)
 
-**Trạng thái: Proposed design — Scoring, XP amounts, one open session per lesson, 120s auto-pause, latest attempt, mandatory leaderboard with anonymity, Teacher role, partner application, ownership/Admin assignment, SRS 7 stages, leaderboard timezone/default name and AI deferral approved 03/12/2026; other details pending.** Baseline M0: commit 9e5006f5dd82d9f1bedb15164642f43ff6f52f07. Thiết kế này không phải migration, không khẳng định các chức năng target đã tồn tại. SQL Server 2022, EF Core 10.0.14, .NET 10/C# 14 theo ADR-0001 tại baseline. Chủ dự án cho phép đề xuất tái thiết kế nhưng chưa yêu cầu thay đổi runtime.
+**Trạng thái thiết kế vật lý là Proposed.** [Policy A01–H01 đã duyệt](policies-rollout.md#1-decisions-đã-duyệt) và BR/AUTH là nguồn chuẩn, ưu tiên khi mapping/diagram cũ mô tả lựa chọn khác. Baseline M0 ở commit `9e5006f5dd82d9f1bedb15164642f43ff6f52f07`. Runtime được xác minh theo migration/EF snapshot và [UC status](../../delivery/uc-status.md). SQL Server 2022, EF Core 10.0.14 và .NET 10/C# 14 theo ADR-0001 tại baseline.
 
 ## 1. Mục tiêu và tiêu chí nghiệm thu
 
 - Bao phủ FR-01–24, UC-01–30 và milestones M0–M7; phân biệt must/optional theo backlog, không triển khai tất cả cùng lúc.
-- [Physical data dictionary](dictionary.md) định nghĩa cột, kiểu, nullability, default, PK, FK, unique/check/index; [ERD](erd.md) thể hiện cardinality, [policy & rollout](policies-rollout.md) phân biệt quyết định kỹ thuật và policy cần duyệt.
+- [Physical data dictionary](dictionary.md) định nghĩa cột, kiểu, nullability, default, PK, FK, unique/check/index; [ERD](erd.md) thể hiện cardinality, [policy & rollout](policies-rollout.md) ánh xạ policy đã duyệt tới thiết kế và acceptance gates.
 - Bảo toàn dữ liệu M0, không sửa migration đã áp dụng; mọi đề xuất destructive hoặc breaking cần duyệt riêng. Mỗi milestone triển khai vertical slice với migration EF sinh từ model và kiểm thử trên SQL Server thật.
 - Giữ bất biến của published snapshot, enrollment pinning, authorization, self-review, idempotency, lịch sử học và audit; không coi FK là thay thế kiểm tra nghiệp vụ.
 - Nguồn chuẩn: [BR/AUTH](../../business/rules.md), [authorization](../../business/authorization.md), [UC](../../business/use-cases.md), [workflows](../../business/workflows.md), [FR](../../requirements/functional.md), [US](../../requirements/user-stories.md), [NFR](../../requirements/non-functional.md), [domain model](../../domain/model.md), [ADR-0001](../decisions/0001-baseline.md). Nếu có xung đột, BR/AUTH và ADR đã duyệt ưu tiên; mở ADR trước khi đổi hành vi.

@@ -1,0 +1,18 @@
+# Checkpoint tích hợp EStudy V3
+
+## Candidate ngày 04/12/2026
+
+- Mục tiêu đang thực hiện — tích hợp và kiểm chứng core demo G1–G11 trên cùng candidate.
+- Nhánh `integration/consolidated-demo-20261204`, worktree `/home/lehsdev/Projects/EStudyV3-integration-demo`. `origin/main` tại `6830f277900c284c5d2427775622402dc45ba171`. Kiểm HEAD bằng `git rev-parse HEAD`.
+- Reference giữ ở `/home/lehsdev/Projects/EStudyV3/docs/Phantichweb`, được exclude bằng Git local. Worktree chính giữ nguyên.
+- Learning source `cfbe2de5704ed4fdedb01e33349a1bc047be327f` chứa #45/#39/#27/#51/#36/#40/#32 và Wave 0 với #26/#43/#53. Ancestry giữ đủ các source này, không cần pick lại.
+- **Verified** — `d501627b68a2ffc23f9537a95d79f6355a7e58a9` sửa fixture UC-07 restart, thêm luồng xác thực qua Mailpit trên UI. GitHub 5/5 workflow, verify 9/9 jobs. [Evidence theo SHA](verification.md#consolidated-learning--04122026)
+- **Verified local** — `236f0f3c7018dfd0e6fd5475da7f232369778572` thêm B01 Hint/Reveal từ authoring tới Learner, 280 xUnit, TypeScript/Vite, SQL Server/HTTP và Chromium. CI của SHA này theo workflow branch. [Contract và lệnh](uc07-submit.md#b01-hint-và-reveal-trên-learning-candidate)
+- Migration `20261203195407_AddSessionAssistance` đã qua fresh, delta idempotent chạy 2 lần trên DB có attempts/results, và guard rollback. Không EF drift ở learning. Script idempotent toàn lịch sử báo `Invalid column name 'Instruction'` trên DB đã migrate. `dotnet format --verify-no-changes` ở baseline còn lỗi whitespace.
+- **Integrated** — #52 tại `2cabf2b3bac8441bc7087887451f194e46c95722`. P-12 bao phủ phạm vi AI architecture-only của #34. Đã giữ policy trực tiếp của chủ dự án về Teacher activation/reissue/recovery còn chờ duyệt.
+- **Pending** — threshold override cần quyền scoring và UC-30. Emergency block cần content lifecycle. RBAC mutation/suspend cần catalogue và MFA proof, activation/reissue/recovery chờ quyết định riêng.
+- **Tiếp theo** — tích hợp inventory đọc #20 ở Development, kiểm current grants bằng actual API/browser, sau đó hợp nhất review rounds/queue từ `35f40379be36c6c5f11d0a4baadec5bc21bbc3e5` và kiểm schema chung. Durable round detail, independent publish và takedown là các gate tiếp theo.
+
+## Resume local
+
+Compose project `estudy-demo-20261204` dùng SQL Server/Mailpit riêng. Mỗi suite dùng DB riêng bắt đầu bằng `EStudyM0`. Chạy workflow tương ứng từ worktree, cấp connection string từ secret local. Dev ports API 5080 và Vite 5173 chỉ dùng cho một suite tại một thời điểm. Log và ảnh cục bộ ở `/tmp/estudy-v3-consolidated-20261204`. Không công bố dữ liệu fixture xác thực.

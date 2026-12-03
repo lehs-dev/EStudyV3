@@ -1,6 +1,6 @@
 # ERD — SQL Server target M0–M7
 
-Proposed, not implemented. Diagrams show logical cardinality; exact physical column types, composite keys, optional FKs and index constraints in [dictionary](dictionary.md). Teacher is a separate end-user role using existing Identity; Teacher ownership and Admin course assignment approved; exact application workflow proposed. Roles are Identity roles, Admin review is a responsibility, not a Reviewer actor. Edges depict references, not permission to mutate another context. Optional modules appear only when milestone implemented.
+Trạng thái Proposed cho cardinality và mapping. Xem [dictionary](dictionary.md) cho physical columns, composite keys, FKs và indexes dự kiến. [BR/AUTH](../../business/rules.md), [policy A01–H01](policies-rollout.md#1-decisions-đã-duyệt) và [ADR Teacher-guided](../decisions/0002-teacher-guided-learning.md) ưu tiên khi diagram mô tả lựa chọn cũ. Quan hệ trong sơ đồ biểu diễn tham chiếu dữ liệu. Quyền thao tác theo account kind, grant và scope trong [authorization](../../business/authorization.md).
 
 ## 1. Overall context relationships
 
@@ -285,7 +285,7 @@ erDiagram
   }
 ```
 
-ModerationReport exactly one target (user/course); AuditLog target polymorphic intentionally no FK. Outbox and processed-event independent persistence (no physical FK, because retention differs); event ID logical dedup relationship. AI quota reservation required for metered send; zero-cost operations may omit reservation only if approved. Consent/owner/purpose consistency validated transactionally in app. Additional actor FK edges (creator/reviewer/admin) omitted for readability, defined in dictionary.
+The moderation MVP uses a typed logical course target and a valid FK under F02. User reporting is future scope. AuditLog uses a polymorphic target. Outbox dedup uses the event ID and independent retention. The AI consent/quota relations describe future approved purposes only. [Rollout policy](policies-rollout.md)
 
 ## 7. Conditional policy extensions (not part of base migration)
 
@@ -320,3 +320,25 @@ erDiagram
 Teacher is a distinct role and separate login account (approved partnership review). Admin assigns Teacher; Teachers may own courses. Separate login, Admin decision, form fields, reapply and notification approved; physical activation design proposed, review criteria and exact grants pending; see dictionary M. Course/lesson threshold and session effective threshold pin approved.
 
 LearnerAccount and TeacherAccount in section 8 are two rows of dbo.AspNetUsers, not separate user tables; distinct IDs, credentials and workspace scope. Profile binds applicant to approved application and issued account. Pending activation prohibits login; notification has no password or bearer secret. Original Learner remains active with original role/history (approved). Teacher uses unique system-generated username and self-set password at activation (approved); recovery details pending.
+
+## 9. Phase 2 domain và schema impact
+
+Bảng mô tả conceptual boundaries và điều kiện tạo schema. Existing aggregates và history theo version tiếp tục là nguồn dữ liệu chính. EF CLI sinh một model snapshot trên candidate đã phối hợp. [Migration ownership](../../delivery/integration-dependencies.md#phase-2-migration-ordering) · [API gap inventory](../api-contract.md#phase-2-api-gap-inventory)
+
+| Gap | Reuse / conceptual additions | Integrity và privacy | Upgrade/rollback |
+|---|---|---|---|
+| Shell, module catalogue, Grammar | Reuse Course → CourseVersion → Section → Lesson → ContentBlock → Exercise. Thêm projection theo Level/Topic/module, Grammar là authored Instruction/ACK + exercise. | Published version/entitlement checked. Legacy lesson IDs/pins giữ nguyên, one evaluator. | Có thể bắt đầu projection, không thêm schema khi metadata đủ. Migrate typed tags chỉ khi cổng mở. |
+| Learning Path | LearningPath 1:N CurriculumVersion, version 1:N Chapter, Chapter 1:N Item, Item typed published reference. Optional LearnerPathEnrollment pins version. PathProgress projection. | Stable logical key có provenance, same lesson facts across entry points. Validate typed FKs/version and current visibility. | New structures sau D03, no invented mapping. Preserve enrollment history when disabling reads/writes. |
+| Daily Plan, Goal | Reuse LearningProfile/DailyGoal, pending sessions và due SRS. Proposed DailyPlan(Learner,study day,zone,algorithm version,revision) 1:N Task(stable key,scope,estimate,state projection). | Unique per Learner/study day, facts source completion, daily data own. | D04 before migration, regenerate pending idempotently, no historical plan or XP backfill. |
+| Interaction settings | Current Session/ActivitySnapshot and LearningMode pinned. Candidate capability and interaction/difficulty versioned snapshot fields. | Preserve Test scoring, schema/evaluator pin, validate unsupported combos before mutation. | Coordinate #45/#39/#27 as one owner. Safe legacy default or explicit restart if old record insufficient. No rewriting migrated snapshot. |
+| VocabularyCollections | Reuse canonical VocabularyEntry sense and LearnerVocabulary, ReviewLog. Resource metadata projection first. When curated hierarchy needed, Collection 1:N Group and Group N:M sense via membership/order. | Group membership and bank state independent. Unique bank(Learner,sense) and one SRS schedule. | #48 owner, #50 projection/rights delta and #33 ReviewLogs once. Backfill from approved source evidence, no auto-add. |
+| Teacher public profile | Active Teacher 1:N profile versions and 0:1 approved published version, private application/account link separate. | Public allowlist and hide/suspend immediate, review/audit with version and scope. | TG-01 after T01 and account gates, no copy of private application into public. |
+| Offering and Learning Relationship | logical Course 1:N Offering, Teacher 1:N Offering, Enrollment 1:N historical Relationship and 0:1 active. Keep Enrollment pinned CourseVersion. | Atomic capacity, unique active, expected version, consent version, activation/cutoff and audit. | TG-02 after T02–06. Prior self-learning data remains private, create only with real confirm provenance. Rollback via feature boundary/roll-forward, preserve history. |
+| Scoped Teacher progress and cohort | Two read projections, individual from matching committed session facts and current active relationship, aggregate UC-25 from sealed cohort. | Deny before-activation and foreign reads, min cohort and no answer/raw ID in projection. | No extra progress source until query evaluation requires it. Never backfill private history as guided. |
+| Teacher Assignment | Relationship 1:N Assignment, authorized published lesson ref and optional result fact link. | Idempotent command/notification, no XP duplicates, result from shared engine, revoke scope. | ADR-0007/D02 after TG-01–03. No backfill of jobs not previously assigned. |
+| Assessment | Assessment purpose 1:N version and versioned question bank, Learner attempts/results separate from lesson state. | Retake/threshold/CEFR transition D08, immutable results and answer secrecy. | Versioned templates only after policy. Old CEFR history stays intact. |
+| Media, IPA and Reading | Reuse authored blocks and MediaAsset with rights/quarantine, optional attribution, cue/sense refs and accent taxonomy. | License by asset, all public playback verifies publication/rights, private recording deferred. | #24/#47 owner, no raw content imports. Source quarantined => unavailable while retaining evidence/history. |
+| Social and notifications | Separate Social relations/visibility projections after D12. Notifications on approved Partnership/relationship events, outbox if durable delivery needed. | Opaque alias, scope first, consent withdrawal, per-event idempotency, no cascades across linked accounts. | Never infer friends, public identity, preferences or consent from source rows. Keep prod blocked pending G02. |
+| Legal and privacy | Approved notice version and optional acceptance/verified request records. | Audit minimal and separate legal hold/backup, no automatic purge, no synthetic consent. | D16 before runtime data obligations, documented restore. |
+
+[Target model boundaries](../../domain/model.md) · [Physical data dictionary](dictionary.md) · [Policy rollout](policies-rollout.md)

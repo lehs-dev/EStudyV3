@@ -115,7 +115,7 @@ Tái hiện độc lập trên code main `6830f277` với test chỉ bổ sung l
 
 Code head `5852e827cfbad63254c90cb3a28bce06d96842d2`: [PR verify](https://github.com/lehs-dev/EStudyV3/actions/runs/47058237580) và [push verify](https://github.com/lehs-dev/EStudyV3/actions/runs/47058228804) đều xanh 8/8 job (16/16 check). Release build, xUnit 159/159 (70 domain, 87 application, 1 architecture, 1 infrastructure), EF không drift, frontend build; SQL Server + Mailpit: fresh migration/idempotency, populated upgrade, UC01, UC02, UC03 và Studio đều pass. [Studio log](https://github.com/lehs-dev/EStudyV3/actions/runs/47058237580/job/144086938264) xác nhận swap/back/no-op, lesson reorder/move, race, rollback, position liên tục; ba exercise types và malformed answer không đổi revision/blocks; các ca quyền, CSRF, enrollment/session/restart còn xanh. Không có browser E2E mới. Head chứa bản cập nhật tài liệu này phải được kiểm tra lại trước Ready for review.
 
-### Wave 0 — UC-19/20 và UC-04
+### Wave 0 ban đầu — UC-19/20 và UC-04
 
 Ứng viên tích hợp giữ logic reorder/validation ở [#26](https://github.com/lehs-dev/EStudyV3/pull/26) (`1434589543aec783e6fe0f3ca4122235a477358f`) và bộ lọc catalog ở [#43](https://github.com/lehs-dev/EStudyV3/pull/43) (`db88b6d219fc466cecd20441bced77f1781259d2`). Cả hai giữ nguyên thứ tự migration của `main` `6830f277900c284c5d2427775622402dc45ba171`.
 
@@ -128,3 +128,52 @@ Code head `5852e827cfbad63254c90cb3a28bce06d96842d2`: [PR verify](https://github
 - Base `6830f277900c284c5d2427775622402dc45ba171`. [EF CLI runner](https://github.com/lehs-dev/EStudyV3/actions/runs/47058001568) generated `20261203072735_AddSessionActivitySnapshots`, designer and model snapshot, with model drift check and idempotent SQL generation. Additive migration; legacy rows retain null SnapshotVersion and saved text, no retroactive rubric backfill.
 - Observed checks at implementation commit `5de73cf40bd77e22da06f0e8f1cb0b4c7df5fc52`: [verify](https://github.com/lehs-dev/EStudyV3/actions/runs/47058840436) passed backend/frontend, [SQL Server snapshot](https://github.com/lehs-dev/EStudyV3/actions/runs/47058840449) passed fresh and populated upgrade. SQL tests cover legacy read/replay/restart, mixed ordered blocks and persisted pins, new version isolation, concurrent starts, key replay/conflict, explicit restart/history, owner/onboarding denial and safe responses. A later targeted regression checks the key-lookup/open-lookup interleaving; final head checks are linked in PR #45.
 - Scope: separate UC-06 SQL workflow; no claim of full M0 smoke success (known baseline UC-19 reorder and UC-03 fixture issues tracked by #26). No browser-to-live-API E2E, no UC-07 submission or UC-09 lifecycle implementation, no threshold override authoring. See [contract](uc06-activity-snapshot.md).
+
+## Đối chiếu tích hợp 03/12/2026
+
+Main `6830f277900c284c5d2427775622402dc45ba171` đã qua backend/frontend trên [Actions](https://github.com/lehs-dev/EStudyV3/actions/runs/47055976306). Bảng dưới ghi source/head của từng candidate. Version gốc #31/#44 vẫn có kết quả fail đã lưu trong [inventory](integration-ci-inventory.md). Các candidate chỉ dùng DB kiểm thử cô lập.
+
+| Candidate, source | Kết quả tại head |
+|---|---|
+| Wave 0 `b6aa9992ac5e5d63268775b38b1799a7e78f2940`, #26 `1434589` + #43 `db88b6d` | 9/9 job GitHub, gồm SQL fresh, populated upgrade, Studio/reorder, UC-01/02/03 và UC-04 HTTP. Local 165 xUnit, build 0 cảnh báo/lỗi, EF không drift, TypeScript/Vite và 17 Chromium mock scenarios UC-02/03/04. [Exact-head CI](https://github.com/lehs-dev/EStudyV3/actions/runs/47070474993) |
+| UC-23 `d12b1941a7c0db4d97f4b64e5def12f0d0fd96b4`, #31 `182816a` + #26 `1434589` | Local 161 xUnit, EF không drift, frontend pass và sinh idempotent SQL. Build có một cảnh báo xUnit2031 sẵn có. SQL review, populated upgrade và M0 reorder pass. [Verify](https://github.com/lehs-dev/EStudyV3/actions/runs/47070766793) · [SQL](https://github.com/lehs-dev/EStudyV3/actions/runs/47070766893) |
+| UC-26 `41c3125ca54abd5a4b6c7bd55582ce416f2cba1c`, #44 `423e7bb` + #26 `1434589` | Local 174 xUnit, EF không drift và frontend pass. SQL/HTTP, Chromium Admin nối API và M0 trên DB riêng pass. [Verify](https://github.com/lehs-dev/EStudyV3/actions/runs/47070766963) · [SQL/Chromium](https://github.com/lehs-dev/EStudyV3/actions/runs/47070767081) |
+| UC-10 privacy [#50](https://github.com/lehs-dev/EStudyV3/pull/50) `547eaa40ed3fbbd8db3a5160f10c7747a64ea5d1` | Local 160 xUnit, EF drift, Vite/typecheck. PR verify và SQL fresh/populated, HTTP/Chromium thành công. [PR verify](https://github.com/lehs-dev/EStudyV3/actions/runs/47071129584) · [PR SQL/Chromium](https://github.com/lehs-dev/EStudyV3/actions/runs/47071129495) |
+| UC-07 Test [#51](https://github.com/lehs-dev/EStudyV3/pull/51) `b70eb865c80d5322860e52cd38ec85454c1ad797` | Local 204 xUnit, EF drift, Vite/typecheck và Chromium với API mock. Regression xác nhận lỗi trước sửa và qua sau sửa. Push verify và acceptance SQL/HTTP/Chromium xanh. [Verify](https://github.com/lehs-dev/EStudyV3/actions/runs/47071299226) · [SQL/HTTP/Chromium](https://github.com/lehs-dev/EStudyV3/actions/runs/47071299214) |
+
+Local Docker không tải được image SQL Server. GitHub Actions chạy các suite SQL/Mailpit theo candidate trên. Các trial UC-23 và UC-26 độc lập; kết quả kiểm chứng baseline fix chưa bao gồm round/queue/publication trên cùng head. [E2E matrix](../testing/acceptance-test-plan.md#ma-trận-liên-tính-năng)
+
+## Phase 2 verification
+
+Main được kiểm tra từ remote, ở `6830f277900c284c5d2427775622402dc45ba171`. Bảng dùng full head SHA cho từng kết quả. SQL Server image pull trên Cloud trả Forbidden khi tải layer. SQL Server/Mailpit, migrations, HTTP và Chromium actual API đã chạy qua GitHub Actions trên fixture riêng. Branch-protection API trả 403, xác minh required status rules còn thuộc repo owner.
+
+| Scope và head | Local / CI checks | Evidence và giới hạn |
+|---|---|---|
+| #26 `1434589543aec783e6fe0f3ca4122235a477358f` | Local Release, 159/159 xUnit, architecture, EF drift đạt. GitHub 8/8. | SQL fresh/populated, Studio/M0/UC-01–03 HTTP đạt. Review phát hiện miền số legacy vượt offset int, thêm delta #53. [PR CI](https://github.com/lehs-dev/EStudyV3/actions/runs/47059227572) |
+| #53 `5272df77e9bf663b23608d34495ddcd7b723f5fa` | 159/159 xUnit và EF drift đạt ở CI, 8/8 job PR và push, bao gồm SQL Studio. | Case staging sát ngưỡng, 409/rollback giữ persisted Position và revision, no-op/swap/move, competing reorder/rename, invalid MCQ/fill JSON và populated upgrade. Studio run đầu `dda879ad93134e6f01af064eb84e48b8d3db4558` qua case mới nhưng assertion Catalog fail vì fixture đã đổi type của CourseVersion ID. Commit sau sửa fixture, DB invariants giữ nguyên. [Run đầu](https://github.com/lehs-dev/EStudyV3/actions/runs/47125956394/job/144322285650) · [PR pass](https://github.com/lehs-dev/EStudyV3/actions/runs/47127537481) · [Push pass](https://github.com/lehs-dev/EStudyV3/actions/runs/47127516997) |
+| Wave 0 `4eba8d11490b8f1ffb3a073598452a63ea7ab807` | GitHub 9/9 job, 165/165 xUnit, architecture/EF drift/npm ci/build, SQL fresh, populated, UC-01–04 và Studio. Local Release/165 xUnit/npm/typecheck đạt trên candidate tiền nhiệm `aaccd33b1471cb5ec27c0517a7b4571823f11880`. | Chromium mock giữ coverage error/retry/auth. Chromium Guest nối API thật + SQL kiểm combined filters/paging, preview không có rubric/hidden data, empty và không ghi learning data. Đã xem ảnh 390×900/1280×900. [Verify](https://github.com/lehs-dev/EStudyV3/actions/runs/47129863393) · [Live browser và SQL](https://github.com/lehs-dev/EStudyV3/actions/runs/47129863393/job/144336294554) · [Hai screenshot EStudy](https://github.com/lehs-dev/EStudyV3/actions/runs/47129863393/artifacts/15733903808) |
+| Review chain #31/#44 + #53 `35f40379be36c6c5f11d0a4baadec5bc21bbc3e5` | Local Release, 176/176 xUnit và EF drift. GitHub 12/12 job across verify 8, UC-23 SQL 3, UC-26 Admin 1. | SQL fresh/populated, review rounds, M0 HTTP và Chromium Admin nối API thật cho queue legacy. Queue vẫn cần nối actual round, #42/#25 chưa trong candidate. #31/#44 head gốc vẫn đỏ, cần sync và chạy lại. [Verify](https://github.com/lehs-dev/EStudyV3/actions/runs/47128675875) · [UC-23](https://github.com/lehs-dev/EStudyV3/actions/runs/47128675700) · [UC-26](https://github.com/lehs-dev/EStudyV3/actions/runs/47128675780) |
+| Retention trial `9903bc1afab325600a1a135475dcd9553e66d17a` | Phase 1 197 xUnit, SQL fresh/populated, HTTP và Chromium pass, ancestry #48/#50/#33 rechecked. | Evidence lịch sử còn đúng cho combined head, current owner integration chờ #50 vào #48 và #33 restack. [Retention](https://github.com/lehs-dev/EStudyV3/actions/runs/47072454606) |
+| #51 `b70eb865c80d5322860e52cd38ec85454c1ad797` | Phase 1 204 xUnit và SQL/HTTP/Chromium. Head unchanged. | Reuse future live evidence cho Test final/replay only đúng scope. Full missing #45/#39/#32 changes, required ACK, completion và progress còn chờ unified head. [Workflow](https://github.com/lehs-dev/EStudyV3/actions/runs/47071395127) |
+| #52 Phase 2 docs | 355 liên kết/anchor nội bộ kiểm tra đạt, 94 dòng CSV đủ 25 trường và 37 tham chiếu ảnh. GitHub verify trên PR head theo Checks. | Hai README, 37 reference images analyzed và 94 matrix rows. Không đo runtime đối với ADR/route mới. [PR](https://github.com/lehs-dev/EStudyV3/pull/52) |
+
+Triển khai production, migration production, release gates và E2E mới cho toàn bộ sản phẩm chờ các slices và phê duyệt tương ứng. Studio, Catalog và review-chain phía trên là evidence của các fixture/actions đã chạy cụ thể. [CI inventory](integration-ci-inventory.md#phase-2-github-snapshot) · [Acceptance](../testing/acceptance-test-plan.md)
+
+## Phase 3 learning candidate
+
+Nguồn `integration/phase3-learning` tại `cfbe2de5704ed4fdedb01e33349a1bc047be327f` gồm Wave 0, #45, #39, #27/#51, #36, #40 và #32. [Hợp đồng learning candidate](phase3-learning-candidate.md)
+
+| Workflow trên cùng SHA | Kết quả |
+|---|---|
+| Verify | Đạt. [CI](https://github.com/lehs-dev/EStudyV3/actions/runs/47142600123) |
+| UC-06 SQL snapshot | Đạt, gồm fresh và populated upgrade. [CI](https://github.com/lehs-dev/EStudyV3/actions/runs/47142600268) |
+| UC-09 SQL và Chromium | Đạt. [CI](https://github.com/lehs-dev/EStudyV3/actions/runs/47142600116) |
+| UC-22 preview acceptance | Đạt. [CI](https://github.com/lehs-dev/EStudyV3/actions/runs/47142600099) |
+| UC-07 SQL, HTTP và Chromium | SQL/HTTP đã qua completion, ACK, ownership, Test secrecy, paused conflict, rollback, concurrent replay, retake và unscored Progress. Chromium dừng ở explicit restart với HTTP 409 `learning.session_mode_conflict`. [CI](https://github.com/lehs-dev/EStudyV3/actions/runs/47142600344/job/144381865995) |
+
+Kết quả này xác minh SHA nguồn. Candidate hợp nhất cần chạy lại các acceptance tương ứng.
+
+### Consolidated learning — 04/12/2026
+
+- `d501627b68a2ffc23f9537a95d79f6355a7e58a9` qua 5/5 workflow. Verify đạt 9/9 jobs, gồm Catalog Chromium với API thật. UC-07 phân biệt mode conflict với thao tác restart có xác nhận, đồng thời đi tới Completion và Progress trên 390 px. [Verify](https://github.com/lehs-dev/EStudyV3/actions/runs/47189718555) · [UC-06](https://github.com/lehs-dev/EStudyV3/actions/runs/47189718572) · [UC-07](https://github.com/lehs-dev/EStudyV3/actions/runs/47189718624) · [UC-09](https://github.com/lehs-dev/EStudyV3/actions/runs/47189718703) · [UC-22](https://github.com/lehs-dev/EStudyV3/actions/runs/47189718704)
+- `236f0f3c7018dfd0e6fd5475da7f232369778572` qua Release build, 280 xUnit, TypeScript/Vite, EF model check, SQL Server/HTTP và Chromium 390 px cho B01. Fresh migration, populated delta script chạy lặp và downgrade bị từ chối khi có receipt. Script toàn lịch sử trên DB đã migrate gặp tham chiếu cột `Instruction` trong migration cũ. [Lệnh và kết quả B01](uc07-submit.md#b01-hint-và-reveal-trên-learning-candidate)
