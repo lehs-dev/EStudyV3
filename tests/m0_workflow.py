@@ -366,11 +366,11 @@ def verify_workflow(url, env, sql_container, database):
         # The old reorder path could leave large positive positions behind.
         # Both inputs fit the column, but only the smaller can be staged.
         extra_id = UUID(extra["id"])
-        course_id = UUID(course["id"])
+        version_id = UUID(course_id)
         for legacy_position in (1_073_741_824, 1_073_741_823):
             sql(sql_container, database, f"""
                 UPDATE content.Sections SET Position = {legacy_position}
-                WHERE Id = '{extra_id}' AND CourseVersionId = '{course_id}';
+                WHERE Id = '{extra_id}' AND CourseVersionId = '{version_id}';
                 IF @@ROWCOUNT <> 1 THROW 50000, 'Expected one test section.', 1;
             """)
             before = creator.request(STUDIO)[0]
