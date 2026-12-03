@@ -13,7 +13,7 @@ public sealed record SectionDto(Guid Id, string Title, string? Objective, int Po
 public sealed record TopicDto(string Slug, string Name);
 public sealed record CourseDto(Guid Id, Guid CourseId, string Title, string Level, string Status, Guid Revision, string? ReviewNote, IReadOnlyList<LessonDto> Lessons, string? Summary = null, string? Objective = null, IReadOnlyList<TopicDto>? Topics = null, IReadOnlyList<SectionDto>? Sections = null);
 public sealed record CatalogItem(Guid Id, string Title, string Level, DateTimeOffset? PublishedAt);
-public sealed record CatalogFilter(ProficiencyLevel? Level, string? Search, int Page);
+public sealed record CatalogFilter(ProficiencyLevel? Level, string? Search, int Page, string? TopicSlug = null);
 public sealed record CatalogPage(IReadOnlyList<CatalogItem> Items, int Total, int Page, int PageSize, int TotalPages);
 public sealed record PreviewLessonDto(Guid Id, string Title, int Position);
 public sealed record CoursePreview(Guid Id, Guid CourseId, string Title, string Level, DateTimeOffset? PublishedAt, IReadOnlyList<PreviewLessonDto> Lessons);
@@ -32,9 +32,8 @@ public interface ICourseQueries
 public sealed class CourseUseCases(ICourseRepository repository, ICourseQueries queries, IUnitOfWork unitOfWork, TimeProvider clock)
 {
     // UC-04 (FR-03, BR-012): public catalog. Guest and Learner see the same
-    // Published-only list. Level is A1-C2; Topic is intentionally not a
-    // filter here yet (owner decision: Level first, Topic later, M2).
-    public async Task<CatalogPage> CatalogAsync(string? level, string? search, int page, CancellationToken ct)
+    // Published-only list. Optional filters combine using AND.
+    public async Task<CatalogPage> CatalogAsync(string? level, string? search, int page, CancellationToken ct, string? topic = null)
     {
         ProficiencyLevel? parsedLevel = null;
         if (!string.IsNullOrWhiteSpace(level))
@@ -46,7 +45,14 @@ public sealed class CourseUseCases(ICourseRepository repository, ICourseQueries 
         var query = string.IsNullOrWhiteSpace(search) ? null : search.Trim();
         if (query is { Length: > 160 })
             throw new UseCaseException(400, "content.invalid_search", "Search must contain 1 to 160 characters.");
-        return await queries.CatalogAsync(new CatalogFilter(parsedLevel, query, Math.Clamp(page, 1, 1000)), ct);
+        string? topicSlug = null;
+        if (!string.IsNullOrWhiteSpace(topic))
+        {
+            if (!Topic.TryFromSlug(topic, out var resolved))
+                throw new UseCaseException(400, "content.invalid_topic", "Choose a topic from the predefined list.");
+            topicSlug = resolved.Slug;
+        }
+        return await queries.CatalogAsync(new CatalogFilter(parsedLevel, query, Math.Clamp(page, 1, 1000), topicSlug), ct);
     }
     // Level must be exactly one of the six CEFR codes (case-insensitive).
     // Enum.TryParse alone also accepts numbers ("0" -> A1) and, for

@@ -6,7 +6,7 @@ M = Must, S = Should, C = Could. Partial = starter subset; Planned = no implemen
 |---|---|---|---|---|---|
 | FR-01 | Register/login/logout, session protection | M | 01,02 | 001–004 | UC-01 and UC-02 complete for email accounts (PR #5, #10): confirmation/resend, login/Remember Me, password recovery and session stamp revocation. Admin MFA and Teacher account flows are separate release work. |
 | FR-02 | Learning Profile/onboarding | M | 03,14 | 005–007 | UC-03 and UC-14 complete for the profile, onboarding and goal/timezone settings (PR #16). Daily progress/snapshots and placement assessment remain extensions. |
-| FR-03 | Catalog public/filter/preview | M | 04 | 012 | Partial: public list, title search, Level filter, pagination, preview; Topic deferred to M2 |
+| FR-03 | Catalog public/filter/preview | M | 04 | 012 | Public list, title/Level/Topic filters, stable pagination, preview; [UC-04 implementation and verification](../delivery/uc04-catalog.md) |
 | FR-04 | Enrollment version | M | 05 | 019–020 | UC-05 complete (PR #9): idempotent enrollment pinned to a Published version and my enrollments list. |
 | FR-05 | Learning session start/resume | M | 06,09 | 019–020,025 | Partial (PR #15): onboarding gate, Study/Practice/Test, 80% Global, title/instruction snapshot, idempotent start/reuse and mode mismatch → 409. Full activity snapshot, pause/auto-pause and restore of cursor/submissions/settings pending. |
 | FR-06 | Exercise engine: typing, MCQ, fill | M | 07 | 011,021,059 | Planned |

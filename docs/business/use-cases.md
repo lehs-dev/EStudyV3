@@ -28,7 +28,7 @@ Precondition, main flow, alternate/exception, postcondition (trạng thái cuố
 ## UC-04 — Khám phá khóa học
 **Actor:** Guest/Learner. **Trigger:** actor chọn khám phá khóa học. **Preconditions:** Catalog khả dụng.
 
-**Main flow / success outcome:** Lọc level/topic; chỉ Published; preview. Không yêu cầu LearningProfile để khám phá hoặc xem trước.
+**Main flow / success outcome:** Lọc title/level/topic (AND, slug theo danh mục); chỉ Published; phân trang ổn định; preview title-only. Xem [UC-04 implementation](../delivery/uc04-catalog.md). Không yêu cầu LearningProfile để khám phá hoặc xem trước.
 
 **Exceptions / alternate:** Empty/error state. Khi lỗi không commit trạng thái dở dang. **Rules:** BR-012.
 

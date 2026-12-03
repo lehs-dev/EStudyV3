@@ -82,11 +82,38 @@ public sealed class CourseUseCaseTests
     public async Task CatalogPassesLevelAndSearchToQuery()
     {
         var store = new Store();
-        var page = await Service(store).CatalogAsync("b1", "  Travel  ", 0, default);
+        var page = await Service(store).CatalogAsync("b1", "  Travel  ", 0, default, "  TRAVEL  ");
         Assert.Equal(ProficiencyLevel.B1, store.LastFilter!.Level);
         Assert.Equal("Travel", store.LastFilter.Search);
+        Assert.Equal("travel", store.LastFilter.TopicSlug);
+        Assert.Equal(0, store.Commits);
         Assert.Equal(1, store.LastFilter.Page);
         Assert.Same(store.Page, page);
+    }
+    [Theory]
+    [InlineData("unknown")]
+    [InlineData("grammar,travel")]
+    [InlineData("travel/grammar")]
+    public async Task CatalogRejectsInvalidTopicBeforeQuery(string topic)
+    {
+        var store = new Store();
+        var ex = await Assert.ThrowsAsync<UseCaseException>(() => Service(store).CatalogAsync(null, null, 1, default, topic));
+        Assert.Equal(400, ex.Status);
+        Assert.Equal("content.invalid_topic", ex.Code);
+        Assert.Null(store.LastFilter);
+        Assert.Equal(0, store.Commits);
+    }
+    [Theory]
+    [InlineData(null)]
+    [InlineData("")]
+    [InlineData("  ")]
+    public async Task CatalogTreatsEmptyTopicAsNoFilter(string? topic)
+    {
+        var store = new Store();
+        await Service(store).CatalogAsync(null, null, 1001, default, topic);
+        Assert.Null(store.LastFilter!.TopicSlug);
+        Assert.Equal(1000, store.LastFilter.Page);
+        Assert.Equal(0, store.Commits);
     }
     [Fact]
     public async Task CatalogRejectsOverlongSearch()

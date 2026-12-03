@@ -36,7 +36,7 @@ Mốc đối chiếu là [`0b7313b`](https://github.com/lehs-dev/EStudyV3/commit
 
 | UC | Trạng thái và bằng chứng | Prompt |
 |---|---|---|
-| UC-04 Catalog | 🟡 Published catalog, preview, tìm title, filter level và phân trang. Topic filter còn thiếu. [PR #4](https://github.com/lehs-dev/EStudyV3/pull/4) · [Query](../../src/EStudy.Infrastructure/Persistence/CourseStore.cs) | [11](chatgpt-pr-prompts.md#11--uc-04-lọc-catalog-theo-topic) |
+| UC-04 Catalog | Topic filter, title/level, Published catalog, preview và phân trang; xem [UC-04 implementation & verification](uc04-catalog.md) · [Query](../../src/EStudy.Infrastructure/Persistence/CourseStore.cs) | [11](chatgpt-pr-prompts.md#11--uc-04-lọc-catalog-theo-topic) |
 | UC-05 Enroll | ✅ Onboarding guard, unique enrollment theo version, concurrent retry trả enrollment hiện có, danh sách ghi danh của mình. [PR #9](https://github.com/lehs-dev/EStudyV3/pull/9) · [Test](../../tests/EStudy.Application.UnitTests/EnrollmentUseCaseTests.cs) | — |
 | UC-06 Bắt đầu bài | 🟡 Có Study/Practice/Test, pin enrollment/lesson, request key và snapshot title/instruction. Còn thiếu snapshot đầy đủ và activity đầu từ engine. [PR #15](https://github.com/lehs-dev/EStudyV3/pull/15) · [Session use cases](../../src/EStudy.Application/Learning/SessionUseCases.cs) | [13](chatgpt-pr-prompts.md#13--uc-06-snapshot-activity-khi-bắt-đầu-bài) |
 | UC-07 Trả lời | ⬜ Chưa có evaluate, submission và feedback của Learner. [UC-07](../business/use-cases.md#uc-07--trả-lời-câu-hỏi) | [12](chatgpt-pr-prompts.md#12--uc-07-chấm-bài-và-uc-22-preview-thật) · [14](chatgpt-pr-prompts.md#14--uc-07-submit-answer) |

@@ -2,7 +2,7 @@ name: verify
 on: [push, pull_request]
 jobs:
   backend:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-dotnet@v4
@@ -14,7 +14,7 @@ jobs:
       - run: dotnet tool restore
       - run: dotnet ef migrations has-pending-model-changes --project src/EStudy.Infrastructure --startup-project src/EStudy.Api --context StudyDbContext --configuration Release --no-build
   frontend:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     defaults:
       run:
         working-directory: client
@@ -25,16 +25,31 @@ jobs:
           node-version: '22'
       - run: npm ci
       - run: npm run build
+      - name: Install Chromium for UC04 acceptance
+        run: |
+          python3 -m venv "$RUNNER_TEMP/uc04-browser"
+          "$RUNNER_TEMP/uc04-browser/bin/pip" install playwright==1.55.0
+          "$RUNNER_TEMP/uc04-browser/bin/python" -m playwright install --with-deps chromium
+      - name: UC04 browser acceptance
+        run: |
+          npm run preview -- --host 127.0.0.1 --port 4173 --strictPort &
+          server=$!
+          trap 'kill "$server" 2>/dev/null || true' EXIT
+          for attempt in $(seq 1 30); do
+            if curl -fsS http://127.0.0.1:4173/ >/dev/null; then break; fi
+            sleep 1
+          done
+          curl -fsS http://127.0.0.1:4173/ >/dev/null
+          "$RUNNER_TEMP/uc04-browser/bin/python" ../tests/uc04_browser.py
   sql-http:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     strategy:
       fail-fast: false
       matrix:
-        suite: [fresh, upgrade, uc01, uc02, uc03, studio]
+        suite: [fresh, upgrade, uc01, uc02, uc03, uc04, studio]
     env:
       ASPNETCORE_ENVIRONMENT: Development
       DOTNET_ENVIRONMENT: Development
-      MSSQL_SA_PASSWORD: 'CI-Only-Estudy!4920'
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-dotnet@v4
@@ -44,7 +59,12 @@ jobs:
       - run: dotnet build EStudy.slnx -c Release --no-restore
       - run: dotnet tool restore
       - name: Start isolated SQL Server and Mailpit
+        id: sql_services
         run: |
+          password="Aa1!$(openssl rand -hex 16)"
+          printf '::add-mask::%s\n' "$password"
+          export MSSQL_SA_PASSWORD="$password"
+          printf 'MSSQL_SA_PASSWORD=%s\n' "$MSSQL_SA_PASSWORD" >> "$GITHUB_ENV"
           docker compose up -d sqlserver mailpit
           for i in $(seq 1 90); do
             if docker compose exec -T sqlserver sh -c 'export SQLCMDPASSWORD="$MSSQL_SA_PASSWORD"; /opt/mssql-tools18/bin/sqlcmd -S localhost -U sa -C -b -Q "SELECT 1"' && curl -fsS http://127.0.0.1:8025/api/v1/messages >/dev/null; then
@@ -74,9 +94,10 @@ jobs:
               uc01) python3 tests/uc01_registration.py --sql-container "$container" --database "$database" ;;
               uc02) python3 tests/uc02_authentication.py --sql-container "$container" --database "$database" ;;
               uc03) python3 tests/uc03_profile.py --sql-container "$container" --database "$database" ;;
+              uc04) python3 tests/uc04_catalog.py --sql-container "$container" --database "$database" ;;
               studio) python3 tests/m0_workflow.py --sql-container "$container" --database "$database" ;;
             esac
           fi
       - name: Stop isolated services
-        if: always()
+        if: always() && steps.sql_services.outcome != 'skipped'
         run: docker compose down -v

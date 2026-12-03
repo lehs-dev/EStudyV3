@@ -147,6 +147,8 @@ function Workspace() {
   const [catalogPages, setCatalogPages] = useState(0);
   const [catalogPage, setCatalogPage] = useState(1);
   const [levelFilter, setLevelFilter] = useState('');
+  const [topicFilter, setTopicFilter] = useState('');
+  const [catalogError, setCatalogError] = useState('');
   const [searchInput, setSearchInput] = useState('');
   const [search, setSearch] = useState('');
   const [preview, setPreview] = useState<CoursePreview | null>(null);
@@ -257,15 +259,18 @@ function Workspace() {
     const params = new URLSearchParams({ page: String(catalogPage) });
     if (levelFilter) params.set('level', levelFilter);
     if (search) params.set('q', search);
+    if (topicFilter) params.set('topic', topicFilter);
+    setCatalogError('');
     try {
       const result = await api<CatalogPage>(`/catalog?${params}`, undefined, controller.signal);
       if (id !== latestCatalog.current) return;
       setCatalog(result.items); setCatalogTotal(result.total); setCatalogPages(result.totalPages); setPreview(null);
     } catch (e) {
       if (controller.signal.aborted || id !== latestCatalog.current) return;
-      throw e;
+      setCatalog([]); setCatalogTotal(0); setCatalogPages(0); setPreview(null);
+      setCatalogError(message(e));
     }
-  }, [catalogPage, levelFilter, search]);
+  }, [catalogPage, levelFilter, search, topicFilter]);
   const refresh = useCallback(async () => {
     const id = ++latestRefresh.current;
     setLoading(true);
@@ -380,11 +385,12 @@ function Workspace() {
       {space === 'learn' && actor && profileReady && !showProfile && modeConflict && <section><article className="panel" role="alert"><h3>Đã có phiên đang mở</h3><p>Bài này đã có phiên {modeLabel(modeConflict.existingMode)} đang mở. Tiếp tục phiên cũ hay học lại từ đầu với {modeLabel(modeConflict.requestedMode)}?</p><div className="actions"><button disabled={busy} onClick={() => startSession(modeConflict.enrollmentId, modeConflict.lessonId, modeConflict.existingMode, false)}>Tiếp tục phiên {modeLabel(modeConflict.existingMode)}</button><button className="secondary" disabled={busy} onClick={() => startSession(modeConflict.enrollmentId, modeConflict.lessonId, modeConflict.requestedMode, true)}>Học lại từ đầu</button><button className="secondary" disabled={busy} onClick={() => setModeConflict(null)}>Đóng</button></div></article></section>}
       {space === 'learn' && !showProfile && <section><h2>Catalog</h2>
         {actor && !profileReady && <p className="notice">Bạn có thể khám phá và xem trước khóa học. Hoàn thành hồ sơ học tập trước khi đăng ký học.</p>}
-        <form className="panel" onSubmit={applySearch}><label>Tìm khóa học<input type="search" value={searchInput} onChange={e => setSearchInput(e.target.value)} maxLength={160} placeholder="Tìm theo tên khóa học" aria-label="Tìm khóa học theo tên" /></label><label>Trình độ<select value={levelFilter} onChange={e => { setLevelFilter(e.target.value); setCatalogPage(1); }} aria-label="Lọc theo trình độ"><option value="">Tất cả trình độ</option>{['A1', 'A2', 'B1', 'B2', 'C1', 'C2'].map(l => <option key={l} value={l}>{l}</option>)}</select></label><div className="actions"><button disabled={busy || loading}>Tìm</button>{(levelFilter || search) && <button type="button" className="secondary" disabled={busy || loading} onClick={() => { setLevelFilter(''); setSearchInput(''); setSearch(''); setCatalogPage(1); }}>Xóa bộ lọc</button>}</div></form>
+        <form className="panel" onSubmit={applySearch}><label>Tìm khóa học<input type="search" value={searchInput} onChange={e => setSearchInput(e.target.value)} maxLength={160} placeholder="Tìm theo tên khóa học" aria-label="Tìm khóa học theo tên" /></label><label>Trình độ<select value={levelFilter} onChange={e => { setLevelFilter(e.target.value); setCatalogPage(1); }} aria-label="Lọc theo trình độ"><option value="">Tất cả trình độ</option>{['A1', 'A2', 'B1', 'B2', 'C1', 'C2'].map(l => <option key={l} value={l}>{l}</option>)}</select></label><label>Chủ đề<select value={topicFilter} onChange={e => { setTopicFilter(e.target.value); setCatalogPage(1); }} aria-label="Lọc theo chủ đề"><option value="">Tất cả chủ đề</option>{topics.map(t => <option key={t.slug} value={t.slug}>{t.name}</option>)}</select></label><div className="actions"><button disabled={busy || loading}>Tìm</button>{(levelFilter || topicFilter || search || searchInput) && <button type="button" className="secondary" disabled={busy || loading} onClick={() => { setLevelFilter(''); setTopicFilter(''); setSearchInput(''); setSearch(''); setCatalogPage(1); }}>Xóa bộ lọc</button>}</div></form>
         {preview ? <article className="panel"><button className="secondary" disabled={busy} onClick={() => setPreview(null)}>← Quay lại catalog</button><span className="tag">{preview.level}</span><h3>{preview.title}</h3><p className="muted">{preview.lessons.length} bài học · Đã xuất bản</p><ol>{preview.lessons.map(l => { const enrolledId = profileReady ? enrollments.find(e => e.courseVersionId === preview.id)?.id : undefined; return <li key={l.id}>{l.title}{enrolledId && <div className="actions">{(['Study', 'Practice', 'Test'] as SessionMode[]).map(m => <button key={m} className="secondary" disabled={busy} onClick={() => startSession(enrolledId, l.id, m, false)}>{modeLabel(m)}</button>)}</div>}</li>; })}</ol>{actor ? (enrollments.some(e => e.courseVersionId === preview.id) ? <p className="muted">Đã đăng ký khóa học này. Chọn mode ở từng bài để bắt đầu học.</p> : <div className="actions"><button disabled={busy} onClick={() => enroll(preview.id)}>Đăng ký học</button></div>) : <p className="muted">Đăng nhập để đăng ký học.</p>}</article> : <>
           <div className="grid">{catalog.map(c => <article className="panel course" key={c.id}><span className="tag">{c.level}</span><h3>{c.title}</h3><small>Đã xuất bản</small><div className="actions"><button className="secondary" disabled={busy} onClick={() => openPreview(c.id)}>Xem trước</button></div></article>)}</div>
-          {!loading && !error && catalog.length === 0 && <p className="empty">{levelFilter || search ? 'Không tìm thấy khóa học phù hợp với bộ lọc.' : 'Chưa có khóa học công khai.'}</p>}
-          {catalogPages > 0 && <div className="actions"><button className="secondary" disabled={busy || loading || catalogPage <= 1} onClick={() => setCatalogPage(p => Math.max(1, p - 1))}>← Trang trước</button><span>Trang {catalogPage} / {catalogPages} · Tổng {catalogTotal} khóa</span><button className="secondary" disabled={busy || loading || catalogPage >= catalogPages} onClick={() => setCatalogPage(p => Math.min(catalogPages, p + 1))}>Trang sau →</button></div>}
+          {!loading && catalogError && <div className="panel"><p className="error" role="alert">Không tải được catalog: {catalogError}</p><button type="button" className="secondary" disabled={busy} onClick={() => void refresh()}>Thử lại catalog</button></div>}
+          {!loading && !catalogError && catalog.length === 0 && <p className="empty">{levelFilter || topicFilter || search ? 'Không tìm thấy khóa học phù hợp với bộ lọc.' : 'Chưa có khóa học công khai.'}</p>}
+          {!loading && !catalogError && catalogPages > 0 && <div className="actions"><button className="secondary" disabled={busy || loading || catalogPage <= 1} onClick={() => setCatalogPage(p => Math.max(1, p - 1))}>← Trang trước</button><span>Trang {catalogPage} / {catalogPages} · Tổng {catalogTotal} khóa</span><button className="secondary" disabled={busy || loading || catalogPage >= catalogPages} onClick={() => setCatalogPage(p => Math.min(catalogPages, p + 1))}>Trang sau →</button></div>}
         </>}
         <p className="muted">Luồng học và lưu tiến độ sẽ được triển khai ở milestone tiếp theo.</p></section>}
       {space === 'learn' && actor && profileReady && !showProfile && <section><h2>Khóa học của tôi</h2>{enrollmentsLoading ? <p className="muted">Đang tải danh sách...</p> : enrollmentsError ? <p className="error" role="alert">Không tải được danh sách khóa học đã đăng ký: {enrollmentsError}</p> : enrollments.length === 0 ? <p className="empty">Chưa đăng ký khóa học nào.</p> : <div className="grid">{enrollments.map(e => <article className="panel course" key={e.id}><span className="tag">{e.level}</span><h3>{e.title}</h3><small>Đã đăng ký · {new Date(e.enrolledAt).toLocaleDateString('vi-VN')}</small></article>)}</div>}</section>}
