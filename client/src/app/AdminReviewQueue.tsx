@@ -123,7 +123,7 @@ export function AdminReviewQueue({ permissions, refreshKey, onDenied }: { permis
         <ul>{result.items.map(item => <li key={item.courseVersionId}>
           <strong>{item.title}</strong> · {item.level} · v{item.versionNumber} · {statusLabel(item.status)}
           <button type="button" className="secondary" disabled={busy} aria-pressed={selected?.courseVersionId === item.courseVersionId} onClick={() => {
-            setDetail(null); setSelected(item); setDetailError('');
+            if (selected !== item) { setDetail(null); setSelected(item); setDetailError(''); }
           }}>Xem chi tiết {item.title}</button>
         </li>)}</ul>
         <div className="actions"><button type="button" disabled={busy || page <= 1} onClick={() => changePage(page - 1)}>Trang trước</button>
