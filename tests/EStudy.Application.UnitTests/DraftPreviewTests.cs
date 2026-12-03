@@ -47,8 +47,8 @@ public sealed class DraftPreviewTests
         var json = JsonSerializer.Serialize(preview);
         foreach (var secret in new[] { "SECRET", "correctOptionIds", "acceptedAnswers", "expected", "rubric", "feedback" })
             Assert.DoesNotContain(secret, json, StringComparison.OrdinalIgnoreCase);
-        var correct = new[] { """{"optionIds":["b"]}""", """{"answers":["FILL_SECRET","other"]}""", """{"text":"TYPING_SECRET"}""" };
-        var wrong = new[] { """{"optionIds":["a"]}""", """{"answers":["wrong","other"]}""", """{"text":"wrong"}""" };
+        var correct = new[] { """{"selectedOptionIds":["b"]}""", """{"answers":["FILL_SECRET","other"]}""", """{"text":"TYPING_SECRET"}""" };
+        var wrong = new[] { """{"selectedOptionIds":["a"]}""", """{"answers":["wrong","other"]}""", """{"text":"wrong"}""" };
         for (var i = 0; i < correct.Length; i++)
         {
             var activity = preview.Activities[i + 1];

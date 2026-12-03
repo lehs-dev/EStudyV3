@@ -49,7 +49,7 @@ public static class ExerciseEvaluator
 
     private static bool GradeMcq(JsonElement prompt, JsonElement rubric, JsonElement response)
     {
-        var selected = ReadArray(ResponseProperty(response, "optionIds"));
+        var selected = ReadArray(ResponseProperty(response, "selectedOptionIds"));
         var options = prompt.GetProperty("options").EnumerateArray()
             .Select(x => x.GetProperty("id").GetString()!).ToHashSet(StringComparer.Ordinal);
         var expected = rubric.GetProperty("correctOptionIds").EnumerateArray()

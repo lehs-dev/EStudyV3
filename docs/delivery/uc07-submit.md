@@ -3,13 +3,13 @@
 Base: `6830f277900c284c5d2427775622402dc45ba171`. Branch riêng `feat/uc07-submit-evaluator`.
 Nguồn: [UC-07/20/22](../business/use-cases.md), [BR-021/059](../business/rules.md), [P-03/13](../architecture/database/policies-rollout.md).
 
-## Contract đề xuất để phối hợp
+## Contract phối hợp với UC-22 PR #32
 
-`EStudy.Domain.Content.ExerciseEvaluator.Evaluate(version, promptJson, rubricJson, maxPoints, responseJson)` là hàm thuần, không ghi dữ liệu, không đọc clock/DB, không phụ thuộc mode, không trả rubric. UC-22 gọi cùng evaluator sau khi authorize draft; UC-07 chỉ truyền prompt/rubric từ activity snapshot đã pin.
+`EStudy.Domain.Content.ExerciseEvaluator.Evaluate(version, promptJson, rubricJson, maxPoints, responseJson)` là hàm thuần, không ghi dữ liệu, không đọc clock/DB, không phụ thuộc mode, không trả rubric. UC-22 gọi cùng evaluator sau khi authorize draft (shape selectedOptionIds / answers / text khớp contract PR #32); UC-07 chỉ truyền prompt/rubric từ activity snapshot đã pin.
 
 | Version UC-20 | Response JSON | Chấm |
 |---|---|---|
-| mcq/1 | {"optionIds":["a"]} | Tập ID đúng chính xác, thứ tự không ảnh hưởng; ID lạ/trùng/mảng rỗng là malformed. |
+| mcq/1 | {"selectedOptionIds":["a"]} | Tập ID đúng chính xác, thứ tự không ảnh hưởng; ID lạ/trùng/mảng rỗng là malformed. |
 | fill-blank/1 | {"answers":["one","two"]} | Theo thứ tự blank; mỗi blank khớp một accepted answer; đủ số blank. |
 | typing/1 | {"text":"Hello"} | So với expected. |
 

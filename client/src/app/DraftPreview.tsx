@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { api, ApiError } from '../shared/api';
 import { ActivityRenderer } from '../shared/ActivityRenderer';
 import type { ActivityAnswer, ActivityResult, ActivityView } from '../shared/ActivityRenderer';
@@ -13,9 +13,11 @@ export function DraftPreview({ target, onClose, onUnauthorized }: {
   const [lesson, setLesson] = useState<DraftLesson | null>(null);
   const [error, setError] = useState('');
   const [blocked, setBlocked] = useState(false);
+  const requestScope = useRef<AbortController | null>(null);
   const path = `/studio/courses/${target.courseId}/lessons/${target.lessonId}/preview`;
   useEffect(() => {
     const controller = new AbortController();
+    requestScope.current = controller;
     setLesson(null); setError(''); setBlocked(false);
     void api<DraftLesson>(path + '?revision=' + encodeURIComponent(target.revision), undefined, controller.signal)
       .then(value => { if (!controller.signal.aborted) setLesson(value); })
@@ -27,11 +29,15 @@ export function DraftPreview({ target, onClose, onUnauthorized }: {
     return () => controller.abort();
   }, [path, target.revision, onUnauthorized]);
   const submit = async (exerciseId: string, answer: ActivityAnswer) => {
+    const signal = requestScope.current?.signal;
+    if (!signal || signal.aborted) throw new Error('Preview đã đóng.');
     try {
-      const result = await api<Simulation>(path + '/exercises/' + exerciseId + '/submit', { revision: target.revision, answer });
+      const result = await api<Simulation>(path + '/exercises/' + exerciseId + '/submit', { revision: target.revision, answer }, signal);
+      if (signal.aborted) throw new Error('Preview đã đóng.');
       if (!result.simulated || result.exerciseId !== exerciseId) throw new Error('Kết quả preview không hợp lệ.');
       return result;
     } catch (e) {
+      if (signal.aborted) throw e;
       if (e instanceof ApiError && e.status === 401) onUnauthorized();
       if (e instanceof ApiError && [403, 404, 409].includes(e.status)) {
         setBlocked(true); setError('Preview không còn khả dụng. Quay lại Studio và làm mới dữ liệu.');

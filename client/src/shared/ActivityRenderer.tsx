@@ -8,7 +8,7 @@ export type ActivityView = {
   maxPoints?: number | null; required?: boolean | null; error?: string | null;
 };
 // UC-07 evaluator v1 wire contract. No author DTOs or answer keys.
-export type ActivityAnswer = { optionIds: string[] } | { answers: string[] } | { text: string };
+export type ActivityAnswer = { selectedOptionIds: string[] } | { answers: string[] } | { text: string };
 export type ActivityResult = { correct: boolean; earnedPoints: number; maxPoints: number; feedback?: string | null };
 export function ActivityRenderer({ activity, onSubmit }: {
   activity: ActivityView; onSubmit?: (exerciseId: string, answer: ActivityAnswer) => Promise<ActivityResult>;
@@ -32,7 +32,7 @@ export function ActivityRenderer({ activity, onSubmit }: {
     event.preventDefault();
     if (pending || !onSubmit || !activity.exerciseId) return;
     setPending(true); setError(''); setResult(null);
-    const answer: ActivityAnswer = activity.type === 'mcq' ? { optionIds: selected } :
+    const answer: ActivityAnswer = activity.type === 'mcq' ? { selectedOptionIds: selected } :
       activity.type === 'fill-blank' ? { answers: Array.from({ length: activity.blankCount ?? 0 }, (_, i) => answers[i] ?? '') } : { text };
     try { setResult(await onSubmit(activity.exerciseId, answer)); }
     catch (e) { setError(e instanceof Error ? e.message : 'Không thể chấm câu trả lời.'); }

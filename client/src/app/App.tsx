@@ -187,6 +187,7 @@ function Workspace() {
   // Cùng nguyên tắc cho danh sách đã đăng ký: một GET về muộn sau khi
   // POST ghi danh thành công không được ghi đè danh sách mới hơn.
   const latestEnrollments = useRef(0);
+  useEffect(() => { if (!actor?.permissions.includes('content.create')) setDraftPreview(null); }, [actor]);
   const has = (p: string) => actor?.permissions.includes(p) ?? false;
   const clearSession = useCallback(() => {
     // Invalidate outstanding private reads before clearing their results.
