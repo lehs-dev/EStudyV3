@@ -13,6 +13,28 @@ jobs:
       - run: dotnet test EStudy.slnx -c Release --no-build
       - run: dotnet tool restore
       - run: dotnet ef migrations has-pending-model-changes --project src/EStudy.Infrastructure --startup-project src/EStudy.Api --context StudyDbContext --configuration Release --no-build
+      - name: Start isolated SQL Server and Mailpit
+        run: |
+          password="Aa1!$(openssl rand -hex 16)"
+          echo "::add-mask::$password"
+          echo "MSSQL_SA_PASSWORD=$password" >> "$GITHUB_ENV"
+          echo "ConnectionStrings__StudyDb=Server=127.0.0.1,1433;Database=EStudyM0UC04;User Id=sa;Password=$password;Encrypt=True;TrustServerCertificate=True" >> "$GITHUB_ENV"
+          export MSSQL_SA_PASSWORD="$password"
+          docker compose up -d sqlserver mailpit
+          for attempt in $(seq 1 60); do
+            if docker compose exec -T sqlserver sh -c 'SQLCMDPASSWORD="$MSSQL_SA_PASSWORD" /opt/mssql-tools18/bin/sqlcmd -S localhost -U sa -C -b -Q "SELECT 1"' && curl -fsS http://127.0.0.1:8025/ >/dev/null; then
+              exit 0
+            fi
+            sleep 2
+          done
+          exit 1
+      - name: UC04 migrate and exercise HTTP catalog with real SQL
+        run: |
+          dotnet ef database update --project src/EStudy.Infrastructure --startup-project src/EStudy.Api --context StudyDbContext --configuration Release --no-build
+          python3 tests/uc04_catalog.py --sql-container "$(docker compose ps -q sqlserver)" --database EStudyM0UC04
+      - name: Stop isolated services
+        if: always()
+        run: docker compose down -v
   frontend:
     runs-on: ubuntu-latest
     defaults:
@@ -25,3 +47,19 @@ jobs:
           node-version: '22'
       - run: npm ci
       - run: npm run build
+      - name: Install Chromium for UC04 acceptance
+        run: |
+          python3 -m venv "$RUNNER_TEMP/uc04-browser"
+          "$RUNNER_TEMP/uc04-browser/bin/pip" install playwright==1.55.0
+          "$RUNNER_TEMP/uc04-browser/bin/python" -m playwright install --with-deps chromium
+      - name: UC04 browser acceptance
+        run: |
+          npm run preview -- --host 127.0.0.1 --port 4173 --strictPort &
+          server=$!
+          trap 'kill "$server" 2>/dev/null || true' EXIT
+          for attempt in $(seq 1 30); do
+            if curl -fsS http://127.0.0.1:4173/ >/dev/null; then break; fi
+            sleep 1
+          done
+          curl -fsS http://127.0.0.1:4173/ >/dev/null
+          "$RUNNER_TEMP/uc04-browser/bin/python" ../tests/uc04_browser.py
