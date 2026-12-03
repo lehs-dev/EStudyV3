@@ -159,8 +159,20 @@ enrollments.MapGet("", async (ClaimsPrincipal user, IIdentityAccess identity, En
 var sessions = api.MapGroup("/sessions").RequireAuthorization();
 sessions.MapPost("", async (StartSessionInput input, ClaimsPrincipal user, IIdentityAccess identity, SessionUseCases useCases, CancellationToken ct) =>
     Results.Ok(await useCases.StartAsync(await GetActor(user, identity, ct), input.EnrollmentId, input.LessonId, input.Mode, input.RequestKey, input.ForceNew, ct)));
-sessions.MapGet("/{id:guid}", async (Guid id, ClaimsPrincipal user, IIdentityAccess identity, SessionUseCases useCases, CancellationToken ct) =>
-    await useCases.GetAsync(await GetActor(user, identity, ct), id, ct));
+sessions.MapGet("/{id:guid}", async (Guid id, HttpContext http, ClaimsPrincipal user, IIdentityAccess identity, SessionUseCases useCases, CancellationToken ct) =>
+{
+    http.Response.Headers.CacheControl = "no-store";
+    return await useCases.GetAsync(await GetActor(user, identity, ct), id, ct);
+});
+sessions.MapPost("/{id:guid}/pause", async (Guid id, RevisionInput input, ClaimsPrincipal user, IIdentityAccess identity, SessionUseCases useCases, CancellationToken ct) =>
+    await useCases.PauseAsync(await GetActor(user, identity, ct), id, input.Revision, ct));
+sessions.MapPost("/{id:guid}/resume", async (Guid id, RevisionInput input, ClaimsPrincipal user, IIdentityAccess identity, SessionUseCases useCases, CancellationToken ct) =>
+    await useCases.ResumeAsync(await GetActor(user, identity, ct), id, input.Revision, ct));
+sessions.MapPost("/{id:guid}/answers", async (Guid id, SubmitAnswerInput input, HttpContext http, ClaimsPrincipal user, IIdentityAccess identity, SessionUseCases useCases, CancellationToken ct) =>
+{
+    http.Response.Headers.CacheControl = "no-store";
+    return await useCases.SubmitAnswerAsync(await GetActor(user, identity, ct), id, input.ExerciseId, input.Revision, input.RequestKey, input.Answer, ct);
+});
 var studio = api.MapGroup("/studio/courses").RequireAuthorization();
 studio.MapGet("", async (ClaimsPrincipal user, IIdentityAccess identity, CourseUseCases useCases, CancellationToken ct) => await useCases.OwnAsync(await GetActor(user, identity, ct), ct));
 studio.MapPost("", async (CreateCourse input, ClaimsPrincipal user, IIdentityAccess identity, CourseUseCases useCases, CancellationToken ct) =>
@@ -205,6 +217,7 @@ record Credentials(string Email, string Password, bool RememberMe = false);
 record ForgotPasswordInput(string? Email);
 record EnrollInput(Guid CourseVersionId);
 record StartSessionInput(Guid EnrollmentId, Guid LessonId, string Mode, string RequestKey, bool ForceNew);
+record SubmitAnswerInput(Guid ExerciseId, Guid Revision, string RequestKey, JsonElement Answer);
 record ConfirmEmailInput(Guid UserId, string? Token);
 record ResendConfirmationInput(string? Email);
 record CreateCourse(string Title, string Level, string? Summary = null, string? Objective = null, IReadOnlyList<string>? Topics = null);

@@ -28,3 +28,9 @@ Feedback đề xuất, CHƯA triển khai/chốt với owner: Study/Practice tr�
 ## Verification
 
 Unit tests: `dotnet test tests/EStudy.Domain.UnitTests/EStudy.Domain.UnitTests.csproj -c Release --filter FullyQualifiedName~ExerciseEvaluatorTests`. Chưa có kết quả chạy tại thời điểm commit. CI backend/frontend theo workflow hiện tại. HTTP/SQL concurrency/rollback, snapshot integration và Chromium còn thiếu; giữ Draft.
+
+## Tích hợp stack (đang kiểm chứng)
+
+UC-06 PR #45 tại 19f5cd30e279cf70ba8917ebbcf48cefb63b03ef; UC-09 PR #39 tại e93ca946a93fec017858e8740a7b146da046b029. Stack chỉ trên branch UC-07, không merge bất kỳ PR nào vào main. Giữ snapshot migration sinh bởi UC-06. Session root ghi final AnswerSubmission từ SessionActivity đã pin, không query course live. Latest derive theo max AttemptNumber. EF unique key/attempt, FK snapshot, optimistic Revision, SaveChanges transaction; same-key race re-read, distinct-key stale 409. Fingerprint SHA256 trên exerciseId, expected revision và answer JSON compact (giữ giá trị string/array, không dùng grading normalization). Request key trim, SQL BIN2/ordinal. Invalid không consume key. Idle guard UC-09 dùng trực tiếp; accepted answer refresh clock, replay không refresh. Test mode chỉ ACK là giả định bảo thủ cần owner review, không leak correct/points/feedback. Session DTO allowlist ordered activities và latest post-submit result; client dùng renderer UC-22 đã pin, thêm null result cho Test.
+ 
+HTTP: POST /api/v1/sessions/{id}/answers {exerciseId,revision,requestKey,answer}; owner/onboarding + CSRF, stale/paused/terminal 409, exercise ngoài snapshot 404. Result: submissionId,exerciseId,attemptNumber,revision,occurredAt,evaluatorVersion,correct?,earnedPoints?,maxPoints,feedback?. Không gửi raw rubric/response. Replay trả result revision đã ghi. Chưa xác nhận SQL/HTTP/Chromium; cần migration bằng EF runner và test thật. Không chuyển Ready trước các gate.

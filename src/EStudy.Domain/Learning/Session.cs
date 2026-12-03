@@ -1,4 +1,5 @@
 using EStudy.Domain.Common;
+using EStudy.Domain.Content;
 
 namespace EStudy.Domain.Learning;
 
@@ -13,7 +14,15 @@ public enum ThresholdSource { Global, Course, Lesson }
 
 public sealed class Session
 {
+    private readonly List<SessionActivity> _activities = [];
+    private readonly List<AnswerSubmission> _answerSubmissions = [];
+    public IReadOnlyList<AnswerSubmission> AnswerSubmissions => _answerSubmissions.AsReadOnly();
     private Session() { }
+    // Null for pre-UC-20 sessions; their saved text remains authoritative.
+    public int? SnapshotVersion { get; private set; }
+    public int? IdleTimeoutSeconds { get; private set; }
+    public string? AttemptSelection { get; private set; }
+    public IReadOnlyList<SessionActivity> Activities => _activities.AsReadOnly();
     public Guid Id { get; private set; }
     public Guid EnrollmentId { get; private set; }
     public Guid CourseVersionId { get; private set; }
@@ -40,7 +49,7 @@ public sealed class Session
     public static Session Create(
         Guid id, Guid enrollmentId, Guid courseVersionId, Guid lessonId, SessionMode mode,
         string lessonTitle, string lessonInstruction, string requestKey, string payloadHash,
-        decimal threshold, Guid revision, DateTimeOffset now)
+        decimal threshold, Guid revision, DateTimeOffset now, ThresholdSource thresholdSource = ThresholdSource.Global)
     {
         if (id == Guid.Empty || enrollmentId == Guid.Empty || courseVersionId == Guid.Empty
             || lessonId == Guid.Empty || revision == Guid.Empty)
@@ -51,7 +60,7 @@ public sealed class Session
             throw new DomainException("learning.invalid_request_key", "A request key is required.");
         if (string.IsNullOrWhiteSpace(payloadHash) || payloadHash.Length > 64)
             throw new DomainException("learning.invalid_request", "A payload hash is required.");
-        if (threshold is < 0 or > 100)
+        if (threshold is < 0 or > 100 || !Enum.IsDefined(thresholdSource))
             throw new DomainException("learning.invalid_threshold", "Pass threshold must be 0-100.");
         return new Session
         {
@@ -63,7 +72,7 @@ public sealed class Session
             Status = SessionStatus.Active,
             Cursor = 0,
             EffectivePassThreshold = threshold,
-            ThresholdSource = ThresholdSource.Global,
+            ThresholdSource = thresholdSource,
             LessonTitle = RequireText(lessonTitle, 160),
             LessonInstruction = RequireText(lessonInstruction, 4000),
             StartRequestKey = requestKey.Trim(),
@@ -75,15 +84,151 @@ public sealed class Session
         };
     }
 
-    // BR-025: starting over ends the open session; its history is kept.
-    public void Abandon(DateTimeOffset now)
+    // UC-06: snapshot the enrolled version, not a current publication or
+    // mutable authoring DTO. Only approved settings are pinned (P-01/02/03/06).
+    public static Session CreateFromLesson(Guid id, Guid enrollmentId, CourseVersion version, Lesson lesson,
+        SessionMode mode, string requestKey, string payloadHash, decimal threshold, ThresholdSource thresholdSource,
+        Guid revision, DateTimeOffset now)
+    {
+        if (!version.Lessons.Contains(lesson))
+            throw new DomainException("learning.invalid_snapshot", "Lesson does not belong to the version.");
+        var blocks = lesson.Blocks.OrderBy(b => b.Position).ToArray();
+        if (blocks.Length == 0 || blocks.Any(b => b.LessonId != lesson.Id)
+            || blocks.Select(b => b.Id).Distinct().Count() != blocks.Length
+            || blocks.Where((b, index) => b.Position != index + 1).Any()
+            || blocks.Where(b => b.Exercise is not null).Select(b => b.Exercise!.Id).Distinct().Count()
+                != blocks.Count(b => b.Exercise is not null))
+            throw new DomainException("learning.invalid_snapshot", "Lesson activity order is invalid.");
+        var session = Create(id, enrollmentId, version.Id, lesson.Id, mode, lesson.Title,
+            lesson.InstructionText, requestKey, payloadHash, threshold, revision, now, thresholdSource);
+        session._activities.AddRange(blocks.Select(b => SessionActivity.Capture(id, b)));
+        session.SnapshotVersion = 1;
+        session.IdleTimeoutSeconds = 120;
+        session.AttemptSelection = "LatestValidFinal";
+        return session;
+    }
+
+    private static readonly TimeSpan IdleLimit = TimeSpan.FromSeconds(120);
+
+    // P-06 / BR-027: the deadline is inclusive and independent of request
+    // arrival frequency. Reads and background heartbeats never refresh it.
+    public bool AutoPauseIfIdle(DateTimeOffset now, Guid revision)
+    {
+        if (Status != SessionStatus.Active || now - LastActivityAt < IdleLimit)
+            return false;
+        PauseAt(LastActivityAt + IdleLimit, now, revision);
+        return true;
+    }
+
+    public bool Pause(DateTimeOffset now, Guid revision)
+    {
+        RequireOpen();
+        if (Status == SessionStatus.Paused) return false;
+        if (AutoPauseIfIdle(now, revision)) return true;
+        PauseAt(now < LastActivityAt ? LastActivityAt : now, now, revision);
+        return true;
+    }
+
+    public bool Resume(DateTimeOffset now, Guid revision)
+    {
+        RequireOpen();
+        // An explicit resume may discover an expired Active session.
+        AutoPauseIfIdle(now, revision);
+        if (Status == SessionStatus.Active) return false;
+        var resumedAt = now < PausedAt!.Value ? PausedAt.Value : now;
+        SetRevision(revision, resumedAt);
+        Status = SessionStatus.Active;
+        LastActivityAt = resumedAt;
+        PausedAt = null;
+        return true;
+    }
+
+    private void PauseAt(DateTimeOffset pausedAt, DateTimeOffset observedAt, Guid revision)
+    {
+        SetRevision(revision, observedAt < pausedAt ? pausedAt : observedAt);
+        Status = SessionStatus.Paused;
+        PausedAt = pausedAt;
+    }
+
+    private void RequireOpen()
     {
         if (!IsOpen)
-            throw new DomainException("learning.session_not_open", "Only an open session can be abandoned.");
+            throw new DomainException("learning.session_not_open", "Only an open session can change state.");
+    }
+
+    private void SetRevision(Guid revision, DateTimeOffset now)
+    {
+        if (revision == Guid.Empty)
+            throw new DomainException("learning.invalid_id", "Revision is required.");
+        Revision = revision;
+        UpdatedAt = now < UpdatedAt ? UpdatedAt : now;
+    }
+
+    // BR-025: starting over ends the open session; its history is kept.
+    public void Abandon(DateTimeOffset now, Guid revision)
+    {
+        RequireOpen();
+        SetRevision(revision, now);
         Status = SessionStatus.Abandoned;
-        EndedAt = now;
-        UpdatedAt = now;
+        EndedAt = UpdatedAt;
         PausedAt = null;
+    }
+
+
+    // UC-07: replay before revision/state checks, after Application ownership.
+    // Only the session root can add a final attempt; no attempt on invalid input.
+    public AnswerSubmission? FindAnswerReplay(string requestKey, string payloadHash)
+    {
+        var prior = _answerSubmissions.SingleOrDefault(a =>
+            string.Equals(a.RequestKey, requestKey, StringComparison.Ordinal));
+        if (prior is not null && !string.Equals(prior.PayloadHash, payloadHash, StringComparison.Ordinal))
+            throw new DomainException("learning.conflicting_request", "The request key was used with a different answer.");
+        return prior;
+    }
+
+    public AnswerSubmission? LatestValidAttempt(Guid exerciseId) =>
+        _answerSubmissions.Where(a => a.ExerciseId == exerciseId)
+            .MaxBy(a => a.AttemptNumber);
+
+    public SubmitAnswerOutcome SubmitAnswer(Guid exerciseId, Guid expectedRevision, string requestKey,
+        string payloadHash, string responseJson, Guid submissionId, Guid nextRevision, DateTimeOffset now)
+    {
+        if (exerciseId == Guid.Empty || expectedRevision == Guid.Empty ||
+            submissionId == Guid.Empty || nextRevision == Guid.Empty || nextRevision == Revision)
+            throw new DomainException("learning.invalid_id", "Exercise, submission and revision identifiers are required.");
+        if (string.IsNullOrWhiteSpace(requestKey) || requestKey.Length > 64 || requestKey != requestKey.Trim())
+            throw new DomainException("learning.invalid_request_key", "A valid request key is required.");
+        if (string.IsNullOrWhiteSpace(payloadHash) || payloadHash.Length != 64)
+            throw new DomainException("learning.invalid_request", "A valid payload hash is required.");
+
+        var replay = FindAnswerReplay(requestKey, payloadHash);
+        if (replay is not null) return new(replay, true, false);
+        if (Status != SessionStatus.Active)
+            throw new DomainException(Status == SessionStatus.Paused ? "learning.session_paused" :
+                "learning.session_not_open", "Only an active session can accept an answer.");
+        if (Revision != expectedRevision)
+            throw new DomainException("learning.session_concurrent_update", "Refresh the session and retry.");
+        var activity = SnapshotVersion == 1
+            ? _activities.SingleOrDefault(a => a.Type == BlockType.Exercise && a.ExerciseId == exerciseId)
+            : null;
+        if (activity is null)
+            throw new DomainException("learning.exercise_not_in_snapshot", "Exercise not found in this session snapshot.");
+        if (activity.EvaluatorVersion != activity.SchemaVersion || activity.AnswerJson is null)
+            throw new DomainException("content.invalid_exercise", "Exercise snapshot is invalid.");
+
+        // Validate fully before changing session or consuming a request key.
+        var grade = ExerciseEvaluator.Evaluate(activity.EvaluatorVersion!, activity.Payload,
+            activity.AnswerJson, activity.MaxPoints, responseJson);
+        if (AutoPauseIfIdle(now, nextRevision)) return new(null, false, true);
+        var number = checked((LatestValidAttempt(exerciseId)?.AttemptNumber ?? 0) + 1);
+        var acceptedAt = now < LastActivityAt ? LastActivityAt : now;
+        var attempt = AnswerSubmission.Create(submissionId, Id, activity.BlockId, exerciseId,
+            requestKey, payloadHash, number, responseJson, grade, activity.MaxPoints,
+            activity.Feedback, nextRevision, acceptedAt);
+        SetRevision(nextRevision, acceptedAt);
+        LastActivityAt = acceptedAt;
+        _answerSubmissions.Add(attempt);
+        return new(attempt, false, false);
     }
 
     private static string RequireText(string? value, int max)
