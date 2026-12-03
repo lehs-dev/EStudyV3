@@ -8,17 +8,47 @@ public sealed class CourseTests
 {
     private static CourseVersion Create() => CourseVersion.Create(Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid(), "English for travel", ProficiencyLevel.A1, Guid.NewGuid());
     [Fact]
+    public void SubmitReturnEditResubmitPreservesFirstRoundAndAudit()
+    {
+        var c = Create();
+        c.AddLesson(Guid.NewGuid(), "Hello", "Say hello", Guid.NewGuid(), null, Guid.NewGuid(), Guid.NewGuid());
+        var first = Guid.NewGuid();
+        var at = DateTimeOffset.UnixEpoch;
+        var submittedRevision = Guid.NewGuid();
+        c.SubmitForReview(submittedRevision, first, at);
+        var request = Assert.Single(c.ReviewRequests);
+        Assert.Equal(ReviewRequestStatus.Open, request.Status);
+        Assert.Equal(c.AuthorId, request.SubmissionAudit.ActorId);
+        Assert.Equal(submittedRevision, request.SubmissionAudit.Revision);
+        Assert.Equal(at, request.SubmittedAt);
+        Assert.Throws<DomainException>(() => c.SubmitForReview(Guid.NewGuid(), Guid.NewGuid(), at));
+        Assert.Single(c.ReviewRequests);
+        var reviewer = Guid.NewGuid();
+        c.RequestChanges(reviewer, "Revise", Guid.NewGuid(), at.AddMinutes(1));
+        c.AddLesson(Guid.NewGuid(), "Bye", "Say bye", Guid.NewGuid(), null, Guid.NewGuid(), Guid.NewGuid());
+        c.SubmitForReview(Guid.NewGuid(), Guid.NewGuid(), at.AddMinutes(2));
+        Assert.Equal(2, c.ReviewRequests.Count);
+        Assert.Equal(ReviewRequestStatus.Returned, request.Status);
+        Assert.Equal(reviewer, request.DecidedBy);
+        Assert.Equal("Revise", request.Reason);
+        Assert.Equal(first, request.SubmissionAudit.ReviewRequestId);
+        var second = Assert.Single(c.ReviewRequests.Where(r => r.Status == ReviewRequestStatus.Open));
+        Assert.Equal(2, second.Round);
+        Assert.NotEqual(first, second.Id);
+    }
+
+    [Fact]
     public void EmptyCourseCannotBeSubmitted()
-    { var c = Create(); var rev = c.Revision; Assert.Throws<DomainException>(() => c.SubmitForReview(Guid.NewGuid())); Assert.Equal(PublicationStatus.Draft, c.Status); Assert.Equal(rev, c.Revision); }
+    { var c = Create(); var rev = c.Revision; Assert.Throws<DomainException>(() => c.SubmitForReview(Guid.NewGuid(), Guid.NewGuid(), DateTimeOffset.UnixEpoch)); Assert.Equal(PublicationStatus.Draft, c.Status); Assert.Equal(rev, c.Revision); }
     [Fact]
     public void AuthorCannotApproveOwnCourse()
-    { var c = Create(); c.AddLesson(Guid.NewGuid(), "Hello", "Say hello", Guid.NewGuid(), null, Guid.NewGuid(), Guid.NewGuid()); c.SubmitForReview(Guid.NewGuid()); Assert.Throws<DomainException>(() => c.Approve(c.AuthorId, Guid.NewGuid())); Assert.Equal(PublicationStatus.InReview, c.Status); }
+    { var c = Create(); c.AddLesson(Guid.NewGuid(), "Hello", "Say hello", Guid.NewGuid(), null, Guid.NewGuid(), Guid.NewGuid()); c.SubmitForReview(Guid.NewGuid(), Guid.NewGuid(), DateTimeOffset.UnixEpoch); Assert.Throws<DomainException>(() => c.Approve(c.AuthorId, Guid.NewGuid(), DateTimeOffset.UnixEpoch)); Assert.Equal(PublicationStatus.InReview, c.Status); }
     [Fact]
     public void ApprovalRequiredAndPublishedVersionIsImmutable()
-    { var c = Create(); Assert.Throws<DomainException>(() => c.Publish(DateTimeOffset.UnixEpoch, Guid.NewGuid())); c.AddLesson(Guid.NewGuid(), "Hello", "Say hello", Guid.NewGuid(), null, Guid.NewGuid(), Guid.NewGuid()); c.SubmitForReview(Guid.NewGuid()); c.Approve(Guid.NewGuid(), Guid.NewGuid()); c.Publish(DateTimeOffset.UnixEpoch, Guid.NewGuid()); Assert.Equal(PublicationStatus.Published, c.Status); Assert.Throws<DomainException>(() => c.AddLesson(Guid.NewGuid(), "Other", "Other", Guid.NewGuid(), null, Guid.NewGuid(), Guid.NewGuid())); Assert.Single(c.Lessons); }
+    { var c = Create(); Assert.Throws<DomainException>(() => c.Publish(DateTimeOffset.UnixEpoch, Guid.NewGuid())); c.AddLesson(Guid.NewGuid(), "Hello", "Say hello", Guid.NewGuid(), null, Guid.NewGuid(), Guid.NewGuid()); c.SubmitForReview(Guid.NewGuid(), Guid.NewGuid(), DateTimeOffset.UnixEpoch); c.Approve(Guid.NewGuid(), Guid.NewGuid(), DateTimeOffset.UnixEpoch); c.Publish(DateTimeOffset.UnixEpoch, Guid.NewGuid()); Assert.Equal(PublicationStatus.Published, c.Status); Assert.Throws<DomainException>(() => c.AddLesson(Guid.NewGuid(), "Other", "Other", Guid.NewGuid(), null, Guid.NewGuid(), Guid.NewGuid())); Assert.Single(c.Lessons); }
     [Fact]
     public void ReviewReturnNeedsReasonAndAllowsResubmission()
-    { var c = Create(); c.AddLesson(Guid.NewGuid(), "Hello", "Say hello", Guid.NewGuid(), null, Guid.NewGuid(), Guid.NewGuid()); c.SubmitForReview(Guid.NewGuid()); var reviewer = Guid.NewGuid(); Assert.Throws<DomainException>(() => c.RequestChanges(reviewer, " ", Guid.NewGuid())); c.RequestChanges(reviewer, "Add another lesson", Guid.NewGuid()); c.AddLesson(Guid.NewGuid(), "Bye", "Say bye", Guid.NewGuid(), null, Guid.NewGuid(), Guid.NewGuid()); c.SubmitForReview(Guid.NewGuid()); Assert.Null(c.ReviewNote); Assert.Equal(2, c.Lessons.Count); }
+    { var c = Create(); c.AddLesson(Guid.NewGuid(), "Hello", "Say hello", Guid.NewGuid(), null, Guid.NewGuid(), Guid.NewGuid()); c.SubmitForReview(Guid.NewGuid(), Guid.NewGuid(), DateTimeOffset.UnixEpoch); var reviewer = Guid.NewGuid(); Assert.Throws<DomainException>(() => c.RequestChanges(reviewer, " ", Guid.NewGuid(), DateTimeOffset.UnixEpoch)); c.RequestChanges(reviewer, "Add another lesson", Guid.NewGuid(), DateTimeOffset.UnixEpoch); c.AddLesson(Guid.NewGuid(), "Bye", "Say bye", Guid.NewGuid(), null, Guid.NewGuid(), Guid.NewGuid()); c.SubmitForReview(Guid.NewGuid(), Guid.NewGuid(), DateTimeOffset.UnixEpoch); Assert.Null(c.ReviewNote); Assert.Equal(2, c.Lessons.Count); }
     [Fact]
     public void CreateWithSummaryObjectiveAndTopics()
     {
@@ -146,7 +176,7 @@ public sealed class CourseTests
     [Fact]
     public void SectionOperationsAreBlockedWhenLocked()
     {
-        var c = Create(); c.AddLesson(Guid.NewGuid(), "Hello", "Say hello", Guid.NewGuid(), null, Guid.NewGuid(), Guid.NewGuid()); c.SubmitForReview(Guid.NewGuid());
+        var c = Create(); c.AddLesson(Guid.NewGuid(), "Hello", "Say hello", Guid.NewGuid(), null, Guid.NewGuid(), Guid.NewGuid()); c.SubmitForReview(Guid.NewGuid(), Guid.NewGuid(), DateTimeOffset.UnixEpoch);
         Assert.Throws<DomainException>(() => c.AddSection(Guid.NewGuid(), "More", null, Guid.NewGuid()));
         Assert.Throws<DomainException>(() => c.EditLesson(c.Lessons[0].Id, "X", "Y", Guid.NewGuid(), Guid.NewGuid()));
     }
@@ -256,7 +286,7 @@ public sealed class CourseTests
     [Fact]
     public void ExerciseOperationsAreBlockedWhenLocked()
     {
-        var (c, lessonId) = WithLesson(); c.SubmitForReview(Guid.NewGuid());
+        var (c, lessonId) = WithLesson(); c.SubmitForReview(Guid.NewGuid(), Guid.NewGuid(), DateTimeOffset.UnixEpoch);
         Assert.Throws<DomainException>(() => c.AddExercise(lessonId, ExerciseType.Mcq, McqPrompt, McqAnswer, null, 1, true, Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid()));
         Assert.Throws<DomainException>(() => c.AddInstructionBlock(lessonId, "More.", Guid.NewGuid(), Guid.NewGuid()));
     }
