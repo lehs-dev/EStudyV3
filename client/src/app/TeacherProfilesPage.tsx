@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import type { FormEvent } from 'react';
 import { api, ApiError } from '../shared/api';
+import { PublicGuidedOfferings } from './TeacherGuidancePage';
 
 type PublicProfile = { id: string; displayName: string; introduction: string; specialties: string; experience: string; levels: string[] };
 type Profile = PublicProfile & { revision: string; status: string; reviewReason: string | null; visible: boolean; approved: PublicProfile | null };
@@ -125,7 +126,7 @@ export function TeacherProfileReview({ accountId }: { accountId: string }) {
   </section>;
 }
 
-export function TeacherDiscovery() {
+export function TeacherDiscovery({ accountId, onJoined }: { accountId?: string; onJoined?: () => void }) {
   const [data, setData] = useState<Page<PublicProfile> | null>(null);
   const [detail, setDetail] = useState<PublicProfile | null>(null);
   const [query, setQuery] = useState({ search: '', level: '', page: 1, version: 0 });
@@ -156,6 +157,6 @@ export function TeacherDiscovery() {
       <div className="grid">{data.items.map(profile => <article className="panel" key={profile.id}><span className="logo" aria-hidden="true">{profile.displayName.slice(0,1)}</span><ProfileCard profile={profile} /><button disabled={busy} onClick={() => void open(profile.id)}>Xem chi tiết {profile.displayName}</button></article>)}</div>
       <p>Trang {data.page} · {data.total} giáo viên</p><button disabled={busy || query.page <= 1} onClick={() => setQuery(q => ({ ...q, page: q.page - 1 }))}>Trang trước</button><button disabled={busy || query.page * data.pageSize >= data.total} onClick={() => setQuery(q => ({ ...q, page: q.page + 1 }))}>Trang sau</button>
     </>}
-    {detail && <article className="panel" aria-label="Chi tiết giáo viên"><ProfileCard profile={detail} /><p>Chưa mở đăng ký khóa học có gia sư.</p><button onClick={() => setDetail(null)}>Đóng chi tiết</button></article>}
+    {detail && <article className="panel" aria-label="Chi tiết giáo viên"><ProfileCard profile={detail} /><PublicGuidedOfferings key={detail.id + (accountId ?? '')} profileId={detail.id} accountId={accountId} onJoined={onJoined} /><button onClick={() => setDetail(null)}>Đóng chi tiết</button></article>}
   </section>;
 }

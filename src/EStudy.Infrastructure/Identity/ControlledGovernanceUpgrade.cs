@@ -19,6 +19,11 @@ public static class ControlledGovernanceUpgrade
     public static async Task RunAsync(IServiceProvider services, string database, string version, string reason,
         CancellationToken ct = default)
     {
+        if (version == TeacherGuidanceGrants.Version)
+        {
+            await TeacherGuidanceGrants.UpgradeAsync(services, database, reason, ct);
+            return;
+        }
         using var scope = services.CreateScope();
         var sp = scope.ServiceProvider;
         var db = sp.GetRequiredService<StudyDbContext>();

@@ -46,7 +46,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        suite: [fresh, upgrade, uc01, uc02, uc03, uc04, studio, uc28, tp02, governance, mfa, governed-runtime, teacher-partnership, teacher-profiles]
+        suite: [fresh, upgrade, uc01, uc02, uc03, uc04, studio, uc28, tp02, governance, mfa, governed-runtime, teacher-partnership, teacher-profiles, teacher-guidance]
     env:
       ASPNETCORE_ENVIRONMENT: Development
       DOTNET_ENVIRONMENT: Development
@@ -66,6 +66,14 @@ jobs:
       - name: Build exact previous candidate for upgrade acceptance
         if: matrix.suite == 'teacher-profiles'
         run: dotnet build previous-candidate/EStudy.slnx -c Release
+      - uses: actions/checkout@v4
+        if: matrix.suite == 'teacher-guidance'
+        with:
+          ref: f5709b9d663e0ce113979407f4a2393e2b92a53a
+          path: previous-guidance
+      - name: Build previous TG01 candidate for controlled upgrade
+        if: matrix.suite == 'teacher-guidance'
+        run: dotnet build previous-guidance/EStudy.slnx -c Release
       - name: Start isolated SQL Server and Mailpit
         id: sql_services
         run: |
@@ -83,11 +91,11 @@ jobs:
           docker compose logs
           exit 1
       - uses: actions/setup-node@v4
-        if: matrix.suite == 'uc04' || matrix.suite == 'uc28' || matrix.suite == 'tp02' || matrix.suite == 'mfa' || matrix.suite == 'governed-runtime' || matrix.suite == 'teacher-partnership' || matrix.suite == 'teacher-profiles'
+        if: matrix.suite == 'uc04' || matrix.suite == 'uc28' || matrix.suite == 'tp02' || matrix.suite == 'mfa' || matrix.suite == 'governed-runtime' || matrix.suite == 'teacher-partnership' || matrix.suite == 'teacher-profiles' || matrix.suite == 'teacher-guidance'
         with:
           node-version: '22'
       - name: Prepare live browser test
-        if: matrix.suite == 'uc04' || matrix.suite == 'uc28' || matrix.suite == 'tp02' || matrix.suite == 'mfa' || matrix.suite == 'governed-runtime' || matrix.suite == 'teacher-partnership' || matrix.suite == 'teacher-profiles'
+        if: matrix.suite == 'uc04' || matrix.suite == 'uc28' || matrix.suite == 'tp02' || matrix.suite == 'mfa' || matrix.suite == 'governed-runtime' || matrix.suite == 'teacher-partnership' || matrix.suite == 'teacher-profiles' || matrix.suite == 'teacher-guidance'
         run: |
           npm --prefix client ci
           python3 -m venv "$RUNNER_TEMP/live-browser"
@@ -104,6 +112,7 @@ jobs:
           if [ "$SUITE" = governed-runtime ]; then database=EStudyM0GovernedRuntime; fi
           if [ "$SUITE" = teacher-partnership ]; then database=EStudyM0TeacherPartnership; fi
           if [ "$SUITE" = teacher-profiles ]; then database=EStudyM0TeacherProfiles; fi
+          if [ "$SUITE" = teacher-guidance ]; then database=EStudyM0TeacherGuidance; fi
           container="$(docker compose ps -q sqlserver)"
           export ConnectionStrings__StudyDb="Server=localhost,1433;Database=$database;User Id=sa;Password=$MSSQL_SA_PASSWORD;Encrypt=True;TrustServerCertificate=True"
           migrate() {
@@ -114,6 +123,8 @@ jobs:
           else
             if [ "$SUITE" = teacher-profiles ]; then
               dotnet ef database update 20261204210005_AddTeacherPartnership --project src/EStudy.Infrastructure --startup-project src/EStudy.Api --context StudyDbContext --configuration Release --no-build
+            elif [ "$SUITE" = teacher-guidance ]; then
+              dotnet ef database update 20261204215005_AddTeacherPublicProfiles --project src/EStudy.Infrastructure --startup-project src/EStudy.Api --context StudyDbContext --configuration Release --no-build
             else
               migrate
             fi
@@ -123,7 +134,7 @@ jobs:
               uc02) python3 tests/uc02_authentication.py --sql-container "$container" --database "$database" ;;
               uc03) python3 tests/uc03_profile.py --sql-container "$container" --database "$database" ;;
               governance) python3 tests/governance_acceptance.py --sql-container "$container" --database "$database" ;;
-              uc04|uc28|tp02|mfa|governed-runtime|teacher-partnership|teacher-profiles)
+              uc04|uc28|tp02|mfa|governed-runtime|teacher-partnership|teacher-profiles|teacher-guidance)
                 if [ "$SUITE" = uc28 ]; then
                   python3 tests/uc28_role_inventory.py --sql-container "$container" --database "$database"
                   database=EStudyM0UC28Browser
@@ -138,7 +149,10 @@ jobs:
                   sleep 1
                 done
                 curl -fsS http://127.0.0.1:5173/ >/dev/null
-                if [ "$SUITE" = teacher-profiles ]; then
+                if [ "$SUITE" = teacher-guidance ]; then
+                  "$RUNNER_TEMP/live-browser/bin/python" tests/teacher_guidance_acceptance.py \
+                    --sql-container "$container" --database "$database" --browser-base http://127.0.0.1:5173/ --previous previous-guidance
+                elif [ "$SUITE" = teacher-profiles ]; then
                   "$RUNNER_TEMP/live-browser/bin/python" tests/teacher_profiles_acceptance.py \
                     --sql-container "$container" --database "$database" --browser-base http://127.0.0.1:5173/ --previous previous-candidate
                 elif [ "$SUITE" = teacher-partnership ]; then

@@ -1222,6 +1222,108 @@ namespace EStudy.Infrastructure.Persistence.Migrations
                         });
                 });
 
+            modelBuilder.Entity("EStudy.Domain.Learning.LearningRelationship", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<DateTimeOffset>("ActivatedAt")
+                        .HasColumnType("datetimeoffset");
+
+                    b.Property<string>("Alias")
+                        .IsRequired()
+                        .HasMaxLength(80)
+                        .HasColumnType("nvarchar(80)");
+
+                    b.Property<DateTimeOffset>("ConsentedAt")
+                        .HasColumnType("datetimeoffset");
+
+                    b.Property<Guid>("CourseVersionId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<string>("EndKind")
+                        .HasMaxLength(16)
+                        .HasColumnType("nvarchar(16)");
+
+                    b.Property<string>("EndReason")
+                        .HasMaxLength(1000)
+                        .HasColumnType("nvarchar(1000)");
+
+                    b.Property<DateTimeOffset?>("EndedAt")
+                        .HasColumnType("datetimeoffset");
+
+                    b.Property<Guid?>("EndedBy")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<Guid>("EnrollmentId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<Guid>("JoinRequestId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<long>("LearnerEpochAtActivation")
+                        .HasColumnType("bigint");
+
+                    b.Property<Guid>("LearnerId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<Guid>("OfferingId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<Guid>("OfferingRevisionAtJoin")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<Guid>("Revision")
+                        .IsConcurrencyToken()
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<string>("SharingPolicyVersion")
+                        .IsRequired()
+                        .HasMaxLength(32)
+                        .HasColumnType("nvarchar(32)");
+
+                    b.Property<string>("TeacherDisplayName")
+                        .IsRequired()
+                        .HasMaxLength(160)
+                        .HasColumnType("nvarchar(160)");
+
+                    b.Property<long>("TeacherEpochAtActivation")
+                        .HasColumnType("bigint");
+
+                    b.Property<Guid>("TeacherId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("CourseVersionId");
+
+                    b.HasIndex("EndedBy");
+
+                    b.HasIndex("EnrollmentId")
+                        .IsUnique()
+                        .HasFilter("[EndedAt] IS NULL");
+
+                    b.HasIndex("JoinRequestId")
+                        .IsUnique();
+
+                    b.HasIndex("OfferingId", "EndedAt");
+
+                    b.HasIndex("OfferingId", "TeacherId");
+
+                    b.HasIndex("EnrollmentId", "LearnerId", "CourseVersionId");
+
+                    b.HasIndex("LearnerId", "ActivatedAt", "Id");
+
+                    b.HasIndex("TeacherId", "EndedAt", "ActivatedAt", "Id");
+
+                    b.ToTable("LearningRelationships", "learning", t =>
+                        {
+                            t.HasCheckConstraint("CK_LearningRelationships_Consent", "[TeacherId]<>[LearnerId] AND [SharingPolicyVersion]='guided/1' AND [ConsentedAt]=[ActivatedAt] AND [TeacherEpochAtActivation]>=0 AND [LearnerEpochAtActivation]>=0 AND LEN([Alias]) BETWEEN 1 AND 80");
+
+                            t.HasCheckConstraint("CK_LearningRelationships_End", "([EndedAt] IS NULL AND [EndedBy] IS NULL AND [EndReason] IS NULL AND [EndKind] IS NULL) OR ([EndedAt]>=[ActivatedAt] AND (([EndKind]='Revoked' AND [EndedBy] IS NULL AND [EndReason] IS NOT NULL) OR ([EndKind]='LearnerEnded' AND [EndedBy]=[LearnerId]) OR ([EndKind]='TeacherEnded' AND [EndedBy]=[TeacherId] AND [EndReason] IS NOT NULL)))");
+                        });
+                });
+
             modelBuilder.Entity("EStudy.Domain.Learning.Session", b =>
                 {
                     b.Property<Guid>("Id")
@@ -1545,6 +1647,41 @@ namespace EStudy.Infrastructure.Persistence.Migrations
                         .IsUnique();
 
                     b.ToTable("SessionStartRequests", "learning");
+                });
+
+            modelBuilder.Entity("EStudy.Domain.Learning.TeacherOffering", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<int?>("Capacity")
+                        .HasColumnType("int");
+
+                    b.Property<Guid>("CourseId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("datetimeoffset");
+
+                    b.Property<bool>("IsOpen")
+                        .HasColumnType("bit");
+
+                    b.Property<Guid>("Revision")
+                        .IsConcurrencyToken()
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<Guid>("TeacherId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("TeacherId", "CourseId")
+                        .IsUnique();
+
+                    b.ToTable("TeacherOfferings", "learning", t =>
+                        {
+                            t.HasCheckConstraint("CK_TeacherOfferings_Capacity", "[Capacity] IS NULL OR [Capacity]>0");
+                        });
                 });
 
             modelBuilder.Entity("EStudy.Domain.Retention.LearnerVocabulary", b =>
@@ -3137,6 +3274,34 @@ namespace EStudy.Infrastructure.Persistence.Migrations
                         .IsRequired();
                 });
 
+            modelBuilder.Entity("EStudy.Domain.Learning.LearningRelationship", b =>
+                {
+                    b.HasOne("EStudy.Domain.Content.CourseVersion", null)
+                        .WithMany()
+                        .HasForeignKey("CourseVersionId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("Microsoft.AspNetCore.Identity.IdentityUser<System.Guid>", null)
+                        .WithMany()
+                        .HasForeignKey("EndedBy")
+                        .OnDelete(DeleteBehavior.Restrict);
+
+                    b.HasOne("EStudy.Domain.Learning.TeacherOffering", null)
+                        .WithMany()
+                        .HasForeignKey("OfferingId", "TeacherId")
+                        .HasPrincipalKey("Id", "TeacherId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("EStudy.Domain.Learning.Enrollment", null)
+                        .WithMany()
+                        .HasForeignKey("EnrollmentId", "LearnerId", "CourseVersionId")
+                        .HasPrincipalKey("Id", "UserId", "CourseVersionId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+                });
+
             modelBuilder.Entity("EStudy.Domain.Learning.Session", b =>
                 {
                     b.HasOne("EStudy.Domain.Content.Lesson", null)
@@ -3198,6 +3363,16 @@ namespace EStudy.Infrastructure.Persistence.Migrations
                     b.HasOne("EStudy.Domain.Learning.Session", null)
                         .WithMany()
                         .HasForeignKey("SessionId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("EStudy.Domain.Learning.TeacherOffering", b =>
+                {
+                    b.HasOne("EStudy.Domain.Identity.TeacherAccountLink", null)
+                        .WithMany()
+                        .HasForeignKey("TeacherId")
+                        .HasPrincipalKey("TeacherId")
                         .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired();
                 });

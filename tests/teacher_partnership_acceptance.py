@@ -99,7 +99,7 @@ def verify_identity(db, data, tid, username):
     learner, login, owner, other, _, other_id, admin, _, uid, _, _ = data
     teacher = teacher_login(username)
     me = teacher.request("/auth/me")
-    assert me["id"] == tid and me["accountKind"] == "Teacher" and set(me["permissions"]) == {"content.create", "teachers.profiles.manage-own"}
+    assert me["id"] == tid and me["accountKind"] == "Teacher" and set(me["permissions"]) == {"content.create", "teachers.profiles.manage-own", "teachers.offerings.manage-own", "teachers.relationships.manage-own"}
     assert teacher.request("/teacher/workspace")["recoveryEmailVerified"] is False
     teacher.request("/profile/me", H.FORBIDDEN)
     teacher.request(PART, H.FORBIDDEN)

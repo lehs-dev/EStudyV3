@@ -1,0 +1,316 @@
+"""TG02: actual prior-candidate Teacher, reviewed profile/course, managed upgrade and guided join."""
+import argparse
+from concurrent.futures import ThreadPoolExecutor
+from http import HTTPStatus as H
+import os
+from pathlib import Path
+import subprocess
+import tempfile
+from uuid import UUID, uuid4
+
+import m0_workflow as m0
+import teacher_partnership_acceptance as partnership
+from admin_mfa_acceptance import URL, fresh, start, verify
+from teacher_profiles_acceptance import OWN, PUBLIC, publish, upgrade
+from teacher_partnership_acceptance import PASSWORD, ROOT, PART, decision, teacher_login
+from tp02_teacher_application import ME, QUEUE, body
+from uc01_registration import sql
+from uc26_admin_queue import version
+from uc24_publication_switch import approve_version, publish_body, clone_version
+from uc28_role_inventory_browser import browser_login, register_and_confirm
+
+OFFERINGS = "/teacher/guidance/offerings"
+ROSTER = "/teacher/guidance/relationships"
+RELATIONS = "/guided/relationships"
+JOIN = "/guided/offerings/"
+GRANTS = {"content.create", "teachers.profiles.manage-own", "teachers.offerings.manage-own", "teachers.relationships.manage-own"}
+REPO = Path(__file__).resolve().parents[1]
+
+
+def publish_course(teacher, admin, name, previous=None):
+    draft = version(teacher, name, False) if previous is None else clone_version(teacher, previous)
+    path, payload = publish_body(approve_version(teacher, admin, draft), previous["id"] if previous else None)
+    return admin.post(path, payload)
+
+
+def offering_input(tid, course, current=None, capacity=1, opened=True):
+    return {"expectedAccountId": tid, "courseId": course["courseId"], "expectedRevision": current["revision"] if current else None,
+            "capacity": capacity, "open": opened}
+
+
+def join_input(uid, public, alias):
+    return {"expectedAccountId": str(uid), "expectedCourseVersionId": public["courseVersionId"],
+            "expectedOfferingRevision": public["revision"], "requestId": str(uuid4()), "consent": True,
+            "sharingPolicyVersion": "guided/1", "alias": alias}
+
+
+def join(client, offering, payload, status=H.OK):
+    return client.post(JOIN + offering["id"] + "/join", payload, status)
+
+
+def public_offer(guest, profile, offering):
+    rows = guest.request(PUBLIC + "/" + profile["id"] + "/offerings")
+    return next(row for row in rows["items"] if row["id"] == offering["id"])
+
+
+def start_lesson(client, enrollment_id, course):
+    return client.post("/sessions", {"enrollmentId": enrollment_id, "lessonId": course["lessons"][0]["id"],
+        "mode": "Study", "requestKey": str(uuid4()), "forceNew": False})
+
+
+def assert_join(db, receipt, offering, uid):
+    rid, eid, vid, oid, learner = map(UUID, (receipt["relationshipId"], receipt["enrollmentId"],
+        receipt["courseVersionId"], offering["id"], str(uid)))
+    db(f"""
+        IF (SELECT COUNT(*) FROM learning.Enrollments WHERE UserId='{learner}' AND CourseVersionId='{vid}')<>1
+          THROW 51000,'Expected one shared Enrollment',1;
+        IF NOT EXISTS (SELECT 1 FROM learning.LearningRelationships
+          WHERE Id='{rid}' AND OfferingId='{oid}' AND EnrollmentId='{eid}' AND LearnerId='{learner}'
+            AND CourseVersionId='{vid}' AND SharingPolicyVersion='guided/1' AND ConsentedAt=ActivatedAt AND EndedAt IS NULL)
+          THROW 51000,'Missing active committed relationship and consent',1;
+        IF (SELECT COUNT(*) FROM learning.LearningRelationships WHERE EnrollmentId='{eid}' AND EndedAt IS NULL)<>1
+          THROW 51000,'Duplicate active relationship',1;
+    """)
+
+
+def verify_http(db, data, tid, username):
+    owner_client, owner_login, owner, other, other_login, other_id, _, admin_login, uid, recovery, _ = data
+    teacher = teacher_login(username)
+    assert set(teacher.request("/auth/me")["permissions"]) == GRANTS
+    admin = fresh(admin_login)
+    verify(admin, uid, start(admin, uid), recovery[0], "recovery")
+    guest = m0.Session(URL)
+    old_profile = teacher.request(OWN)
+    assert not old_profile["visible"]  # epoch invalidates earlier approval
+    profile = publish(teacher, admin, tid, uid, old_profile)
+    assert profile["visible"]
+    other.post("/profile/me", m0.profile_input(other))
+    course = publish_course(teacher, admin, "Guided real course")
+    draft = version(admin, "Foreign owner course", False)
+    teacher.post(OFFERINGS, offering_input(tid, draft, opened=False), H.NOT_FOUND)
+    application = other.post(ME, body(other_id))["application"]
+    admin.post(QUEUE+"/"+application["id"]+"/approve",decision(uid,application))
+    foreign_state = other.request(PART)
+    foreign_id = foreign_state["teacher"]["teacherId"]
+    other.post("/teacher/activate", {"expectedAccountId":str(other_id), "grantId":foreign_state["grant"]["grantId"],
+        "requestId":str(uuid4()), "learnerPassword":other_login["password"], "newPassword":PASSWORD, "confirmPassword":PASSWORD})
+    foreign = teacher_login(foreign_state["teacher"]["username"])
+    foreign.post(OFFERINGS,offering_input(foreign_id,course),H.NOT_FOUND)
+    other.request(OFFERINGS, H.FORBIDDEN)
+    teacher.post(OFFERINGS, offering_input(tid, course, capacity=0), H.BAD_REQUEST)
+    offering = teacher.post(OFFERINGS, offering_input(tid, course, capacity=1))
+    assert offering["activeVersionId"] == course["id"] and offering["activeRelationships"] == 0
+    public = public_offer(guest, profile, offering)
+    assert public["courseVersionId"] == course["id"] and public["hasSeat"]
+    assert set(public) == {"id","profileId","title","level","courseVersionId","revision","hasSeat"}
+    self_enrollment = owner_client.post("/enrollments", {"courseVersionId":course["id"]})
+    old_session = start_lesson(owner_client, self_enrollment["id"], course)
+    a, b = join_input(owner, public, "Learner one"), join_input(other_id, public, "Learner two")
+    join(owner_client, public, a | {"consent":False}, H.BAD_REQUEST)
+    join(owner_client, public, a | {"expectedCourseVersionId":str(uuid4())}, H.CONFLICT)
+    join(owner_client, public, a | {"expectedAccountId":str(other_id)}, H.CONFLICT)
+    # Actual capacity race. Whichever learner wins, the other has no relationship.
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        results = list(pool.map(lambda pair: join(pair[0],public,pair[1],(H.OK,H.CONFLICT)), [(owner_client,a),(other,b)]))
+    assert sum("relationshipId" in result for result in results) == 1
+    winner_index = next(i for i,result in enumerate(results) if "relationshipId" in result)
+    winner, winner_id, winner_input = [(owner_client,owner,a),(other,other_id,b)][winner_index]
+    loser, loser_id, loser_input = [(other,other_id,b),(owner_client,owner,a)][winner_index]
+    receipt = results[winner_index]
+    assert_join(db, receipt, offering, winner_id)
+    assert join(winner,public,winner_input) == receipt
+    join(winner,public,winner_input | {"alias":"Altered consent alias"},H.CONFLICT)
+    if winner_index == 0:
+        assert receipt["enrollmentId"] == self_enrollment["id"]
+    assert not public_offer(guest,profile,offering)["hasSeat"]
+    roster = teacher.request(ROSTER)
+    assert roster["total"] == 1 and roster["items"][0]["id"] == receipt["relationshipId"]
+    assert loser.request(RELATIONS)["total"] == 0
+    assert len(owner_client.request("/enrollments")) == 1
+    # Increase capacity, force rollback of the entire join including any new Enrollment.
+    offering = teacher.post(OFFERINGS+"/"+offering["id"],offering_input(tid,course,offering,capacity=2))
+    public = public_offer(guest,profile,offering)
+    loser_input = join_input(loser_id,public,"Second seat")
+    prior = loser.request("/enrollments")
+    db("ALTER TABLE governance.AuditLogs WITH NOCHECK ADD CONSTRAINT CK_GuidedJoinTest CHECK (Action <> 'teachers.relationship.join');")
+    try:
+        join(loser,public,loser_input,H.INTERNAL_SERVER_ERROR)
+        assert loser.request("/enrollments")==prior and loser.request(RELATIONS)["total"]==0
+    finally:
+        db("ALTER TABLE governance.AuditLogs DROP CONSTRAINT CK_GuidedJoinTest;")
+    second = join(loser,public,loser_input)
+    assert_join(db,second,offering,loser_id)
+    owner_receipt = receipt if winner_index == 0 else second
+    assert owner_receipt["enrollmentId"] == self_enrollment["id"]
+    assert owner_client.request("/sessions/"+old_session["id"])["id"] == old_session["id"]
+    assert teacher.request(ROSTER)["total"]==2
+    assert foreign.request(ROSTER)["total"]==0
+    foreign.post(OFFERINGS+"/"+offering["id"],offering_input(foreign_id,course,offering),H.NOT_FOUND)
+    foreign.post(ROSTER+"/"+receipt["relationshipId"]+"/end",{"expectedAccountId":foreign_id,"expectedRevision":receipt["relationshipId"],"reason":"Foreign"},H.NOT_FOUND)
+    offering = teacher.post(OFFERINGS+"/"+offering["id"],offering_input(tid,course,offering,capacity=1))
+    assert offering["activeRelationships"]==2 and not public_offer(guest,profile,offering)["hasSeat"]
+    offering = teacher.post(OFFERINGS+"/"+offering["id"],offering_input(tid,course,offering,capacity=None,opened=False))
+    assert guest.request(PUBLIC+"/"+profile["id"]+"/offerings")["total"]==0
+    assert teacher.request(ROSTER)["total"]==2
+    assert join(winner,public,winner_input)==receipt  # replay original receipt without reactivating
+    # Withdraw and Teacher end, preserving enrollment and existing learning facts.
+    target = next(x for x in winner.request(RELATIONS)["items"] if x["id"]==receipt["relationshipId"])
+    loser.post(RELATIONS+"/"+target["id"]+"/end",{"expectedAccountId":str(loser_id),"expectedRevision":target["revision"]},H.NOT_FOUND)
+    ended = winner.post(RELATIONS+"/"+target["id"]+"/end",{"expectedAccountId":str(winner_id),"expectedRevision":target["revision"]})
+    assert ended["status"]=="LearnerEnded" and winner.request("/enrollments")
+    target = teacher.request(ROSTER)["items"][0]
+    teacher.post(ROSTER+"/"+target["id"]+"/end",{"expectedAccountId":tid,"expectedRevision":target["revision"]},H.BAD_REQUEST)
+    ended2 = teacher.post(ROSTER+"/"+target["id"]+"/end",{"expectedAccountId":tid,"expectedRevision":target["revision"],"reason":"End guidance"})
+    assert ended2["status"]=="TeacherEnded" and teacher.request(ROSTER)["total"]==0
+    # Explicit end followed by fresh consent may reuse the same pinned Enrollment.
+    offering = teacher.post(OFFERINGS+"/"+offering["id"],offering_input(tid,course,offering,capacity=None))
+    public = public_offer(guest,profile,offering)
+    rejoined = join(owner_client,public,join_input(owner,public,"Renewed consent"))
+    assert rejoined["relationshipId"]!=owner_receipt["relationshipId"] and rejoined["enrollmentId"]==self_enrollment["id"]
+    row = next(x for x in owner_client.request(RELATIONS)["items"] if x["id"]==rejoined["relationshipId"])
+    owner_client.post(RELATIONS+"/"+row["id"]+"/end",{"expectedAccountId":str(owner),"expectedRevision":row["revision"]})
+    # Logical offering follows publication, not a cloned Teacher-specific course.
+    offering = teacher.post(OFFERINGS+"/"+offering["id"],offering_input(tid,course,offering,capacity=None))
+    public = public_offer(guest,profile,offering)
+    stale = join_input(owner,public,"New consent")
+    successor = publish_course(teacher,admin,"Guided real course",course)
+    join(owner_client,public,stale,H.CONFLICT)
+    public = public_offer(guest,profile,offering)
+    assert public["courseVersionId"]==successor["id"] and public["revision"]==offering["revision"]
+    receipt = join(owner_client,public,join_input(owner,public,"New consent"))
+    assert receipt["enrollmentId"]!=self_enrollment["id"]
+    new_session = start_lesson(owner_client,receipt["enrollmentId"],successor)
+    assert new_session["enrollmentId"]==receipt["enrollmentId"]
+    # Suspend via existing governance; no silent resurrection.
+    target=admin.request(ROOT+"/accounts/"+tid)
+    cmd={"expectedAccountId":str(uid),"revision":target["revision"],"suspend":True,"reason":"Guidance fixture"}
+    suspended=admin.post(ROOT+"/accounts/"+tid+"/suspension",cmd)
+    teacher.request(ROSTER,H.UNAUTHORIZED)
+    guest.request(PUBLIC+"/"+profile["id"]+"/offerings",H.NOT_FOUND)
+    assert next(x for x in owner_client.request(RELATIONS)["items"] if x["id"]==receipt["relationshipId"])["status"]=="Revoked"
+    assert owner_client.request("/sessions/"+new_session["id"])["id"]==new_session["id"]
+    admin.post(ROOT+"/accounts/"+tid+"/suspension",cmd|{"revision":suspended["revision"],"suspend":False})
+    teacher=teacher_login(username)
+    assert teacher.request(ROSTER)["total"]==0
+    guest.request(PUBLIC+"/"+profile["id"]+"/offerings",H.NOT_FOUND)
+    profile=publish(teacher,admin,tid,uid,teacher.request(OWN))
+    public=public_offer(guest,profile,offering)
+    assert public["hasSeat"]
+    browser_course = publish_course(teacher,admin,"Browser owned course")
+    print("PASS TG02 SQL/HTTP: actual owner course, profile, offering, existing/new enrollment, consent, capacity race, rollback, replay, publication, withdrawal/end, suspend/reinstate",flush=True)
+    return profile,offering,successor,browser_course
+
+
+def browser_flow(base,data,username,result):
+    from playwright.sync_api import expect,sync_playwright
+    profile,offering,course,browser_course=result
+    owner_client,owner_login,owner,other,other_login,other_id,*_=data
+    with sync_playwright() as p:
+        browser=p.chromium.launch()
+        # Real Teacher creates a second offering through the existing Studio-owned course picker.
+        page=browser.new_page(base_url=base,viewport={"width":390,"height":900})
+        page.goto(base)
+        page.get_by_role("button",name="Đăng nhập Teacher",exact=True).click()
+        dialog=page.get_by_role("dialog")
+        dialog.get_by_label("Tên đăng nhập Teacher",exact=True).fill(username)
+        dialog.get_by_label("Mật khẩu",exact=True).fill(PASSWORD)
+        dialog.get_by_role("button",name="Đăng nhập Teacher",exact=True).click()
+        page.get_by_role("button",name="Khóa học hướng dẫn",exact=True).click()
+        page.get_by_label("Khóa học",exact=True).select_option(browser_course["courseId"])
+        with page.expect_response(lambda r:r.request.method=="POST" and r.url.endswith(OFFERINGS)) as created:
+            page.get_by_role("button",name="Tạo offering",exact=True).click()
+        assert created.value.ok and created.value.json()["courseId"]==browser_course["courseId"]
+        assert created.value.json()["open"] is False
+        expect(page.get_by_role("heading",name="Browser owned course",exact=True)).to_be_visible()
+        page.close()
+        for width, login, uid in [(390,owner_login,owner),(1280,other_login,other_id)]:
+            page=browser.new_page(base_url=base,viewport={"width":width,"height":900})
+            page.goto(base)
+            browser_login(page,login,uid,expect)
+            page.get_by_role("button",name="Giáo viên trực tuyến",exact=True).click()
+            page.get_by_role("button",name="Xem chi tiết "+profile["displayName"],exact=True).click()
+            page.get_by_label("Tên chia sẻ với gia sư",exact=True).fill("Browser learner "+str(width))
+            page.get_by_label("Tôi đồng ý đăng ký và chia sẻ phạm vi trên.",exact=True).check()
+            with page.expect_response(lambda r:r.request.method=="POST" and r.url.endswith("/join")) as joined:
+                page.get_by_role("button",name="Đăng ký học với gia sư",exact=True).click()
+            assert joined.value.ok
+            receipt=joined.value.json()
+            scoped=page.request.get("/api/v1"+RELATIONS)
+            assert scoped.ok and "no-store" in scoped.headers.get("cache-control","")
+            expect(page.get_by_role("heading",name="Khóa học với gia sư",exact=True)).to_be_visible()
+            # Each Learner sees own teacher alias; select the Active course relation by status.
+            active=page.locator("article").filter(has_text="· Active")
+            expect(active).to_have_count(1)
+            with page.expect_response(lambda r:r.request.method=="POST" and r.url.endswith("/api/v1/sessions")) as launched:
+                active.get_by_role("button",name="Học bài",exact=True).click()
+            assert launched.value.ok and launched.value.json()["enrollmentId"]==receipt["enrollmentId"]
+            assert page.evaluate("document.documentElement.scrollWidth <= window.innerWidth + 1")
+            page.close()
+            print(f"PASS TG02 actual Chromium {width}px consent/join/shared learning session",flush=True)
+        page=browser.new_page(base_url=base,viewport={"width":1280,"height":900})
+        page.goto(base)
+        page.get_by_role("button",name="Đăng nhập Teacher",exact=True).click()
+        dialog=page.get_by_role("dialog")
+        dialog.get_by_label("Tên đăng nhập Teacher",exact=True).fill(username)
+        dialog.get_by_label("Mật khẩu",exact=True).fill(PASSWORD)
+        dialog.get_by_role("button",name="Đăng nhập Teacher",exact=True).click()
+        page.get_by_role("button",name="Khóa học hướng dẫn",exact=True).click()
+        expect(page.get_by_role("heading",name="Khóa học hướng dẫn",exact=True)).to_be_visible()
+        expect(page.get_by_text("2 quan hệ đang hoạt động",exact=False)).to_be_visible()
+        page.get_by_role("button",name="Học viên hướng dẫn",exact=True).click()
+        expect(page.get_by_text("Browser learner 390",exact=False)).to_be_visible()
+        expect(page.get_by_text("Browser learner 1280",exact=False)).to_be_visible()
+        page.close()
+        browser.close()
+    print("PASS TG02 Chromium actual Teacher offerings and roster",flush=True)
+
+
+def main():
+    parser=argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--sql-container",required=True)
+    parser.add_argument("--database",required=True)
+    parser.add_argument("--browser-base",required=True)
+    parser.add_argument("--previous",type=Path,required=True)
+    args=parser.parse_args()
+    if not __debug__ or args.database!="EStudyM0TeacherGuidance" or args.browser_base!="http://127.0.0.1:5173/":
+        raise SystemExit("Use isolated TG02 fixture")
+    env=os.environ|{"ASPNETCORE_ENVIRONMENT":"Development","DOTNET_ENVIRONMENT":"Development","Logging__LogLevel__Default":"Warning"}
+    m0.require_isolated_db(env,args.database)
+    def db(statement): sql(args.sql_container,args.database,statement)
+    db("IF EXISTS (SELECT 1 FROM dbo.AspNetUsers) THROW 51000,'Fresh prior-candidate database required',1;")
+    with tempfile.TemporaryDirectory() as keys:
+        env["DataProtection__KeysPath"]=keys
+        current=m0.API_DLL,m0.API_PROJECT
+        project=args.previous.resolve()/"src/EStudy.Api"
+        old_dll=project/"bin/Release/net10.0/EStudy.Api.dll"
+        assert old_dll.is_file()
+        m0.API_DLL=partnership.API_DLL=str(old_dll)
+        m0.API_PROJECT=partnership.API_PROJECT=str(project)
+        with m0.run_api(URL,env):
+            data=partnership.setup(env)
+        with m0.run_api(URL,env):
+            tid,username=partnership.http_flow(db,data)
+            teacher=teacher_login(username)
+            assert set(teacher.request("/auth/me")["permissions"])=={"content.create","teachers.profiles.manage-own"}
+            profile=publish(teacher,data[6],tid,data[8])
+            assert profile["visible"]
+        m0.API_DLL,m0.API_PROJECT=current
+        partnership.API_DLL,partnership.API_PROJECT=current
+        subprocess.run(["dotnet","ef","database","update","--project","src/EStudy.Infrastructure","--startup-project","src/EStudy.Api","--context","StudyDbContext","--configuration","Release","--no-build"],cwd=REPO,env=env,check=True,timeout=90)
+        upgrade(env,args.database+"Wrong","tg02/v1",ok=False)
+        db("ALTER TABLE governance.AuditLogs WITH NOCHECK ADD CONSTRAINT CK_GuidedUpgradeTest CHECK (Action <> 'identity.bootstrap.upgrade.tg02.v1');")
+        try:
+            upgrade(env,args.database,"tg02/v1",ok=False)
+            db("IF EXISTS (SELECT 1 FROM [identity].GovernedRoleGrants WHERE PermissionCode IN ('teachers.offerings.manage-own','teachers.relationships.manage-own')) THROW 51000,'Partial grant upgrade',1;")
+        finally:
+            db("ALTER TABLE governance.AuditLogs DROP CONSTRAINT CK_GuidedUpgradeTest;")
+        upgrade(env,args.database,"tg02/v1")
+        upgrade(env,args.database,"tg02/v1")
+        db("IF (SELECT COUNT(*) FROM governance.AuditLogs WHERE Action='identity.bootstrap.upgrade.tg02.v1')<>1 THROW 51000,'Upgrade repeated mutation',1;")
+        with m0.run_api(URL,env):
+            result=verify_http(db,data,tid,username)
+        with m0.run_api(URL,env):
+            browser_flow(args.browser_base,data,username,result)
+
+if __name__=="__main__":
+    main()

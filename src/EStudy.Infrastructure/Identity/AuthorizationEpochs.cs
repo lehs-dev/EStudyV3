@@ -1,4 +1,5 @@
 using EStudy.Infrastructure.Persistence;
+using EStudy.Domain.Learning;
 using Microsoft.EntityFrameworkCore;
 
 namespace EStudy.Infrastructure.Identity;
@@ -17,6 +18,19 @@ internal static class AuthorizationEpochs
         var states = db.Set<AccountGovernanceState>();
         foreach (var batch in users.Distinct().OrderBy(id => id).Chunk(128))
         {
+            // A changed security epoch terminates old sharing consent; no
+            // reinstatement/regrant can silently revive the previous relation.
+            // All relationship writers share the outer governance lock.
+            var activeRelations = await db.Set<LearningRelationship>().Where(r => r.EndedAt == null &&
+                (batch.Contains(r.TeacherId) || batch.Contains(r.LearnerId))).ToListAsync(ct);
+            var now = DateTimeOffset.UtcNow;
+            foreach (var relation in activeRelations)
+            {
+                if (relation.EndedAt.HasValue) continue;
+                relation.Revoke(Guid.NewGuid(), now < relation.ActivatedAt ? relation.ActivatedAt : now);
+                db.Set<GovernanceAuditLog>().Add(new(null, "teachers.relationship.revoke", "LearningRelationship", relation.Id,
+                    relation.EndedAt!.Value, relation.Revision, new { reason = "authorization_changed" }));
+            }
             var existing = await states.Where(s => batch.Contains(s.UserId)).ToDictionaryAsync(s => s.UserId, ct);
             foreach (var id in batch)
             {

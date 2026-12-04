@@ -120,6 +120,8 @@ public static class DependencyInjection
         services.AddScoped<IEnrollmentRepository>(s => s.GetRequiredService<EnrollmentStore>());
         services.AddScoped<IEnrollmentQueries>(s => s.GetRequiredService<EnrollmentStore>());
         services.AddScoped<EnrollmentUseCases>();
+        services.AddScoped<ITeacherGuidance, TeacherGuidanceStore>();
+        services.AddScoped<TeacherGuidanceUseCases>();
         services.AddScoped<ILearningProfileRepository, LearningProfileStore>();
         services.AddScoped<LearnerOnboarding>();
         services.AddScoped<LearningProfileUseCases>();
