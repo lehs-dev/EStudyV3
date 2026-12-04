@@ -59,6 +59,8 @@ dotnet run --project src/EStudy.Api --configuration Release --no-build --launch-
 3. Chạy API lại. Đăng nhập Creator, tạo course, thêm lesson, gửi duyệt. Đăng nhập Admin, trả lại hoặc duyệt, sau đó xuất bản. Catalog public chỉ hiện Published. Reviewer là trách nhiệm Admin, không phải actor độc lập.
 4. Role setup local dùng claims `permission` của Identity; không có mật khẩu seed, không cấp quyền tự động cho tài khoản đăng ký. Chưa có UI quản lý role/permission hoặc audit. Không chạy seed trên DB chung; lệnh chỉ thêm quyền, không thu hồi quyền cũ.
 
+Để thử kho từ và SRS với nội dung tự biên soạn, dùng database Development riêng và lệnh `--seed-demo-vocabulary`. [Dữ liệu mẫu và hướng dẫn chạy](docs/delivery/demo-vocabulary.md)
+
 ### 4. Kiểm thử HTTP M0
 
 Kiểm thử cần Python 3.9 trở lên. Từ thư mục gốc, chạy `dotnet tool restore`, build Release và áp dụng toàn bộ migrations vào cơ sở dữ liệu SQL Server local mới có tên bắt đầu bằng `EStudyM0`, chẳng hạn `EStudyM0Workflow`. Trỏ `ConnectionStrings__StudyDb` đến cơ sở dữ liệu đó. Kiểm thử khởi động API Development trên loopback và tạo các tài khoản, role và course mẫu.

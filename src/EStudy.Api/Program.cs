@@ -8,11 +8,16 @@ using EStudy.Application.Learning;
 using EStudy.Application.Retention;
 using EStudy.Infrastructure;
 using EStudy.Infrastructure.Identity;
+using EStudy.Infrastructure.Retention;
 using Microsoft.AspNetCore.Antiforgery;
 using Microsoft.AspNetCore.Diagnostics;
 using Microsoft.AspNetCore.RateLimiting;
 
-var builder = WebApplication.CreateBuilder(args.Where(a => a != "--seed-local").ToArray());
+var seedLocalRoles = args.Contains("--seed-local");
+var seedDemoVocabulary = args.Contains("--seed-demo-vocabulary");
+if (seedLocalRoles && seedDemoVocabulary)
+    throw new InvalidOperationException("Run one local seed command at a time.");
+var builder = WebApplication.CreateBuilder(args.Where(a => a is not ("--seed-local" or "--seed-demo-vocabulary")).ToArray());
 builder.Services.AddInfrastructure(builder.Configuration, builder.Environment);
 builder.Services.AddAuthorization();
 builder.Services.AddProblemDetails();
@@ -53,7 +58,12 @@ builder.Services.AddRateLimiter(o =>
         _ => new FixedWindowRateLimiterOptions { PermitLimit = 12, Window = TimeSpan.FromMinutes(1), QueueLimit = 0 }));
 });
 var app = builder.Build();
-if (args.Contains("--seed-local"))
+if (seedDemoVocabulary)
+{
+    await LocalDemoVocabulary.SeedAsync(app.Services);
+    return;
+}
+if (seedLocalRoles)
 {
     if (!app.Environment.IsDevelopment()) throw new InvalidOperationException("Local bootstrap requires Development.");
     await LocalBootstrap.RunAsync(app.Services,

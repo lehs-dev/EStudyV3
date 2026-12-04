@@ -29,3 +29,5 @@ UC-23 fresh/populated historical, Studio smoke và UC-26 đã qua SQL Server/HTT
 ## Retention
 
 Tích hợp `9903bc1afab325600a1a135475dcd9553e66d17a` (#48/#50/#33). Giữ thứ tự `VocabularyBank` → `ReviewLogs`, EF CLI tạo lại snapshot hợp nhất. Release và frontend build, 362 xUnit, EF drift, UC-10 populated upgrade, UC-10/11 fresh SQL/HTTP/Chromium đều đạt local. Script delta chạy lặp giữ 27 bảng dữ liệu cũ. Tiếp theo tích hợp seed bằng nội dung gốc EStudy và Dictionary SQL nối cùng kho từ đã kiểm. [Kiểm chứng](verification.md#retention-source)
+
+**Verified** — `4fd04b6` đạt 8/8 workflow, gồm retention. Demo lexicon 12 nghĩa tự biên soạn đã qua SQL/HTTP trên database Development riêng. [Retention CI](https://github.com/lehs-dev/EStudyV3/actions/runs/47195854719) · [Lệnh seed và kiểm thử](demo-vocabulary.md)
