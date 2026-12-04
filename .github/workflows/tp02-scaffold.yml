@@ -1,0 +1,39 @@
+name: TP02 EF scaffold
+on:
+  push:
+    branches: [integration/tp02-ef-scaffold]
+permissions:
+  contents: read
+jobs:
+  scaffold:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '10.0.x'
+      - run: dotnet tool restore
+      - run: dotnet build EStudy.slnx -c Release
+      - name: Generate migration with EF CLI
+        run: dotnet ef migrations add AddTeacherApplications --project src/EStudy.Infrastructure --startup-project src/EStudy.Api --context StudyDbContext --configuration Release --no-build
+      - name: Emit generated source deltas
+        run: |
+          python3 - <<'PY'
+          import pathlib, subprocess, difflib
+          root = pathlib.Path('src/EStudy.Infrastructure/Persistence/Migrations')
+          snapshot = root / 'StudyDbContextModelSnapshot.cs'
+          migration, = [p for p in root.glob('*_AddTeacherApplications.cs')]
+          designer = migration.with_name(migration.stem + '.Designer.cs')
+          previous = root / '20261204153502_AddEmergencyCourseTakedown.Designer.cs'
+          def delta(old, new):
+              return ''.join(difflib.unified_diff(old.splitlines(keepends=True), new.splitlines(keepends=True), n=3))
+          def emit(name, content):
+              print('TP02-BEGIN ' + name)
+              print(content, end='' if content.endswith('\n') else '\n')
+              print('TP02-END ' + name)
+          emit(migration.name, migration.read_text(encoding='utf-8'))
+          emit(designer.name, delta(previous.read_text(encoding='utf-8'), designer.read_text(encoding='utf-8')))
+          emit(snapshot.name, delta(subprocess.check_output(['git','show','HEAD:'+str(snapshot)]).decode('utf-8'), snapshot.read_text(encoding='utf-8')))
+          PY
+      - run: dotnet build EStudy.slnx -c Release
+      - run: dotnet ef migrations has-pending-model-changes --project src/EStudy.Infrastructure --startup-project src/EStudy.Api --context StudyDbContext --configuration Release --no-build

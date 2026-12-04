@@ -12,6 +12,8 @@ public enum TeacherApplicationStatus
 // An immutable submission snapshot, not an API DTO. Do not log or project it into audit.
 public sealed class TeacherApplicationForm
 {
+    private TeacherApplicationForm() { }
+
     public const int FullNameMaxLength = 160;
     public const int DetailMaxLength = 2000;
 
@@ -25,11 +27,11 @@ public sealed class TeacherApplicationForm
         QualificationSummary = RequireField(qualificationSummary, DetailMaxLength);
     }
 
-    public string FullName { get; }
-    public string Bio { get; }
-    public string TeachingExperience { get; }
-    public string Motivation { get; }
-    public string QualificationSummary { get; }
+    public string FullName { get; private set; } = null!;
+    public string Bio { get; private set; } = null!;
+    public string TeachingExperience { get; private set; } = null!;
+    public string Motivation { get; private set; } = null!;
+    public string QualificationSummary { get; private set; } = null!;
 
     private static string RequireField(string? value, int maximumLength)
     {
@@ -42,6 +44,8 @@ public sealed class TeacherApplicationForm
 
 public sealed class TeacherApplication
 {
+    private TeacherApplication() { }
+
     private TeacherApplication(Guid id, Guid applicantLearnerId, Guid? previousApplicationId,
         TeacherApplicationForm form, Guid revision, DateTimeOffset submittedAt)
     {
@@ -56,13 +60,13 @@ public sealed class TeacherApplication
         SubmittedAt = submittedAt.ToUniversalTime();
     }
 
-    public Guid Id { get; }
-    public Guid ApplicantLearnerId { get; }
-    public Guid? PreviousApplicationId { get; }
-    public TeacherApplicationForm Form { get; }
+    public Guid Id { get; private set; }
+    public Guid ApplicantLearnerId { get; private set; }
+    public Guid? PreviousApplicationId { get; private set; }
+    public TeacherApplicationForm Form { get; private set; } = null!;
     public TeacherApplicationStatus Status { get; private set; } = TeacherApplicationStatus.Pending;
     public Guid Rev { get; private set; }
-    public DateTimeOffset SubmittedAt { get; }
+    public DateTimeOffset SubmittedAt { get; private set; }
     public Guid? DecidedBy { get; private set; }
     public DateTimeOffset? DecidedAt { get; private set; }
     public string? DecisionReason { get; private set; }

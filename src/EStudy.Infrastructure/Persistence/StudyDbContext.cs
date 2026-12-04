@@ -50,6 +50,7 @@ public sealed class StudyDbContext(DbContextOptions<StudyDbContext> options)
         builder.ConfigureStudyDays();
         builder.ConfigureXpLedger();
         builder.ConfigureReview();
+        builder.ConfigureTeacherApplications();
 
         builder.Entity<IdentityUser<Guid>>()
             .HasIndex(user => user.NormalizedEmail)
