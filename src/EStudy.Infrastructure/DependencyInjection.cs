@@ -97,6 +97,10 @@ public static class DependencyInjection
         services.AddScoped<SessionUseCases>();
         services.AddScoped<IProgressQueries, ProgressStore>();
         services.AddScoped<ProgressUseCases>();
+        services.AddScoped<SqlCurriculumStore>();
+        services.AddScoped<ICurriculumQueries>(s => s.GetRequiredService<SqlCurriculumStore>());
+        services.AddScoped<ICurriculumSelections>(s => s.GetRequiredService<SqlCurriculumStore>());
+        services.AddScoped<CurriculumUseCases>();
         services.AddScoped<VocabularyStore>();
         services.AddScoped<IVocabularyRepository>(s => s.GetRequiredService<VocabularyStore>());
         services.AddScoped<IVocabularyQueries>(s => s.GetRequiredService<VocabularyStore>());

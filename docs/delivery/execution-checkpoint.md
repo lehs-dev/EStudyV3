@@ -49,3 +49,7 @@ Tích hợp `9903bc1afab325600a1a135475dcd9553e66d17a` (#48/#50/#33). Giữ th�
 **Verified** — `5734aba` đạt 8/8 workflow, gồm E2E-19 SQL/HTTP/Chromium. [Retention CI](https://github.com/lehs-dev/EStudyV3/actions/runs/47296775354)
 
 **Verified local D07/E2E-20** — 404 xUnit, Release, frontend, EF không drift, SQL Server/HTTP và Chromium 390/1280 px. Hai khóa A1/A2 tự biên soạn, shared Session/ACK/quiz, bốn trạng thái Progress và v1 pin sau supersession. Tiếp theo triển khai API và UI Curriculum D03, nối cùng Enrollment/Session và Vocabulary Group. [D07](e2e20-basic-grammar.md)
+
+**Verified** — `8782f9d` sửa thứ tự sort trong truy vấn Enrollment của Grammar để EF dịch được trên SQL Server. UC-03 và UC-07 rerun local đạt. 8/8 workflow xanh trên đúng SHA, gồm E2E-20. [Verify](https://github.com/lehs-dev/EStudyV3/actions/runs/47358336517) · [SQL/Chromium](https://github.com/lehs-dev/EStudyV3/actions/runs/47358336857)
+
+**Verified local D03/E2E-17** — 415 xUnit, Release, frontend và EF không drift. SQL Server/HTTP/Chromium 390/1280 px kiểm ghim phiên bản, chọn và đổi lộ trình, shared Enrollment/Session/Progress, nguồn từ vựng và seed Development. Delta populated giữ dữ liệu cũ, downgrade guard giữ selection. Tiếp theo đưa dữ liệu thật lên Learner Home. Daily Plan còn review duration rule, fallback và fact completion. [UC-X01](ucx01-curriculum.md)

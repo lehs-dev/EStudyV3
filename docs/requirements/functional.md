@@ -59,7 +59,7 @@ Self-learning sử dụng được độc lập. Target Teacher-guided cho phép
 | FR | Capability và outcome | Priority | UC và rule | Status / slice |
 |---|---|---|---|---|
 | FR-25 | Guest landing/demo, shared shell, Learner Home, route hydration, module navigation và focused workflow. | M | UC-01–09, E2E-14/15/23/24 | Partial. Auth aliases/profile/catalog hiện có. Slice 2 sau engine và API theo module. |
-| FR-26 | Curriculum versioned cross-module, chapter và own projection từ reusable activities. | S | UC-X01, BR-014/019/027–029, D03 | Accepted direction D03. Slice 3 sau learning engine và contract typed resource. |
+| FR-26 | Curriculum versioned cross-module, chapter và own projection từ reusable activities. | S | UC-X01, BR-014/019/027–029, D03 | Candidate có lộ trình ghim phiên bản và shared lesson progress. Emergency takedown còn mở. [UC-X01](../delivery/ucx01-curriculum.md) |
 | FR-27 | InteractionMode/Difficulty được allowed theo activity, pin setting và giữ LearningMode rules. | S | UC-X03, BR-021–029, D05 | Accepted direction D05. Non-default runtime sau learning stack và snapshot ownership. |
 | FR-28 | Vocabulary collections theo level/topic/group qua canonical sense và explicit Add. | S | UC-X04/UC-10–12, BR-030–036, P-14 | Candidate có collection, group, Flashcard, Recall, Recognition và shared Add qua E2E-19. [Kiểm chứng](../delivery/ucx04-vocabulary-collections.md) |
 | FR-29 | Teacher Partnership, approved public profile/offering, guided enrollment/relationship và scoped progress. | M | A04, UC-X06, AUTH và T01–T08 | Accepted D01 và T01–T08. Slice 4 theo gate Identity, publication và committed facts. |

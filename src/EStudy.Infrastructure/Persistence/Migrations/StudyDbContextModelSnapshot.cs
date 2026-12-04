@@ -485,6 +485,163 @@ namespace EStudy.Infrastructure.Persistence.Migrations
                         });
                 });
 
+            modelBuilder.Entity("EStudy.Domain.Curricula.CurriculumChapter", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<Guid>("CurriculumVersionId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<Guid>("LogicalId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<int>("Position")
+                        .HasColumnType("int");
+
+                    b.Property<string>("Title")
+                        .IsRequired()
+                        .HasMaxLength(160)
+                        .HasColumnType("nvarchar(160)");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("CurriculumVersionId", "LogicalId")
+                        .IsUnique();
+
+                    b.HasIndex("CurriculumVersionId", "Position")
+                        .IsUnique();
+
+                    b.ToTable("CurriculumChapters", "learning", t =>
+                        {
+                            t.HasCheckConstraint("CK_CurriculumChapters_Position", "[Position] > 0");
+                        });
+                });
+
+            modelBuilder.Entity("EStudy.Domain.Curricula.CurriculumItem", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<Guid>("ChapterId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<Guid?>("CourseVersionId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<Guid>("CurriculumVersionId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<string>("Kind")
+                        .IsRequired()
+                        .HasMaxLength(32)
+                        .HasColumnType("nvarchar(32)");
+
+                    b.Property<Guid?>("LessonId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<Guid>("LogicalId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<int>("Position")
+                        .HasColumnType("int");
+
+                    b.Property<Guid?>("VocabularyCollectionId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<Guid?>("VocabularyGroupId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("ChapterId", "Position")
+                        .IsUnique();
+
+                    b.HasIndex("CourseVersionId", "LessonId");
+
+                    b.HasIndex("CurriculumVersionId", "ChapterId");
+
+                    b.HasIndex("CurriculumVersionId", "LogicalId")
+                        .IsUnique();
+
+                    b.HasIndex("VocabularyCollectionId", "VocabularyGroupId");
+
+                    b.ToTable("CurriculumItems", "learning", t =>
+                        {
+                            t.HasCheckConstraint("CK_CurriculumItems_Position", "[Position] > 0");
+
+                            t.HasCheckConstraint("CK_CurriculumItems_Resource", "([Kind] IN ('SentenceLesson', 'GrammarLesson') AND [CourseVersionId] IS NOT NULL AND [LessonId] IS NOT NULL\n AND [VocabularyCollectionId] IS NULL AND [VocabularyGroupId] IS NULL)\nOR ([Kind] = 'VocabularyGroup' AND [CourseVersionId] IS NULL AND [LessonId] IS NULL\n AND [VocabularyCollectionId] IS NOT NULL AND [VocabularyGroupId] IS NOT NULL)");
+                        });
+                });
+
+            modelBuilder.Entity("EStudy.Domain.Curricula.CurriculumVersion", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<string>("Level")
+                        .IsRequired()
+                        .HasMaxLength(2)
+                        .HasColumnType("nvarchar(2)");
+
+                    b.Property<int>("Number")
+                        .HasColumnType("int");
+
+                    b.Property<Guid>("PathId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<DateTimeOffset?>("PublishedAt")
+                        .HasColumnType("datetimeoffset");
+
+                    b.Property<string>("Title")
+                        .IsRequired()
+                        .HasMaxLength(160)
+                        .HasColumnType("nvarchar(160)");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("PathId", "Number")
+                        .IsUnique();
+
+                    b.ToTable("CurriculumVersions", "learning", t =>
+                        {
+                            t.HasCheckConstraint("CK_CurriculumVersions_Number", "[Number] > 0");
+                        });
+                });
+
+            modelBuilder.Entity("EStudy.Domain.Curricula.LearnerPathSelection", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<Guid>("CurriculumVersionId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<DateTimeOffset?>("EndedAt")
+                        .HasColumnType("datetimeoffset");
+
+                    b.Property<Guid>("LearnerId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<DateTimeOffset>("SelectedAt")
+                        .HasColumnType("datetimeoffset");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("CurriculumVersionId");
+
+                    b.HasIndex("LearnerId")
+                        .IsUnique()
+                        .HasFilter("[EndedAt] IS NULL");
+
+                    b.HasIndex("LearnerId", "SelectedAt", "Id");
+
+                    b.ToTable("LearnerPathSelections", "learning", t =>
+                        {
+                            t.HasCheckConstraint("CK_LearnerPathSelections_Time", "[EndedAt] IS NULL OR [EndedAt] >= [SelectedAt]");
+                        });
+                });
+
             modelBuilder.Entity("EStudy.Domain.Learning.AnswerSubmission", b =>
                 {
                     b.Property<Guid>("Id")
@@ -1755,6 +1912,52 @@ namespace EStudy.Infrastructure.Persistence.Migrations
                         .IsRequired();
                 });
 
+            modelBuilder.Entity("EStudy.Domain.Curricula.CurriculumChapter", b =>
+                {
+                    b.HasOne("EStudy.Domain.Curricula.CurriculumVersion", null)
+                        .WithMany("Chapters")
+                        .HasForeignKey("CurriculumVersionId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("EStudy.Domain.Curricula.CurriculumItem", b =>
+                {
+                    b.HasOne("EStudy.Domain.Content.Lesson", null)
+                        .WithMany()
+                        .HasForeignKey("CourseVersionId", "LessonId")
+                        .HasPrincipalKey("CourseVersionId", "Id")
+                        .OnDelete(DeleteBehavior.Restrict);
+
+                    b.HasOne("EStudy.Domain.Curricula.CurriculumChapter", null)
+                        .WithMany("Items")
+                        .HasForeignKey("CurriculumVersionId", "ChapterId")
+                        .HasPrincipalKey("CurriculumVersionId", "Id")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.HasOne("EStudy.Infrastructure.Retention.VocabularyGroupRow", null)
+                        .WithMany()
+                        .HasForeignKey("VocabularyCollectionId", "VocabularyGroupId")
+                        .HasPrincipalKey("CollectionId", "Id")
+                        .OnDelete(DeleteBehavior.Restrict);
+                });
+
+            modelBuilder.Entity("EStudy.Domain.Curricula.LearnerPathSelection", b =>
+                {
+                    b.HasOne("EStudy.Domain.Curricula.CurriculumVersion", null)
+                        .WithMany()
+                        .HasForeignKey("CurriculumVersionId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("Microsoft.AspNetCore.Identity.IdentityUser<System.Guid>", null)
+                        .WithMany()
+                        .HasForeignKey("LearnerId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+                });
+
             modelBuilder.Entity("EStudy.Domain.Learning.AnswerSubmission", b =>
                 {
                     b.HasOne("EStudy.Domain.Learning.Session", null)
@@ -2029,6 +2232,16 @@ namespace EStudy.Infrastructure.Persistence.Migrations
             modelBuilder.Entity("EStudy.Domain.Content.Section", b =>
                 {
                     b.Navigation("Lessons");
+                });
+
+            modelBuilder.Entity("EStudy.Domain.Curricula.CurriculumChapter", b =>
+                {
+                    b.Navigation("Items");
+                });
+
+            modelBuilder.Entity("EStudy.Domain.Curricula.CurriculumVersion", b =>
+                {
+                    b.Navigation("Chapters");
                 });
 
             modelBuilder.Entity("EStudy.Domain.Learning.Session", b =>

@@ -20,13 +20,7 @@ public static class LocalDemoVocabulary
 
         await using var scope = services.CreateAsyncScope();
         var db = scope.ServiceProvider.GetRequiredService<StudyDbContext>();
-        var connection = db.Database.GetDbConnection();
-        var host = connection.DataSource.ToLowerInvariant().Split(',', 2)[0].Trim();
-        if (host.StartsWith("tcp:", StringComparison.Ordinal))
-            host = host[4..].Trim();
-        if (host is not ("localhost" or "127.0.0.1" or "[::1]" or "::1" or "(local)" or ".") ||
-            !connection.Database.StartsWith("EStudyM0Demo", StringComparison.Ordinal))
-            throw new InvalidOperationException("Use a dedicated EStudyM0Demo database on local SQL Server.");
+        LocalDemoDatabase.Require(db);
 
         var entries = Entries();
         var ids = entries.Select(entry => entry.Id).ToArray();

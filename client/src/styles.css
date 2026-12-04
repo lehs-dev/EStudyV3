@@ -74,3 +74,19 @@ body:has(.auth-dialog[open]){overflow:hidden}
 .grammar-level{max-width:220px}
 .grammar-card{margin:12px 0 0}
 .grammar-lesson .actions{margin-top:12px}
+
+.curriculum a{color:#315e50;text-underline-offset:3px}
+.curriculum-level{max-width:220px}
+.curriculum-overview{background:#e0eadb}
+.curriculum-overview p:last-child{margin-bottom:0}
+.curriculum-layout{display:grid;gap:16px;align-items:start}
+.curriculum-layout > *{min-width:0}
+.curriculum-outline ol{display:grid;gap:6px;margin:8px 0 0;padding:0;list-style:none}
+.curriculum-outline a{display:block;padding:10px 12px;border-radius:8px;overflow-wrap:anywhere}
+.curriculum-outline a[aria-current]{background:#e0eadb;font-weight:650}
+.curriculum-item h4{margin:4px 0 8px;overflow-wrap:anywhere}
+.curriculum-launch{margin-top:12px}
+.curriculum-next{background:#d0dfcf;color:#264c40}
+@media(min-width:861px){
+  .curriculum-layout{grid-template-columns:minmax(0,1fr) minmax(0,2fr)}
+}

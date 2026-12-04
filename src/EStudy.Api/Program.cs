@@ -8,6 +8,7 @@ using EStudy.Application.Learning;
 using EStudy.Application.Retention;
 using EStudy.Infrastructure;
 using EStudy.Infrastructure.Identity;
+using EStudy.Infrastructure.Persistence;
 using EStudy.Infrastructure.Retention;
 using Microsoft.AspNetCore.Antiforgery;
 using Microsoft.AspNetCore.Diagnostics;
@@ -15,9 +16,10 @@ using Microsoft.AspNetCore.RateLimiting;
 
 var seedLocalRoles = args.Contains("--seed-local");
 var seedDemoVocabulary = args.Contains("--seed-demo-vocabulary");
-if (seedLocalRoles && seedDemoVocabulary)
+var seedDemoCurriculum = args.Contains("--seed-demo-curriculum");
+if (new[] { seedLocalRoles, seedDemoVocabulary, seedDemoCurriculum }.Count(enabled => enabled) > 1)
     throw new InvalidOperationException("Run one local seed command at a time.");
-var builder = WebApplication.CreateBuilder(args.Where(a => a is not ("--seed-local" or "--seed-demo-vocabulary")).ToArray());
+var builder = WebApplication.CreateBuilder(args.Where(a => a is not ("--seed-local" or "--seed-demo-vocabulary" or "--seed-demo-curriculum")).ToArray());
 builder.Services.AddInfrastructure(builder.Configuration, builder.Environment);
 builder.Services.AddAuthorization();
 builder.Services.AddProblemDetails();
@@ -61,6 +63,11 @@ var app = builder.Build();
 if (seedDemoVocabulary)
 {
     await LocalDemoVocabulary.SeedAsync(app.Services);
+    return;
+}
+if (seedDemoCurriculum)
+{
+    await LocalDemoCurriculum.SeedAsync(app.Services, builder.Configuration);
     return;
 }
 if (seedLocalRoles)
@@ -219,6 +226,28 @@ progress.MapGet("/{id:guid}/lessons", async (Guid id, ClaimsPrincipal user, IIde
 progress.MapGet("/{id:guid}/activity", async (Guid id, ClaimsPrincipal user, IIdentityAccess identity,
     ProgressUseCases useCases, CancellationToken ct, int page = 1, int pageSize = ProgressUseCases.DefaultPageSize) =>
     await useCases.ActivityAsync(await GetActor(user, identity, ct), id, page, pageSize, ct));
+var curricula = api.MapGroup("/curricula").RequireAuthorization();
+curricula.AddEndpointFilter(async (context, next) =>
+{
+    context.HttpContext.Response.Headers.CacheControl = "no-store";
+    return await next(context);
+});
+curricula.MapGet("", async (string? level, int? page, ClaimsPrincipal user, IIdentityAccess identity,
+    CurriculumUseCases useCases, CancellationToken ct) =>
+    await useCases.ListAsync(await GetActor(user, identity, ct), level, page ?? 1, ct));
+curricula.MapGet("/{versionId:guid}", async (Guid versionId, Guid? chapter, ClaimsPrincipal user, IIdentityAccess identity,
+    CurriculumUseCases useCases, CancellationToken ct) =>
+    await useCases.DetailAsync(await GetActor(user, identity, ct), versionId, chapter, ct));
+curricula.MapGet("/{versionId:guid}/chapters/{chapterId:guid}/items/{itemId:guid}/launch",
+    async (Guid versionId, Guid chapterId, Guid itemId, ClaimsPrincipal user, IIdentityAccess identity,
+        CurriculumUseCases useCases, CancellationToken ct) =>
+        await useCases.ResolveLaunchAsync(await GetActor(user, identity, ct), versionId, chapterId, itemId, ct));
+api.MapPost("/curriculum-enrollments", async (PathSelectionInput input, HttpContext context, ClaimsPrincipal user,
+    IIdentityAccess identity, CurriculumUseCases useCases, CancellationToken ct) =>
+{
+    context.Response.Headers.CacheControl = "no-store";
+    return await useCases.SelectAsync(await GetActor(user, identity, ct), input.VersionId, input.ExpectedAccountId, input.ExpectedSelectionId, ct);
+}).RequireAuthorization();
 var vocabulary = api.MapGroup("/vocabulary").RequireAuthorization();
 vocabulary.MapGet("/entries", async (HttpContext context, string? q, int? page, ClaimsPrincipal user, IIdentityAccess identity, VocabularyUseCases useCases, CancellationToken ct) =>
 {
@@ -352,6 +381,7 @@ static async Task<Actor> GetActor(ClaimsPrincipal principal, IIdentityAccess ide
 record Credentials(string Email, string Password, bool RememberMe = false);
 record ForgotPasswordInput(string? Email);
 record EnrollInput(Guid CourseVersionId, Guid? ExpectedAccountId = null);
+record PathSelectionInput(Guid VersionId, Guid ExpectedAccountId, Guid? ExpectedSelectionId);
 record StartSessionInput(Guid EnrollmentId, Guid LessonId, string Mode, string RequestKey, bool ForceNew);
 record SubmitAnswerInput(Guid ExerciseId, Guid Revision, string RequestKey, JsonElement Answer);
 record LearningCommandInput(Guid Revision, string RequestKey);

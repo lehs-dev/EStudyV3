@@ -61,6 +61,8 @@ dotnet run --project src/EStudy.Api --configuration Release --no-build --launch-
 
 Để thử kho từ và SRS với nội dung tự biên soạn, dùng database Development riêng và lệnh `--seed-demo-vocabulary`. [Dữ liệu mẫu và hướng dẫn chạy](docs/delivery/demo-vocabulary.md)
 
+Để tạo lộ trình demo từ các bài đã xuất bản, dùng `--seed-demo-curriculum` sau khi seed bộ từ và xác nhận các ID của lesson đã duyệt. [Dữ liệu mẫu và hướng dẫn chạy](docs/delivery/ucx01-curriculum.md#dữ-liệu-demo-development)
+
 ### 4. Kiểm thử HTTP M0
 
 Kiểm thử cần Python 3.9 trở lên. Từ thư mục gốc, chạy `dotnet tool restore`, build Release và áp dụng toàn bộ migrations vào cơ sở dữ liệu SQL Server local mới có tên bắt đầu bằng `EStudyM0`, chẳng hạn `EStudyM0Workflow`. Trỏ `ConnectionStrings__StudyDb` đến cơ sở dữ liệu đó. Kiểm thử khởi động API Development trên loopback và tạo các tài khoản, role và course mẫu.
