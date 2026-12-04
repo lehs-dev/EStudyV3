@@ -66,7 +66,10 @@ public sealed class TeacherPublicProfile
     public void Hide(Guid expected, Guid next)
     {
         Check(expected, next);
-        if (VisibleEpoch is null) throw Conflict();
+        if (VisibleEpoch is null && Status != TeacherProfileStatus.Pending) throw Conflict();
+        // Hiding is also withdrawal of any pending public submission. A stale
+        // reviewer cannot inadvertently republish after the teacher hides.
+        if (Status == TeacherProfileStatus.Pending) { Status = TeacherProfileStatus.Draft; SubmittedAt = null; }
         VisibleEpoch = null; Revision = next;
     }
 

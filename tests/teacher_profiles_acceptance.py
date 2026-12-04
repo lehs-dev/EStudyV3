@@ -10,7 +10,7 @@ from uuid import uuid4
 
 import m0_workflow as m0
 import teacher_partnership_acceptance as partnership
-from admin_mfa_acceptance import fresh, start, verify, clone, URL
+from admin_mfa_acceptance import fresh, start, verify, clone, totp, URL
 from m0_workflow import Session, require_isolated_db
 from teacher_partnership_acceptance import PASSWORD, PART, decision, teacher_login
 from tp02_teacher_application import ME, QUEUE, body
@@ -115,7 +115,11 @@ def verify_http(db, data, tid, username):
     assert rejected["status"] == "Rejected" and check_public(guest, rejected, True) == original
     approved = publish(teacher, admin, tid, uid, rejected, "Revised Tutor")
     assert check_public(guest, approved, True)["displayName"] == "Revised Tutor"
-    hidden = teacher.post(OWN + "/hide", command(tid, approved))
+    draft = teacher.post(OWN, form(tid, approved["revision"], "Withdrawn Tutor"))
+    pending = teacher.post(OWN + "/submit", command(tid, draft))
+    hidden = teacher.post(OWN + "/hide", command(tid, pending))
+    assert hidden["status"] == "Draft"
+    decide(admin, uid, pending, status=H.CONFLICT)
     check_public(guest, hidden, False)
     approved = publish(teacher, admin, tid, uid, hidden)
     # Foreign Teacher has its own independent provisioned account and cannot edit the target.
@@ -156,6 +160,27 @@ def verify_http(db, data, tid, username):
     check_public(guest, approved, False)
     approved = publish(teacher, admin, tid, uid, teacher.request(OWN))
     check_public(guest, approved, True)
+    # A linked Learner with actual Admin MFA and review/scope grants must still be denied.
+    # This negative-only SQL fixture represents a legacy admin role; protected delegation is not exposed.
+    linked_role = str(uuid4())
+    db(f"""
+        INSERT dbo.AspNetRoles(Id,Name,NormalizedName,ConcurrencyStamp) VALUES ('{linked_role}','LinkedReviewFixture','LINKEDREVIEWFIXTURE',NEWID());
+        INSERT dbo.AspNetRoleClaims(RoleId,ClaimType,ClaimValue) VALUES ('{linked_role}','permission','admin.access');
+        INSERT [identity].GovernedRoleGrants(RoleId,PermissionCode,GrantedBy,GrantedAt) VALUES ('{linked_role}','teachers.profiles.review','{uid}',SYSUTCDATETIME());
+        INSERT dbo.AspNetUserRoles(UserId,RoleId) VALUES ('{owner}','{linked_role}');
+        IF EXISTS (SELECT 1 FROM [identity].AccountGovernanceStates WHERE UserId='{owner}')
+          UPDATE [identity].AccountGovernanceStates SET AuthorizationEpoch=AuthorizationEpoch+1,AllTeachers=1 WHERE UserId='{owner}';
+        ELSE INSERT [identity].AccountGovernanceStates(UserId,AuthorizationEpoch,AllLearners,AllTeachers) VALUES ('{owner}',1,0,1);
+    """)
+    linked = fresh(login)
+    ch = start(linked, owner, "Enroll", login["password"])
+    verify(linked, owner, ch, totp(ch["setupKey"]))
+    draft = teacher.post(OWN, form(tid, approved["revision"], "Linked Tutor"))
+    pending_linked = teacher.post(OWN + "/submit", command(tid, draft))
+    assert not any(x["id"] == pending_linked["id"] for x in linked.request(REVIEW)["items"])
+    linked.request(REVIEW + "/" + pending_linked["id"], H.NOT_FOUND)
+    decide(linked, owner, pending_linked, status=H.NOT_FOUND)
+    decide(admin, uid, pending_linked, "Return")
     # Prepare a fresh profile review for browser Admin flow.
     pending = foreign.post(OWN, form(foreign_id, None, "Browser Tutor"))
     pending = foreign.post(OWN + "/submit", command(foreign_id, pending))

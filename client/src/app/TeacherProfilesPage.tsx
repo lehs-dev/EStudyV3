@@ -70,7 +70,7 @@ export function TeacherProfileEditor({ accountId }: { accountId: string }) {
         <button disabled={busy}>Lưu bản nháp</button>
       </form>}
       {profile?.status === 'Draft' && <button disabled={busy} onClick={() => void mutate(ownPath + '/submit', { expectedAccountId: accountId, expectedRevision: profile.revision })}>Gửi duyệt hồ sơ</button>}
-      {profile?.visible && <button className="secondary" disabled={busy} onClick={() => void mutate(ownPath + '/hide', { expectedAccountId: accountId, expectedRevision: profile.revision })}>Ẩn hồ sơ công khai</button>}
+      {profile && (profile.visible || profile.status === 'Pending') && <button className="secondary" disabled={busy} onClick={() => void mutate(ownPath + '/hide', { expectedAccountId: accountId, expectedRevision: profile.revision })}>Ẩn hồ sơ công khai</button>}
     </>}
   </section>;
 }

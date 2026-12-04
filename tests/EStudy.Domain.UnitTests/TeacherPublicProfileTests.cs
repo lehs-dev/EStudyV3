@@ -36,6 +36,20 @@ public sealed class TeacherPublicProfileTests
     }
 
     [Fact]
+    public void HideWithdrawsPendingSubmissionAndRejectsStaleApproval()
+    {
+        var p = Draft();
+        var now = DateTimeOffset.UnixEpoch;
+        p.Submit(p.Revision, Guid.NewGuid(), now);
+        var pending = p.Revision;
+        p.Hide(pending, Guid.NewGuid());
+        Assert.Equal(TeacherProfileStatus.Draft, p.Status);
+        Assert.Null(p.VisibleEpoch);
+        Assert.Throws<DomainException>(() => p.Decide(pending, Guid.NewGuid(), Guid.NewGuid(),
+            TeacherProfileStatus.Approved, "Late review", 1, now));
+    }
+
+    [Fact]
     public void InvalidInputAndStaleRevisionDoNotChangeDraft()
     {
         var p = Draft(); var revision = p.Revision;
