@@ -257,6 +257,13 @@ api.MapGet("/leaderboard", async (string? period, int? page, HttpContext http, C
     return await useCases.GetAsync(await GetActor(user, identity, ct), period, page ?? 1, ct);
 }).RequireAuthorization();
 
+api.MapPost("/study-day/check-in", async (HttpContext context, ClaimsPrincipal user, IIdentityAccess identity,
+    StudyDayCheckInInput input, StudyDayCheckInUseCases useCases, CancellationToken ct) =>
+{
+    context.Response.Headers.CacheControl = "no-store";
+    return await useCases.CheckInAsync(await GetActor(user, identity, ct), input, ct);
+}).RequireAuthorization();
+
 api.MapGet("/learner-home", async (HttpContext context, ClaimsPrincipal user, IIdentityAccess identity,
     LearnerHomeUseCases useCases, CancellationToken ct) =>
 {

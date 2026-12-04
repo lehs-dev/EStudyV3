@@ -85,6 +85,22 @@ public sealed class StudyTimeTests
     }
 
     [Fact]
+    public void CheckInIsAnIndependentIdempotentFactWithinPinnedDay()
+    {
+        var at = new DateTimeOffset(2026, 12, 4, 6, 0, 0, TimeSpan.Zero);
+        var day = new StudyDay(Guid.NewGuid(), Guid.NewGuid(), StudyDayWindow.Pin(at, TimeZoneInfo.Utc, 15));
+        day.CheckIn(at);
+        day.CheckIn(at.AddMinutes(1));
+        Assert.Equal(at, day.CheckedInAt);
+        Assert.Equal(0L, day.ActiveTicks);
+        Assert.Null(day.GoalReachedAt);
+        Assert.Null(day.QualifiedAt);
+        Assert.Empty(day.Intervals);
+        Assert.Throws<DomainException>(() => day.CheckIn(day.EndUtc));
+        Assert.Equal(at, day.CheckedInAt);
+    }
+
+    [Fact]
     public void StreakCountsEachQualifiedDateOnceAndStopsAtGap()
     {
         var today = new DateOnly(2026, 12, 4);

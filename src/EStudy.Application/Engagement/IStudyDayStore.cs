@@ -17,5 +17,10 @@ public interface IStudyDayQueries
     Task<StudyDaySummary> CurrentAsync(Guid learnerId, DateTimeOffset at, CancellationToken ct);
 }
 
+public interface IStudyDayCheckIn
+{
+    Task<StudyDaySummary> CheckInAsync(Guid learnerId, DateOnly expectedDate, DateTimeOffset at, CancellationToken ct);
+}
+
 public sealed record StudyDaySummary(DateOnly Date, string TimeZoneId, int GoalMinutes, long ActiveSeconds,
-    bool GoalReached, bool Qualified, int StreakDays);
+    bool GoalReached, bool Qualified, int StreakDays, DateTimeOffset? CheckedInAt = null);

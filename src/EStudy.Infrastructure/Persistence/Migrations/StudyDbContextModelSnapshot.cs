@@ -699,6 +699,9 @@ namespace EStudy.Infrastructure.Persistence.Migrations
                     b.Property<long>("ActiveTicks")
                         .HasColumnType("bigint");
 
+                    b.Property<DateTimeOffset?>("CheckedInAt")
+                        .HasColumnType("datetimeoffset");
+
                     b.Property<DateOnly>("Date")
                         .HasColumnType("date");
 
@@ -744,6 +747,8 @@ namespace EStudy.Infrastructure.Persistence.Migrations
 
                     b.ToTable("StudyDays", "engagement", t =>
                         {
+                            t.HasCheckConstraint("CK_StudyDays_CheckIn", "[CheckedInAt] IS NULL OR ([CheckedInAt] >= [StartUtc] AND [CheckedInAt] < [EndUtc] AND DATEPART(TZOFFSET, [CheckedInAt]) = 0)");
+
                             t.HasCheckConstraint("CK_StudyDays_Goal", "[GoalMinutes] BETWEEN 5 AND 180 AND [ActiveTicks] >= 0 AND\n(([GoalReachedAt] IS NULL AND [ActiveTicks] < CAST([GoalMinutes] AS bigint) * 600000000) OR\n([GoalReachedAt] IS NOT NULL AND DATEPART(TZOFFSET, [GoalReachedAt]) = 0\n    AND [ActiveTicks] >= CAST([GoalMinutes] AS bigint) * 600000000))");
 
                             t.HasCheckConstraint("CK_StudyDays_Qualification", "([QualifiedAt] IS NULL AND [QualifyingSessionId] IS NULL AND [QualifyingReviewLogId] IS NULL)\nOR ([QualifiedAt] IS NOT NULL AND [QualifiedAt] >= [StartUtc] AND [QualifiedAt] < [EndUtc]\n    AND DATEPART(TZOFFSET, [QualifiedAt]) = 0 AND\n    (([QualifyingSessionId] IS NULL AND [QualifyingReviewLogId] IS NOT NULL) OR\n    ([QualifyingSessionId] IS NOT NULL AND [QualifyingReviewLogId] IS NULL)))");

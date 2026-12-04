@@ -101,6 +101,8 @@ public static class DependencyInjection
         services.AddScoped<LearningProfileUseCases>();
         services.AddScoped<StudyDayStore>();
         services.AddScoped<IStudyDayQueries>(s => s.GetRequiredService<StudyDayStore>());
+        services.AddScoped<IStudyDayCheckIn>(s => s.GetRequiredService<StudyDayStore>());
+        services.AddScoped<StudyDayCheckInUseCases>();
         services.AddScoped<IStudyActivityCommit>(s => s.GetRequiredService<StudyDayStore>());
         services.AddScoped<IStudyPreferenceCommit>(s => s.GetRequiredService<StudyDayStore>());
         services.AddSingleton<ITimeZoneCatalogue, IanaTimeZoneCatalogue>();

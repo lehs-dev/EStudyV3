@@ -298,6 +298,63 @@ def verify_study_day(execute, url, courses):
     return learner
 
 
+def verify_check_in(execute, url):
+    learner, _ = account(url)
+    other, _ = account(url)
+    learner_id = UUID(learner.request("/auth/me")["id"])
+    other_id = UUID(other.request("/auth/me")["id"])
+    zone = "UTC" if datetime.now(ZoneInfo("UTC")).hour not in (0, 23) else "Asia/Ho_Chi_Minh"
+    profile = learner.post("/profile/me", profile_input(learner, timeZoneId=zone, dailyMinutes=15))["profile"]
+    complete_profile(other)
+    before = learner.request("/learner-home")
+    day = before["studyDay"]
+    route = "/study-day/check-in"
+    body = {"expectedAccountId": str(learner_id), "expectedDate": day["date"]}
+    assert day["checkedInAt"] is None
+    learner.request(route, H.BAD_REQUEST, body)
+    Session(url).request(route, (H.UNAUTHORIZED, H.BAD_REQUEST), body)
+    other.post(route, body, H.CONFLICT, code="engagement.account_changed")
+    learner.post(route, {**body, "expectedDate": "2000-01-01"}, H.CONFLICT, code="engagement.study_day_changed")
+    execute(f"IF EXISTS (SELECT 1 FROM engagement.StudyDays WHERE LearnerId='{learner_id}') THROW 51000, 'Read or stale request pinned a day.', 1;")
+    execute(f"ALTER TABLE engagement.StudyDays ADD CONSTRAINT CK_E2E20_RejectCheckIn CHECK (LearnerId <> '{learner_id}' OR CheckedInAt IS NULL);")
+    try:
+        learner.post(route, body, H.INTERNAL_SERVER_ERROR)
+        assert learner.request("/learner-home") == before
+        execute(f"IF EXISTS (SELECT 1 FROM engagement.StudyDays WHERE LearnerId='{learner_id}') THROW 51000, 'Failed check-in pinned a day.', 1;")
+    finally:
+        execute("ALTER TABLE engagement.StudyDays DROP CONSTRAINT CK_E2E20_RejectCheckIn;")
+    ready = Barrier(2, timeout=15)
+
+    def mark(_):
+        client = Session(url)
+        for cookie in learner.cookies:
+            client.cookies.set_cookie(copy(cookie))
+        csrf = client.csrf()
+        ready.wait()
+        return client.request(route, H.OK, body, csrf)
+
+    with ThreadPoolExecutor(max_workers=2) as workers:
+        first, second = workers.map(mark, range(2))
+    assert first == second == learner.post(route, body)
+    checked = first["studyDay"]
+    assert first["accountId"] == str(learner_id) and checked["checkedInAt"]
+    assert checked == {**day, "checkedInAt": checked["checkedInAt"]}
+    after = learner.request("/learner-home")
+    assert after == {**before, "studyDay": checked}
+    assert other.request("/learner-home")["studyDay"]["checkedInAt"] is None
+    learner.post("/profile/me", profile_input(learner, timeZoneId="Asia/Ho_Chi_Minh" if zone == "UTC" else "UTC", dailyMinutes=20, revision=profile["revision"]))
+    assert learner.request("/learner-home")["studyDay"] == checked
+    execute(f"""
+        IF (SELECT COUNT(*) FROM engagement.StudyDays WHERE LearnerId='{learner_id}' AND CheckedInAt IS NOT NULL AND ActiveTicks=0 AND QualifiedAt IS NULL AND GoalReachedAt IS NULL) <> 1
+            THROW 51000, 'Check-in fact is not independent and unique.', 1;
+        IF EXISTS (SELECT 1 FROM engagement.XpLedger WHERE LearnerId='{learner_id}')
+            OR EXISTS (SELECT 1 FROM engagement.StudyDayIntervals i JOIN engagement.StudyDays d ON d.Id=i.StudyDayId WHERE d.LearnerId='{learner_id}')
+            OR EXISTS (SELECT 1 FROM engagement.StudyDays WHERE LearnerId='{other_id}' AND CheckedInAt IS NOT NULL)
+            THROW 51000, 'Check-in created XP, activity or foreign fact.', 1;
+    """)
+    print("PASS UC-15 check-in SQL/HTTP: concurrent replay, CSRF, isolation, stale date, atomic rollback and pinned day; no XP/time/streak", flush=True)
+
+
 def verify_pinning(execute, guest, learner, other, author, reviewer, publisher, identities, a1, a2, enrollment, history):
     contender, _ = account(learner.url)
     complete_profile(contender)
@@ -490,6 +547,33 @@ def verify_goal_browser(browser, base, learner, width, screenshots):
     print(f"PASS Study Day Chromium {width}px: pinned goal, active time, XP and streak", flush=True)
 
 
+def verify_check_in_browser(browser, base, learner, width):
+    from playwright.sync_api import expect
+
+    context = browser.new_context(viewport={"width": width, "height": 900})
+    try:
+        attach_cookies(context, learner, base)
+        page = context.new_page()
+        page.goto(base + "/learn/home")
+        button = page.get_by_role("button", name="Điểm danh hôm nay", exact=True)
+        expect(button).to_be_enabled()
+        with page.expect_response(lambda response: request_at(response, "POST", "/study-day/check-in")) as sent:
+            button.click()
+        assert sent.value.ok
+        assert "no-store" in sent.value.headers.get("cache-control", "")
+        day = sent.value.json()["studyDay"]
+        assert day["checkedInAt"] and not day["qualified"] and day["activeSeconds"] == day["streakDays"] == 0
+        expect(page.get_by_role("button", name="Đã điểm danh hôm nay", exact=True)).to_be_disabled()
+        expect(page.get_by_text("0 XP đã ghi nhận", exact=True)).to_be_visible()
+        page.reload()
+        expect(page.get_by_role("button", name="Đã điểm danh hôm nay", exact=True)).to_be_disabled()
+        expect(page.get_by_text("Chuỗi học tập · 0 ngày", exact=True)).to_be_visible()
+        assert page.evaluate("document.documentElement.scrollWidth <= window.innerWidth + 1")
+    finally:
+        context.close()
+    print(f"PASS UC-15 check-in Chromium actual API {width}px: persist and reload; no XP/streak", flush=True)
+
+
 def run_browser(args, a1, non_grammar, goal_learner):
     from playwright.sync_api import sync_playwright
     from uc10_vocabulary import run_vite
@@ -503,6 +587,9 @@ def run_browser(args, a1, non_grammar, goal_learner):
                 complete_profile(learner)
                 verify_browser(browser, base, learner, a1, non_grammar, width, args.screenshot_dir)
                 verify_goal_browser(browser, base, goal_learner, width, args.screenshot_dir)
+                check_in_learner, _ = account(args.api_url)
+                complete_profile(check_in_learner)
+                verify_check_in_browser(browser, base, check_in_learner, width)
         finally:
             browser.close()
 
@@ -549,6 +636,7 @@ def main():
             other, _ = account(args.api_url)
             enrollment, history = verify_http(guest, learner, other, a1, execute)
             goal_learner = verify_study_day(execute, args.api_url, (a1, a2))
+            verify_check_in(execute, args.api_url)
             if not args.http_only:
                 run_browser(args, a1, non_grammar, goal_learner)
             verify_pinning(execute, guest, learner, other, author, reviewer, publisher, identities, a1, a2, enrollment, history)

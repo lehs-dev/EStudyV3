@@ -14,7 +14,7 @@ type LearnerHome = {
   pathSelection: { curriculumVersionId: string } | null;
   recentEnrollments: ProgressEnrollment[];
   totalXp: number;
-  studyDay: { goalMinutes: number; activeSeconds: number; goalReached: boolean; streakDays: number };
+  studyDay: { date: string; goalMinutes: number; activeSeconds: number; goalReached: boolean; streakDays: number; checkedInAt: string | null };
 };
 
 const modules = [
@@ -34,6 +34,9 @@ export function LearnerHomePage({ accountId, profile, refreshKey, onNavigate, on
   const [summary, setSummary] = useState<LearnerHome | null>(null);
   const [error, setError] = useState(false);
   const [reload, setReload] = useState(0);
+  const [checkingIn, setCheckingIn] = useState(false);
+  const [checkInError, setCheckInError] = useState(false);
+  const checkInRequest = useRef<AbortController | null>(null);
   const heading = useRef<HTMLHeadingElement>(null);
   const unauthorized = useRef(onUnauthorized);
   unauthorized.current = onUnauthorized;
@@ -41,7 +44,7 @@ export function LearnerHomePage({ accountId, profile, refreshKey, onNavigate, on
   useEffect(() => { heading.current?.focus(); }, []);
   useEffect(() => {
     const request = new AbortController();
-    setSummary(null); setError(false);
+    setSummary(null); setError(false); setCheckingIn(false); setCheckInError(false);
     void api<LearnerHome>('/learner-home', undefined, request.signal).then(value => {
       if (request.signal.aborted) return;
       if (value.accountId !== accountId) { unauthorized.current(); return; }
@@ -51,8 +54,30 @@ export function LearnerHomePage({ accountId, profile, refreshKey, onNavigate, on
       if (failure instanceof ApiError && failure.status === 401) unauthorized.current();
       else setError(true);
     });
-    return () => request.abort();
+    return () => { request.abort(); checkInRequest.current?.abort(); checkInRequest.current = null; };
   }, [accountId, refreshKey, reload]);
+
+  async function checkIn() {
+    if (!summary?.studyDay.date || summary.studyDay.checkedInAt || checkInRequest.current) return;
+    const request = new AbortController();
+    checkInRequest.current = request;
+    setCheckingIn(true); setCheckInError(false);
+    try {
+      const value = await api<{ accountId: string; studyDay: LearnerHome['studyDay'] }>('/study-day/check-in',
+        { expectedAccountId: accountId, expectedDate: summary.studyDay.date }, request.signal);
+      if (request.signal.aborted) return;
+      if (value.accountId !== accountId) { unauthorized.current(); return; }
+      setSummary(previous => previous && previous.accountId === accountId && previous.studyDay.date === value.studyDay.date
+        ? { ...previous, studyDay: value.studyDay } : previous);
+    } catch (failure) {
+      if (request.signal.aborted) return;
+      if (failure instanceof ApiError && (failure.status === 401 || failure.status === 403)) unauthorized.current();
+      else if (failure instanceof ApiError && failure.status === 409) setReload(value => value + 1);
+      else setCheckInError(true);
+    } finally {
+      if (checkInRequest.current === request) { checkInRequest.current = null; setCheckingIn(false); }
+    }
+  }
 
   return <section className="learner-home" aria-labelledby="learner-home-title">
     <div className="hero">
@@ -76,6 +101,13 @@ export function LearnerHomePage({ accountId, profile, refreshKey, onNavigate, on
           <progress aria-label="Tiến độ mục tiêu hôm nay" value={Math.min(summary.studyDay.activeSeconds, summary.studyDay.goalMinutes * 60)} max={summary.studyDay.goalMinutes * 60} />
           {summary.studyDay.goalReached && <p>Đã đạt mục tiêu hôm nay.</p>}
           <p>Chuỗi học tập · {summary.studyDay.streakDays} ngày</p>
+          {summary.studyDay.date && <div>
+            <button type="button" disabled={checkingIn || !!summary.studyDay.checkedInAt} onClick={() => void checkIn()}>
+              {summary.studyDay.checkedInAt ? 'Đã điểm danh hôm nay' : checkingIn ? 'Đang điểm danh…' : 'Điểm danh hôm nay'}
+            </button>
+            <p>Điểm danh không cộng XP, thời gian học hoặc chuỗi học tập.</p>
+            {checkInError && <p role="alert">Không thể điểm danh. Vui lòng thử lại.</p>}
+          </div>}
         </article>
         <article className="panel">
           <h2>Tiếp tục học</h2>

@@ -30,11 +30,20 @@ public sealed class StudyDay
     public DateTimeOffset EndUtc { get; private set; }
     public long ActiveTicks { get; private set; }
     public DateTimeOffset? GoalReachedAt { get; private set; }
+    public DateTimeOffset? CheckedInAt { get; private set; }
     public DateTimeOffset? QualifiedAt { get; private set; }
     public Guid? QualifyingSessionId { get; private set; }
     public Guid? QualifyingReviewLogId { get; private set; }
     public IReadOnlyCollection<StudyDayInterval> Intervals => _intervals.AsReadOnly();
     public StudyDayWindow Window => new(Date, TimeZoneId, GoalMinutes, StartUtc, EndUtc);
+
+    // Explicit check-in is a separate fact: never qualifies the day, adds time or grants XP.
+    public void CheckIn(DateTimeOffset at)
+    {
+        if (!Window.Contains(at))
+            throw new DomainException("engagement.invalid_check_in", "Check-in must be within the pinned study day.");
+        CheckedInAt ??= at.ToUniversalTime();
+    }
 
     public bool Observe(Guid intervalId, ObservedStudyInterval interval, DateTimeOffset at)
     {

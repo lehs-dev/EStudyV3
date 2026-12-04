@@ -8,7 +8,7 @@ using Microsoft.EntityFrameworkCore.Storage;
 namespace EStudy.Infrastructure.Persistence;
 
 internal sealed class StudyDayStore(StudyDbContext db, IUnitOfWork unitOfWork)
-    : IStudyDayQueries, IStudyActivityCommit, IStudyPreferenceCommit
+    : IStudyDayQueries, IStudyActivityCommit, IStudyPreferenceCommit, IStudyDayCheckIn
 {
     private DbSet<StudyDay> Days => db.Set<StudyDay>();
 
@@ -87,6 +87,19 @@ internal sealed class StudyDayStore(StudyDbContext db, IUnitOfWork unitOfWork)
         return day;
     }
 
+    public async Task<StudyDaySummary> CheckInAsync(Guid learnerId, DateOnly expectedDate, DateTimeOffset at, CancellationToken ct)
+    {
+        await using var transaction = await BeginAsync(learnerId, ct);
+        var day = await StageDayAsync(learnerId, at, ct);
+        if (day.Date != expectedDate)
+            throw new UseCaseException(409, "engagement.study_day_changed", "Study day changed. Refresh and retry.");
+        day.CheckIn(at);
+        await unitOfWork.CommitAsync(ct);
+        var result = await CurrentAsync(learnerId, at, ct);
+        await transaction.CommitAsync(ct);
+        return result;
+    }
+
     public async Task<StudyDaySummary> CurrentAsync(Guid learnerId, DateTimeOffset at, CancellationToken ct)
     {
         var owned = Days.AsNoTracking().Where(day => day.LearnerId == learnerId);
@@ -100,7 +113,7 @@ internal sealed class StudyDayStore(StudyDbContext db, IUnitOfWork unitOfWork)
             .Select(day => day.Date).ToListAsync(ct);
         return new(window.Date, window.TimeZoneId, window.GoalMinutes,
             (current?.ActiveTicks ?? 0) / TimeSpan.TicksPerSecond, current?.GoalReachedAt is not null,
-            qualified, Streak.CountEndingOn(dates, endDate));
+            qualified, Streak.CountEndingOn(dates, endDate), current?.CheckedInAt);
     }
 
     private async Task<StudyDayWindow> PinAsync(Guid learnerId, DateTimeOffset at, StudyDay? previous, CancellationToken ct)
