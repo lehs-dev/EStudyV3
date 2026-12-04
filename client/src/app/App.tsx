@@ -12,6 +12,7 @@ import { GovernancePage } from './GovernancePage';
 import { EngagementModerationPage } from './EngagementModerationPage';
 import { AdminTakedownPage } from './AdminTakedownPage';
 import { RoleInventoryPage } from './RoleInventoryPage';
+import { TeacherWorkspacePage, TeacherRecoveryConfirmPage } from './TeacherPartnershipPage';
 import { TeacherApplicationSettings, TeacherApplicationQueue } from './TeacherApplicationPage';
 import { VocabularyPage } from './VocabularyPage';
 import { isVocabularyCollectionsPath, VocabularyCollectionPage, vocabularyCollectionsPath } from './VocabularyCollectionPage';
@@ -29,7 +30,7 @@ import type { ActivityAnswer } from '../shared/ActivityRenderer';
 import { DraftPreview } from './DraftPreview';
 import type { PreviewTarget } from './DraftPreview';
 import type { Actor, AnswerResult, AssistanceResult, Course, CourseBlock, CourseLesson, CourseSection, CatalogItem, CatalogPage, CoursePreview, Enrollment, Session, SessionActivity, SessionMode } from '../shared/api';
-type Space = 'learn' | 'studio' | 'admin' | 'roles' | 'takedown' | 'teacher-applications' | 'mfa' | 'governance' | 'moderation';
+type Space = 'learn' | 'studio' | 'admin' | 'roles' | 'takedown' | 'teacher-applications' | 'mfa' | 'governance' | 'moderation' | 'teacher';
 const progressPath = '/learn/progress';
 const vocabularyPath = '/learn/vocabulary';
 const dictionaryPath = '/learn/dictionary';
@@ -60,6 +61,7 @@ const message = (e: unknown) => e instanceof Error ? e.message : 'Có lỗi xả
 export function App() {
   switch (window.location.pathname) {
     case '/confirm-email': return <AuthPage mode="confirm-email" />;
+    case '/teacher-recovery-email': return <TeacherRecoveryConfirmPage />;
     case '/reset-password': return <AuthPage mode="reset-password" />;
     default: return <Workspace />;
   }
@@ -171,11 +173,11 @@ function CourseSections({ course, busy, mutate, onPreview }: { course: Course; b
 function Workspace() {
   const [authMode, setAuthMode] = useState<ModalMode | null>(() => {
     const route = window.location.pathname.slice(1);
-    return route === 'login' || route === 'register' || route === 'forgot-password' || route === 'resend-confirmation' ? route : null;
+    return route === 'teacher-login' || route === 'login' || route === 'register' || route === 'forgot-password' || route === 'resend-confirmation' ? route : null;
   });
   const closeAuth = () => {
     setAuthMode(null);
-    if (['/login', '/register', '/forgot-password', '/resend-confirmation'].includes(window.location.pathname))
+    if (['/teacher-login', '/login', '/register', '/forgot-password', '/resend-confirmation'].includes(window.location.pathname))
       window.history.replaceState(null, '', '/');
   };
   // A form can unmount while fetch is still able to apply Set-Cookie. Never
@@ -277,10 +279,11 @@ function Workspace() {
   // Chủ đề đã chọn thuộc về tài khoản đang đăng nhập: đổi tài khoản thì
   // reset, để tài khoản mới không gửi nhầm chủ đề của tài khoản cũ.
   const actorId = actor?.id;
+  const isTeacher = actor?.accountKind === 'Teacher';
   const currentProfile = profile?.accountId === actorId ? profile : null;
   const profileReady = !!currentProfile?.profile;
   // First login suggests onboarding; explicit catalog navigation remains available.
-  const showProfile = space === 'learn' && !!actor && (settings || (!profileReady && browseAccount !== actorId));
+  const showProfile = !isTeacher && space === 'learn' && !!actor && (settings || (!profileReady && browseAccount !== actorId));
   useEffect(() => {
     setSelectedTopics([]); setDraftPreview(null); setModeConflict(null); sessionKeys.current.clear();
   }, [actorId]);
@@ -309,6 +312,7 @@ function Workspace() {
       const current = await api<Actor>('/auth/me');
       if (id === latestActor.current) {
         if (currentActorId.current && currentActorId.current !== current.id) clearSession();
+        if (current.accountKind === 'Teacher' && currentActorId.current !== current.id) setSpace('teacher');
         currentActorId.current = current.id;
         setActor(current);
       }
@@ -331,7 +335,7 @@ function Workspace() {
   const refreshProfile = useCallback(async () => {
     const generation = ++profileGeneration.current;
     setProfile(null); setProfileError('');
-    if (!actorId) return;
+    if (!actorId || isTeacher) return;
     try {
       const value = await api<ProfileView>('/profile/me');
       if (generation !== profileGeneration.current) return;
@@ -342,7 +346,7 @@ function Workspace() {
       if (e instanceof ApiError && e.status === 401) clearSession();
       else setProfileError(message(e));
     }
-  }, [actorId, clearSession]);
+  }, [actorId, clearSession, isTeacher]);
   useEffect(() => { void refreshProfile(); return () => { profileGeneration.current++; }; }, [refreshProfile, profileEpoch]);
   const saveGeneration = profileGeneration.current;
   const profileUnauthorized = useCallback(() => {
@@ -355,7 +359,7 @@ function Workspace() {
     setLoginPending(true); setLoginError('');
     latestActor.current++;
     try {
-      await api('/auth/login', input);
+      await api('username' in input ? '/auth/teacher-login' : '/auth/login', input);
       clearSession();
       authChannel.current?.postMessage('changed');
       // Keep the lock through /me, so the cookie and displayed actor agree.
@@ -392,7 +396,7 @@ function Workspace() {
     const id = ++latestRefresh.current;
     setLoading(true);
     try {
-      if (space === 'learn') await refreshCatalog();
+      if (space === 'learn' && !isTeacher) await refreshCatalog();
       else if (space === 'admin' || space === 'takedown') setAdminRefresh(v => v + 1);
       else if (space === 'studio') {
         const rows = await api<Course[]>('/studio/courses');
@@ -660,6 +664,7 @@ function Workspace() {
   const applySearch = (event: FormEvent<HTMLFormElement>) => { event.preventDefault(); setCatalogPage(1); setSearch(searchInput.trim()); };
   const create = (event: FormEvent<HTMLFormElement>) => { event.preventDefault(); const form = new FormData(event.currentTarget); mutate('/studio/courses', { title: form.get('title'), level: form.get('level'), summary: form.get('summary') || null, objective: form.get('objective') || null, topics: selectedTopics }); };
   const select = (s: Space) => {
+    if (isTeacher && s !== 'teacher' && s !== 'studio') return;
     if (!showCatalog && s === 'learn') navigateLearning('/');
     setDraftPreview(null); setSpace(s); setSettings(false); setNotice('');
     if (s === 'learn') setBrowseAccount(actorId ?? null);
@@ -673,6 +678,8 @@ function Workspace() {
   const returnToCurriculum = session && isCurriculumDetailLocation(window.history.state?.curriculumReturn);
   return <><div className="layout">
     <aside className="sidebar"><div className="brand"><span className="logo">E</span><div>EStudy<small>Learning platform</small></div></div><nav aria-label="Không gian làm việc">
+      {isTeacher && <button className={space === 'teacher' ? 'active' : ''} onClick={() => select('teacher')}>Workspace Teacher</button>}
+      {!isTeacher && <>
       {profileReady && <LearningLink current={showHome && !showProfile} href={learnerHomePath} onNavigate={openLearningPage}>Trang chủ</LearningLink>}
       <button className={space === 'learn' && !showProfile && showCatalog ? 'active' : ''} onClick={() => select('learn')}>Khám phá học liệu</button>
       {profileReady && <button className={showProgress && !showProfile ? 'active' : ''} onClick={() => openLearningPage(progressPath)}>Tiến độ</button>}
@@ -685,7 +692,8 @@ function Workspace() {
       {profileReady && <button className={showDictionary && !showProfile ? 'active' : ''} onClick={() => openLearningPage(dictionaryPath)}>Từ điển</button>}
       {actor && <button onClick={() => { select('learn'); setSettings(true); }}>Cài đặt</button>}
       {profileReady && <LearningLink current={showLeaderboard && !showProfile} href={leaderboardPath} onNavigate={openLearningPage}>Bảng xếp hạng</LearningLink>}
-      {has('content.create') && <button className={space === 'studio' ? 'active' : ''} onClick={() => select('studio')}>Creator Studio</button>}
+      </>}
+      {has('content.create') && <button className={space === 'studio' ? 'active' : ''} onClick={() => select('studio')} >{isTeacher ? 'Teacher Studio' : 'Creator Studio'}</button>}
       {has('admin.access') && (has('engagement.xp.reverse') || has('engagement.leaderboard.exclude') || has('engagement.leaderboard.reinstate')) && <button className={space === 'moderation' ? 'active' : ''} onClick={() => select('moderation')}>Admin · Kiểm duyệt XP</button>}
       {has('admin.access') && (has('roles.manage') || has('users.suspend') || has('users.reinstate') || has('roles.assign') || has('audit.read')) && <button className={space === 'governance' ? 'active' : ''} onClick={() => select('governance')}>Admin · Quản trị hệ thống</button>}
       {has('admin.access') && <button className={space === 'mfa' ? 'active' : ''} onClick={() => select('mfa')}>Admin · Bảo mật MFA</button>}
@@ -694,15 +702,15 @@ function Workspace() {
       {has('admin.access') && has('teachers.applications.review') && <button className={space === 'teacher-applications' ? 'active' : ''} onClick={() => select('teacher-applications')}>Admin · Hồ sơ Teacher</button>}
       {has('admin.access') && has('roles.manage') && <button className={space === 'roles' ? 'active' : ''} onClick={() => select('roles')}>Admin · Role và quyền</button>}
     </nav><div className="sidefoot">Foundation / v0.1<br />Môi trường phát triển</div></aside>
-    <main><header><span className="eyebrow">{space === 'learn' ? 'LEARNING SPACE' : space === 'studio' ? 'CREATOR STUDIO' : 'ADMIN PORTAL'}</span><button className="secondary" disabled={busy || loading || loginPending} onClick={() => void run(async () => {
+    <main><header><span className="eyebrow">{space === 'learn' ? 'LEARNING SPACE' : space === 'studio' ? 'CREATOR STUDIO' : space === 'teacher' ? 'TEACHER SPACE' : 'ADMIN PORTAL'}</span><button className="secondary" disabled={busy || loading || loginPending} onClick={() => void run(async () => {
       await refreshActor();
       if (showHome) setHomeRefresh(value => value + 1); else await refresh();
     })}>Làm mới</button></header>
-      {!showHome && !showLeaderboard && space !== 'takedown' && <section className="hero"><span className="eyebrow">EStudy / {space}</span><h1>{space === 'learn' ? 'Học một chút mỗi ngày.' : space === 'studio' ? 'Tạo học liệu của riêng bạn.' : space === 'roles' ? 'Quản lý role và quyền.' : 'Đảm bảo chất lượng học liệu.'}</h1><p>{space === 'learn' ? 'Khám phá các khóa học đã được duyệt và xuất bản.' : space === 'studio' ? 'Tạo bản nháp, thêm bài và gửi kiểm duyệt.' : space === 'roles' ? 'Xem các role và quyền được hỗ trợ.' : 'Kiểm tra nội dung trước khi đưa lên catalog.'}</p></section>}
+      {!showHome && !showLeaderboard && space !== 'takedown' && space !== 'teacher' && <section className="hero"><span className="eyebrow">EStudy / {space}</span><h1>{space === 'learn' ? 'Học một chút mỗi ngày.' : space === 'studio' ? 'Tạo học liệu của riêng bạn.' : space === 'roles' ? 'Quản lý role và quyền.' : 'Đảm bảo chất lượng học liệu.'}</h1><p>{space === 'learn' ? 'Khám phá các khóa học đã được duyệt và xuất bản.' : space === 'studio' ? 'Tạo bản nháp, thêm bài và gửi kiểm duyệt.' : space === 'roles' ? 'Xem các role và quyền được hỗ trợ.' : 'Kiểm tra nội dung trước khi đưa lên catalog.'}</p></section>}
       {error && <p role="alert" className="error">{error}</p>}{notice && <p role="status" className="notice">{notice}</p>}
       {!authMode && loginPending && <p role="status" className="notice">Đang đăng nhập…</p>}
       {!authMode && loginError && <p role="alert" className="error">{loginError}</p>}
-      {!actor ? <section className="panel"><h2>Tài khoản</h2><p>Đăng ký để bắt đầu học và lưu tiến độ.</p><div className="actions"><button type="button" onClick={() => setAuthMode('register')}>Đăng ký</button><button type="button" className="secondary" onClick={() => setAuthMode('login')}>Đăng nhập</button></div></section> : <div className="session"><span>Đã đăng nhập · {actor.permissions.length ? 'Có quyền bổ sung' : 'Learner'}</span><button className="secondary" disabled={busy || loginPending} onClick={logout}>Đăng xuất</button></div>}
+      {!actor ? <section className="panel"><h2>Tài khoản</h2><p>Đăng ký để bắt đầu học và lưu tiến độ.</p><div className="actions"><button type="button" onClick={() => setAuthMode('register')}>Đăng ký</button><button type="button" className="secondary" onClick={() => setAuthMode('login')}>Đăng nhập</button><button type="button" className="secondary" onClick={() => setAuthMode('teacher-login')}>Đăng nhập Teacher</button></div></section> : <div className="session"><span>Đã đăng nhập · {isTeacher ? 'Teacher' : actor.permissions.length ? 'Có quyền bổ sung' : 'Learner'}</span><button className="secondary" disabled={busy || loginPending} onClick={logout}>Đăng xuất</button></div>}
       {loading && <p role="status">Đang tải dữ liệu…</p>}
       {showProfile && !currentProfile && <section className="panel">
         {profileError ? <><p role="alert">{profileError}</p><button onClick={() => void refreshProfile()}>Tải lại hồ sơ</button></> : <p role="status">Đang tải hồ sơ học tập…</p>}
@@ -716,7 +724,8 @@ function Workspace() {
         }}
         onUnauthorized={profileUnauthorized}
         onReload={() => void refreshProfile()} />}
-      {space === 'learn' && settings && actorId && !has('admin.access') && <TeacherApplicationSettings key={actorId} accountId={actorId} onDenied={refreshActor} />}
+      {space === 'teacher' && isTeacher && actorId && <TeacherWorkspacePage key={actorId} accountId={actorId} />}
+      {space === 'learn' && settings && actorId && !isTeacher && !has('admin.access') && <TeacherApplicationSettings key={actorId} accountId={actorId} onDenied={refreshActor} />}
       {space === 'learn' && actor && profileReady && !showProfile && sessionError && <p role="alert" className="error">{sessionError}</p>}
       {showHome && actorId && currentProfile?.profile && !showProfile && <LearnerHomePage key={actorId}
         accountId={actorId} profile={currentProfile.profile} refreshKey={homeRefresh} route={learnPath}
@@ -805,7 +814,7 @@ function Workspace() {
       {space === 'governance' && actor && has('admin.access') && <GovernancePage key={actor.id} actor={actor} onDenied={refreshActor} />}
       {space === 'mfa' && actor && has('admin.access') && <AdminMfaPage key={actor.id} accountId={actor.id} />}
       {space === 'teacher-applications' && actor && has('admin.access') && has('teachers.applications.review') &&
-        <TeacherApplicationQueue key={actor.id} accountId={actor.id} onDenied={refreshActor} />}
+        <TeacherApplicationQueue key={actor.id} accountId={actor.id} permissions={actor.permissions} onDenied={refreshActor} />}
       {space === 'teacher-applications' && (!has('admin.access') || !has('teachers.applications.review')) && <p role="alert">Bạn không có quyền xem hồ sơ Teacher.</p>}
       {space === 'roles' && actor && has('admin.access') && has('roles.manage') &&
         <RoleInventoryPage key={actor.id} accountId={actor.id} onUnauthorized={clearSession} />}

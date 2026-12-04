@@ -84,7 +84,7 @@ def verify_http(execute):
     admin.request(QUEUE + "?page=0", S.BAD_REQUEST)
     admin.post(ME, body(admin_id), S.FORBIDDEN)
     for action in ("approve", "reject"):
-        admin.post(QUEUE + "/" + first["id"] + "/" + action, {"revision": first["revision"]}, S.NOT_FOUND)
+        admin.post(QUEUE + "/" + first["id"] + "/" + action, {"expectedAccountId": str(admin_id), "expectedRevision": first["revision"], "requestId": str(uuid4()), "reason": "No MFA" if action == "reject" else None}, S.FORBIDDEN)
     execute(f"DELETE dbo.AspNetRoleClaims WHERE RoleId='{role}' AND ClaimValue='teachers.applications.review';")
     admin.request(QUEUE, S.FORBIDDEN)
     admin.request(QUEUE + "/" + first["id"], S.FORBIDDEN)

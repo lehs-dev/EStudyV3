@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import type { FormEvent } from 'react';
+import { TeacherPartnershipSettings } from './TeacherPartnershipPage';
 import { api, ApiError } from '../shared/api';
 
 type Fields = { fullName: string; bio: string; teachingExperience: string; motivation: string; qualificationSummary: string };
@@ -83,6 +84,7 @@ export function TeacherApplicationSettings({ accountId, onDenied }: { accountId:
     {application && <><p role="status">{states[application.status]}</p>
       {application.decisionReason && <p className="breakable">Lý do từ chối: {application.decisionReason}</p>}
       {application.status !== 'Rejected' && <Details application={application} />}</>}
+    {application && <TeacherPartnershipSettings key={accountId + ':' + application.revision} accountId={accountId} />}
     {editable && <form onSubmit={submit}>
       {fields.map(field => <div key={field.key}>
         <label htmlFor={'teacher-application-' + field.key}>{field.label}</label>
@@ -96,11 +98,14 @@ export function TeacherApplicationSettings({ accountId, onDenied }: { accountId:
   </section>;
 }
 
-export function TeacherApplicationQueue({ accountId, onDenied }: { accountId: string; onDenied: () => void }) {
+export function TeacherApplicationQueue({ accountId, permissions, onDenied }: { accountId: string; permissions: string[]; onDenied: () => void }) {
   const [page, setPage] = useState(1);
   const [refresh, setRefresh] = useState(0);
   const [queue, setQueue] = useState<Queue | null>(null);
   const [detail, setDetail] = useState<Application | null>(null);
+  const [deciding, setDeciding] = useState(false);
+  const [reason, setReason] = useState('');
+  const decisionRequest = useRef<{ fingerprint: string; id: string } | null>(null);
   const [error, setError] = useState('');
   const request = useRef<AbortController | null>(null);
   const detailRequest = useRef<AbortController | null>(null);
@@ -127,18 +132,29 @@ export function TeacherApplicationQueue({ accountId, onDenied }: { accountId: st
       const value = await api<{ accountId: string; application: Application }>('/admin/teacher-applications/' + id, undefined, abort.signal);
       if (abort.signal.aborted) return;
       if (value.accountId !== accountId) { callback.current(); return; }
-      setDetail(value.application);
+      setDetail(value.application); setReason('');
     } catch (error) {
       if (abort.signal.aborted) return;
       setError(errorText(error)); if (denied(error)) { setQueue(null); callback.current(); }
     }
+  }
+  async function decide(approve: boolean) {
+    if (!detail || deciding) return;
+    const payload = { expectedAccountId: accountId, expectedRevision: detail.revision, reason: approve ? null : reason.trim() };
+    const fingerprint = JSON.stringify({ id: detail.id, approve, ...payload });
+    const requestId = decisionRequest.current?.fingerprint === fingerprint ? decisionRequest.current.id : crypto.randomUUID();
+    decisionRequest.current = { fingerprint, id: requestId };
+    setDeciding(true); setError('');
+    try { await api('/admin/teacher-applications/' + detail.id + (approve ? '/approve' : '/reject'), { ...payload, requestId }); decisionRequest.current = null; setDetail(null); setReason(''); setRefresh(n=>n+1); }
+    catch (e) { setError(e instanceof ApiError && e.status === 403 ? 'Cần MFA/step-up hiện hành và đúng quyền, phạm vi.' : errorText(e)); if (denied(e)) callback.current(); }
+    finally { setDeciding(false); }
   }
   function changePage(next: number) {
     request.current?.abort(); detailRequest.current?.abort(); setDetail(null); setQueue(null); setPage(next);
   }
   return <section className="panel">
     <h2>Hồ sơ Teacher chờ xét duyệt</h2>
-    <p>Chỉ đọc. Quyết định hồ sơ chưa được mở cho đến khi đủ kiểm soát bảo mật.</p>
+    <p>Quyết định yêu cầu MFA và step-up hiện hành, đúng quyền và phạm vi. Duyệt hồ sơ tạo tài khoản Teacher riêng chưa kích hoạt.</p>
     <button onClick={() => { request.current?.abort(); detailRequest.current?.abort(); setDetail(null); setQueue(null); setRefresh(n => n + 1); }}>Tải lại danh sách hồ sơ</button>
     {error && <p role="alert">{error}</p>}
     {!queue && !error && <p role="status">Đang tải…</p>}
@@ -147,6 +163,6 @@ export function TeacherApplicationQueue({ accountId, onDenied }: { accountId: st
       <button onClick={() => void open(item.id)}>Xem hồ sơ {item.id.slice(0, 8)}</button> <time dateTime={item.submittedAt}>{new Date(item.submittedAt).toLocaleString('vi-VN')}</time>
     </li>)}</ul><button disabled={page === 1} onClick={() => changePage(page - 1)}>Trang trước</button>
       <button disabled={!queue.hasMore} onClick={() => changePage(page + 1)}>Trang sau</button></>}
-    {detail && <article><h3>Chi tiết hồ sơ Teacher</h3><Details application={detail} /></article>}
+    {detail && <article><h3>Chi tiết hồ sơ Teacher</h3><Details application={detail} />{permissions.includes('teachers.applications.approve') && <button disabled={deciding} onClick={() => void decide(true)}>Duyệt</button>}{permissions.includes('teachers.applications.review') && <form onSubmit={e => {e.preventDefault(); void decide(false);}}><label>Lý do từ chối<textarea required maxLength={2000} value={reason} onChange={e=>setReason(e.target.value)}/></label><button disabled={deciding || !reason.trim()}>Từ chối</button></form>}</article>}
   </section>;
 }

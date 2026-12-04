@@ -64,6 +64,8 @@ def main():
     # Check historical content and migration history both before and after it.
     def verify():
         sql(opts.sql_container, opts.database, f"""
+        IF EXISTS (SELECT 1 FROM [identity].[TeacherDecisionReceipts]) OR EXISTS (SELECT 1 FROM [identity].[TeacherActivationGrants]) OR EXISTS (SELECT 1 FROM [identity].[TeacherPartnershipNotices])
+            THROW 51011, 'Upgrade invented Teacher provisioning or decisions.', 1;
         IF EXISTS (SELECT 1 FROM [identity].[AdminMfaFactors]) OR EXISTS (SELECT 1 FROM [identity].[AdminMfaSessions]) OR EXISTS (SELECT 1 FROM [identity].[AdminMfaThrottles])
             THROW 51010, 'Upgrade invented MFA factors or proof.', 1;
         IF EXISTS (SELECT 1 FROM [identity].[TeacherAccountLinks]) OR EXISTS (SELECT 1 FROM content.CourseContributors)

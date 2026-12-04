@@ -28,7 +28,7 @@ internal sealed class GovernanceQueries(StudyDbContext db, GovernanceAuthority a
             var codes = raw.Where(x => x.ClaimType == "permission" && Permissions.IsRuntimeSupported(x.ClaimValue))
                 .Select(x => x.ClaimValue!).Concat(explicitGrants).Distinct(StringComparer.Ordinal).OrderBy(x => x, StringComparer.Ordinal).ToArray();
             var archived = states.Any(x => x.RoleId == role.Id && x.ArchivedAt != null);
-            var editable = actor.StructuralSuperAdmin && !archived && !own.Contains(role.Id) && role.NormalizedName != "LEARNER" &&
+            var editable = actor.StructuralSuperAdmin && !archived && !own.Contains(role.Id) && role.NormalizedName != "LEARNER" && role.NormalizedName != "TEACHERAUTHORING" &&
                 explicitGrants.All(Permissions.IsGovernedDelegationEnabled) && raw.All(x => x.ClaimType == "permission" && Permissions.IsRuntimeSupported(x.ClaimValue)) &&
                 GovernancePolicy.CanDelegate(actor.Grants, codes);
             return new GovernanceRoleView(role.Id, role.Name ?? "", role.ConcurrencyStamp ?? "", archived, editable, codes);

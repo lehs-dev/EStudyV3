@@ -6,7 +6,7 @@ using Microsoft.Extensions.Logging;
 namespace EStudy.Infrastructure.Identity;
 
 internal sealed class SmtpConfirmationDelivery(SmtpSettings settings,
-    ILogger<SmtpConfirmationDelivery> logger) : IConfirmationDelivery, IPasswordRecoveryDelivery
+    ILogger<SmtpConfirmationDelivery> logger) : IConfirmationDelivery, IPasswordRecoveryDelivery, ITeacherRecoveryDelivery
 {
     public Task SendAsync(EmailConfirmation confirmation, CancellationToken ct)
     {
@@ -21,6 +21,15 @@ internal sealed class SmtpConfirmationDelivery(SmtpSettings settings,
         var link = BuildLink("/reset-password", reset.UserId, reset.Token);
         return SendMailAsync(reset.Email, "EStudy – đặt lại mật khẩu",
             "Mở liên kết trong 30 phút để đặt lại mật khẩu:\n" + link +
+            "\nNếu bạn không yêu cầu, hãy bỏ qua email này.", ct);
+    }
+
+    public Task SendTeacherRecoveryAsync(TeacherRecoveryLink recovery, CancellationToken ct)
+    {
+        var link = new Uri(settings.Origin, "/teacher-recovery-email#userId=" + recovery.UserId +
+            "&email=" + Uri.EscapeDataString(recovery.Email) + "&token=" + Uri.EscapeDataString(recovery.Token)).AbsoluteUri;
+        return SendMailAsync(recovery.Email, "EStudy – xác thực email khôi phục Teacher",
+            "Đăng nhập bằng tài khoản Teacher đã yêu cầu rồi mở liên kết trong 24 giờ:\n" + link +
             "\nNếu bạn không yêu cầu, hãy bỏ qua email này.", ct);
     }
 

@@ -16,6 +16,8 @@ internal static class GovernanceEndpoints
         group.MapGet("/roles", (int? page, IGovernanceQueries queries, CancellationToken ct) => queries.RolesAsync(page ?? 1, ct));
         group.MapGet("/accounts", (int? page, IGovernanceQueries queries, CancellationToken ct) => queries.AccountsAsync(page ?? 1, ct));
         group.MapGet("/accounts/{id:guid}", (Guid id, IGovernanceQueries queries, CancellationToken ct) => queries.AccountAsync(id, ct));
+        group.MapPost("/accounts/{id:guid}/teacher-activation/reissue", (Guid id, TeacherReissueInput input, TeacherPartnershipUseCases service, CancellationToken ct) =>
+            service.ReissueAsync(id, input, ct));
         group.MapGet("/audit", (int? page, IGovernanceQueries queries, CancellationToken ct) => queries.AuditAsync(page ?? 1, ct));
         group.MapGet("/engagement/{id:guid}", (Guid id, int? page, IGovernedModeration moderation, CancellationToken ct) =>
             moderation.ReadAsync(id, page ?? 1, ct));

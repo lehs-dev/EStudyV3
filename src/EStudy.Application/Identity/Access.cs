@@ -49,12 +49,12 @@ public static class Permissions
     // Only these non-legacy actions have a wired, scoped governed runtime.
     // This list does not itself confer any grant or activate dormant claims.
     public static bool IsGovernedDelegationEnabled(string? code) => IsRuntimeSupported(code) ||
-        code is ReturnContent or ReverseXp or ExcludeLeaderboard or ReinstateLeaderboard;
+        code is ReturnContent or ReverseXp or ExcludeLeaderboard or ReinstateLeaderboard or TeacherApplicationApprove or TeacherActivationReissue;
 
     public static bool IsRuntimeSupported(string? code) => code is not null && All.Contains(code, StringComparer.Ordinal);
     public static bool IsCatalogueMember(string? code) => code is not null && Catalogue.Contains(code, StringComparer.Ordinal);
 }
-public sealed record Actor(Guid Id, IReadOnlySet<string> Permissions)
+public sealed record Actor(Guid Id, IReadOnlySet<string> Permissions, string AccountKind = "Learner")
 {
     public bool Has(string permission) => Permissions.Contains(permission);
 }

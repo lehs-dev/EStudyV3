@@ -181,7 +181,7 @@ internal sealed class GovernanceMutationStore(StudyDbContext db, IGovernanceProo
     private async Task<IdentityRole<Guid>> LoadRoleAsync(Guid roleId, string revision, CancellationToken ct)
     {
         var role = await db.Roles.SingleOrDefaultAsync(r => r.Id == roleId, ct) ?? throw Missing();
-        if (role.NormalizedName == normalizer.NormalizeName("Learner")) throw GovernanceAuthority.Denied();
+        if (role.NormalizedName == normalizer.NormalizeName("Learner") || role.NormalizedName == normalizer.NormalizeName(TeacherPartnershipStore.TeacherRole)) throw GovernanceAuthority.Denied();
         if (await db.Set<RoleGovernanceState>().AnyAsync(s => s.RoleId == roleId && s.ArchivedAt != null, ct))
             throw Conflict("identity.role_archived", "Archived role cannot be modified or assigned.");
         if (string.IsNullOrEmpty(revision) || !string.Equals(role.ConcurrencyStamp, revision, StringComparison.Ordinal))
@@ -227,7 +227,7 @@ internal sealed class GovernanceMutationStore(StudyDbContext db, IGovernanceProo
         var normalized = normalizer.NormalizeName(trimmed);
         if (trimmed.Length is < 1 or > 256 || string.IsNullOrWhiteSpace(normalized) || normalized.Length > 256)
             throw new UseCaseException(400, "identity.invalid_role_name", "Provide a valid role name.");
-        if (normalized == normalizer.NormalizeName("Learner")) throw GovernanceAuthority.Denied();
+        if (normalized == normalizer.NormalizeName("Learner") || normalized == normalizer.NormalizeName(TeacherPartnershipStore.TeacherRole)) throw GovernanceAuthority.Denied();
         return normalized;
     }
 

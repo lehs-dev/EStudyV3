@@ -85,7 +85,7 @@ internal sealed class GovernanceAuthority(StudyDbContext db, IGovernanceProofSou
     private static bool EligibleCredentials(IdentityUser<Guid> user, AccountState state) =>
         state.ActivationState == "Active" && state.ActivatedAt is not null &&
         !string.IsNullOrWhiteSpace(user.UserName) && !string.IsNullOrWhiteSpace(user.PasswordHash) &&
-        !string.IsNullOrWhiteSpace(user.SecurityStamp) && (state.AccountKind == "Teacher" || user.EmailConfirmed);
+        !string.IsNullOrWhiteSpace(user.SecurityStamp) && (state.AccountKind != "Teacher" && user.EmailConfirmed);
 
     internal static UseCaseException Denied() => new(403, "identity.governance_forbidden", "Current governance authority is required.");
 }

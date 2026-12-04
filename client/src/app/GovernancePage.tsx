@@ -28,7 +28,7 @@ export function GovernancePage({ actor, onDenied }: { actor: Actor; onDenied: ()
   const [error, setError] = useState('');
   const can = (code: string) => actor.permissions.includes(code);
   const canRoles = can('roles.manage');
-  const canAccounts = can('roles.assign') || can('users.suspend') || can('users.reinstate');
+  const canAccounts = can('roles.assign') || can('users.suspend') || can('users.reinstate') || can('teachers.activation.reissue');
   const canAudit = can('audit.read');
   const currentTab = tab === 'roles' && !canRoles ? (canAccounts ? 'accounts' : 'audit') : tab;
   function clear() { setRoles(null); setAccounts(null); setAudit(null); setTarget(null); setSelected(null); setRoleChoices([]); setRoleId(''); setName(''); setCodes([]); }
@@ -118,6 +118,7 @@ export function GovernancePage({ actor, onDenied }: { actor: Actor; onDenied: ()
         <button disabled={busy} onClick={() => { setTarget(account); setRoleId(''); }}>Chọn {account.id.slice(0,8)}</button></li>)}</ul>
       {target && <section>
         <h3>Chi tiết tài khoản</h3><p className="breakable">{target.id} · {target.kind} · {target.activation} · {target.suspended ? 'Suspended' : 'Active'} · Epoch {target.epoch}</p>
+        {target.kind === 'Teacher' && target.activation === 'PendingActivation' && can('teachers.activation.reissue') && <form onSubmit={e => { e.preventDefault(); const reason = String(new FormData(e.currentTarget).get('reason') ?? ''); void mutate('/accounts/' + target.id + '/teacher-activation/reissue', { expectedRevision: target.revision, requestId: crypto.randomUUID(), reason }); }}><label>Lý do cấp lại kích hoạt<textarea name="reason" required maxLength={1000}/></label><button disabled={busy}>Cấp lại kích hoạt</button></form>}
         {can('roles.assign') && target.id !== actor.id && <form onSubmit={e => {
           e.preventDefault(); const role = roleChoices.find(x => x.id === roleId); if (role) void mutate('/accounts/' + target.id + '/membership', {
             roleId: role.id, roleRevision: role.revision, expectedEpoch: target.epoch, assign: !target.roleIds.includes(role.id)

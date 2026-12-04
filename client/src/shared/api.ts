@@ -1,4 +1,4 @@
-export type Actor = { id: string; permissions: string[] };
+export type Actor = { id: string; permissions: string[]; accountKind?: string };
 export type CourseTopic = { slug: string; name: string };
 export type CourseExercise = { id: string; type: string; evaluatorVersion: string; answer: any; feedback: string | null; required: boolean; maxPoints: number };
 export type CourseBlock = { id: string; type: string; position: number; schemaVersion: string; payload: any; exercise: CourseExercise | null };

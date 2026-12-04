@@ -1845,6 +1845,129 @@ namespace EStudy.Infrastructure.Persistence.Migrations
                     b.ToTable("RoleStates", "identity");
                 });
 
+            modelBuilder.Entity("EStudy.Infrastructure.Identity.TeacherActivationGrant", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<DateTimeOffset?>("ConsumedAt")
+                        .HasColumnType("datetimeoffset");
+
+                    b.Property<Guid?>("ConsumedRequestId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<DateTimeOffset>("ExpiresAt")
+                        .HasColumnType("datetimeoffset");
+
+                    b.Property<DateTimeOffset>("IssuedAt")
+                        .HasColumnType("datetimeoffset");
+
+                    b.Property<Guid>("IssuedBy")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<Guid>("LearnerId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<string>("Reason")
+                        .HasMaxLength(1000)
+                        .HasColumnType("nvarchar(1000)");
+
+                    b.Property<DateTimeOffset?>("RevokedAt")
+                        .HasColumnType("datetimeoffset");
+
+                    b.Property<Guid>("TeacherId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("ConsumedRequestId")
+                        .IsUnique()
+                        .HasFilter("[ConsumedRequestId] IS NOT NULL");
+
+                    b.HasIndex("IssuedBy");
+
+                    b.HasIndex("TeacherId")
+                        .IsUnique()
+                        .HasFilter("[ConsumedAt] IS NULL AND [RevokedAt] IS NULL");
+
+                    b.HasIndex("LearnerId", "TeacherId");
+
+                    b.ToTable("TeacherActivationGrants", "identity", t =>
+                        {
+                            t.HasCheckConstraint("CK_TeacherActivationGrants_Expiry", "[ExpiresAt] = DATEADD(hour,72,[IssuedAt])");
+
+                            t.HasCheckConstraint("CK_TeacherActivationGrants_Terminal", "(([ConsumedAt] IS NULL AND [ConsumedRequestId] IS NULL) OR ([ConsumedAt] IS NOT NULL AND [ConsumedRequestId] IS NOT NULL AND [ConsumedAt] >= [IssuedAt] AND [ConsumedAt] < [ExpiresAt] AND [RevokedAt] IS NULL)) AND ([RevokedAt] IS NULL OR [RevokedAt] >= [IssuedAt])");
+                        });
+                });
+
+            modelBuilder.Entity("EStudy.Infrastructure.Identity.TeacherDecisionReceipt", b =>
+                {
+                    b.Property<Guid>("ApplicationId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<Guid>("ActorId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<Guid>("ExpectedRevision")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<Guid>("RequestId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<Guid>("Revision")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<Guid?>("TeacherId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.HasKey("ApplicationId");
+
+                    b.HasIndex("ActorId");
+
+                    b.HasIndex("RequestId")
+                        .IsUnique();
+
+                    b.HasIndex("TeacherId")
+                        .IsUnique()
+                        .HasFilter("[TeacherId] IS NOT NULL");
+
+                    b.ToTable("TeacherDecisionReceipts", "identity", t =>
+                        {
+                            t.HasCheckConstraint("CK_TeacherDecisionReceipts_Revision", "[ExpectedRevision] <> [Revision]");
+                        });
+                });
+
+            modelBuilder.Entity("EStudy.Infrastructure.Identity.TeacherPartnershipNotice", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<Guid>("ApplicationId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<string>("Kind")
+                        .IsRequired()
+                        .HasMaxLength(16)
+                        .HasColumnType("nvarchar(16)");
+
+                    b.Property<Guid>("LearnerId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<DateTimeOffset>("OccurredAt")
+                        .HasColumnType("datetimeoffset");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("ApplicationId", "LearnerId");
+
+                    b.HasIndex("LearnerId", "OccurredAt", "Id");
+
+                    b.ToTable("TeacherPartnershipNotices", "identity", t =>
+                        {
+                            t.HasCheckConstraint("CK_TeacherPartnershipNotices_Kind", "[Kind] IN ('Rejected','Approved','Reissued','Activated')");
+                        });
+                });
+
             modelBuilder.Entity("EStudy.Infrastructure.Persistence.DailyPlanReceipt", b =>
                 {
                     b.Property<Guid>("LearnerId")
@@ -3011,6 +3134,52 @@ namespace EStudy.Infrastructure.Persistence.Migrations
                     b.HasOne("Microsoft.AspNetCore.Identity.IdentityRole<System.Guid>", null)
                         .WithOne()
                         .HasForeignKey("EStudy.Infrastructure.Identity.RoleGovernanceState", "RoleId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("EStudy.Infrastructure.Identity.TeacherActivationGrant", b =>
+                {
+                    b.HasOne("Microsoft.AspNetCore.Identity.IdentityUser<System.Guid>", null)
+                        .WithMany()
+                        .HasForeignKey("IssuedBy")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("EStudy.Domain.Identity.TeacherAccountLink", null)
+                        .WithMany()
+                        .HasForeignKey("LearnerId", "TeacherId")
+                        .HasPrincipalKey("LearnerId", "TeacherId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("EStudy.Infrastructure.Identity.TeacherDecisionReceipt", b =>
+                {
+                    b.HasOne("Microsoft.AspNetCore.Identity.IdentityUser<System.Guid>", null)
+                        .WithMany()
+                        .HasForeignKey("ActorId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("EStudy.Domain.Identity.TeacherApplication", null)
+                        .WithOne()
+                        .HasForeignKey("EStudy.Infrastructure.Identity.TeacherDecisionReceipt", "ApplicationId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("Microsoft.AspNetCore.Identity.IdentityUser<System.Guid>", null)
+                        .WithMany()
+                        .HasForeignKey("TeacherId")
+                        .OnDelete(DeleteBehavior.Restrict);
+                });
+
+            modelBuilder.Entity("EStudy.Infrastructure.Identity.TeacherPartnershipNotice", b =>
+                {
+                    b.HasOne("EStudy.Domain.Identity.TeacherApplication", null)
+                        .WithMany()
+                        .HasForeignKey("ApplicationId", "LearnerId")
+                        .HasPrincipalKey("Id", "ApplicantLearnerId")
                         .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired();
                 });

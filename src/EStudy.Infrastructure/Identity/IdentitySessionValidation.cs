@@ -19,12 +19,15 @@ public static class IdentitySessionValidation
         var clock = services.GetRequiredService<TimeProvider>();
         var limit = context.Properties.IsPersistent ? TimeSpan.FromDays(30) : TimeSpan.FromHours(8);
         var user = await signIn.ValidateSecurityStampAsync(context.Principal);
-        if (user is not null && user.EmailConfirmed && !await users.IsLockedOutAsync(user) &&
+        if (user is not null && !await users.IsLockedOutAsync(user) &&
             context.Properties.IssuedUtc is { } issued && clock.GetUtcNow() < issued + limit)
         {
             var state = await db.AccountStates.AsNoTracking().SingleOrDefaultAsync(s => s.UserId == user.Id, context.HttpContext.RequestAborted);
-            if (state is null || (!state.IsSuspended && state.ActivationState == "Active" && state.AccountKind != "Teacher"))
-                return;
+            if (state?.AccountKind == "Teacher")
+            {
+                if (await TeacherCredentialEligibility.IsEligibleAsync(db, user, state, context.HttpContext.RequestAborted)) return;
+            }
+            else if (user.EmailConfirmed && (state is null || (!state.IsSuspended && state.ActivationState == "Active"))) return;
         }
 
         context.RejectPrincipal();
