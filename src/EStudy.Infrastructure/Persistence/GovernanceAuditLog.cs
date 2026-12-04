@@ -66,6 +66,25 @@ internal sealed class GovernanceAuditLog
         SafeDetails = JsonSerializer.Serialize(new { previousApplicationId = application.PreviousApplicationId });
     }
 
+    internal GovernanceAuditLog(XpLedgerEntry reversal)
+    {
+        if (reversal.Kind != EStudy.Domain.Engagement.XpGrantKind.Reversal)
+            throw new ArgumentException("Reversal required.", nameof(reversal));
+        Id = Guid.NewGuid(); ActorId = reversal.ModeratedBy; Action = "engagement.xp.reverse";
+        TargetType = "XpGrant"; TargetId = reversal.OriginalGrantId; Outcome = "Succeeded";
+        OccurredAt = reversal.RecordedAt!.Value; CorrelationId = reversal.Id.ToString("D");
+        SafeDetails = JsonSerializer.Serialize(new { reversalId = reversal.Id });
+    }
+
+    internal GovernanceAuditLog(LeaderboardModerationEvent change)
+    {
+        Id = Guid.NewGuid(); ActorId = change.ActorId;
+        Action = change.Excluded ? "engagement.leaderboard.exclude" : "engagement.leaderboard.reinstate";
+        TargetType = "Learner"; TargetId = change.LearnerId; Outcome = "Succeeded";
+        OccurredAt = change.OccurredAt; CorrelationId = change.Id.ToString("D");
+        SafeDetails = JsonSerializer.Serialize(new { eventId = change.Id, previousEventId = change.PreviousEventId });
+    }
+
     public Guid Id { get; private set; }
     public Guid? ActorId { get; private set; }
     public string Action { get; private set; } = null!;
