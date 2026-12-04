@@ -170,10 +170,11 @@ public sealed class EnrollmentUseCaseTests
         return course;
     }
 
-    private static EnrollmentUseCases Service(Store store) => new(store, store, store, store, TimeProvider.System, new LearnerOnboarding(store), store);
+    private static EnrollmentUseCases Service(Store store) => new(store, store, store, store, TimeProvider.System, new LearnerOnboarding(store), store, new CourseVersionAccess(store));
 
-    private sealed class Store : IEnrollmentRepository, IEnrollmentQueries, ICourseRepository, IUnitOfWork, ILearningProfileRepository, ICoursePublications
+    private sealed class Store : IEnrollmentRepository, IEnrollmentQueries, ICourseRepository, IUnitOfWork, ILearningProfileRepository, ICoursePublications, ICourseVersionAccess
     {
+        public Task<bool> IsBlockedAsync(Guid courseVersionId, CancellationToken ct) => Task.FromResult(false);
         public bool HasProfile { get; set; } = true;
         Task<LearningProfile?> ILearningProfileRepository.FindAsync(Guid userId, CancellationToken ct) => Task.FromResult<LearningProfile?>(null);
         public Task<bool> ExistsAsync(Guid userId, CancellationToken ct) => Task.FromResult(HasProfile);

@@ -7,9 +7,10 @@ public static class Permissions
     public const string Review = "content.review";
     public const string Approve = "content.approve";
     public const string Publish = "content.publish";
+    public const string Unpublish = "content.unpublish";
     public const string ManageRoles = "roles.manage";
     public const string AssignRoles = "roles.assign";
-    public static IReadOnlyList<string> All { get; } = Array.AsReadOnly(new[] { AdminAccess, Create, Review, Approve, Publish, ManageRoles, AssignRoles });
+    public static IReadOnlyList<string> All { get; } = Array.AsReadOnly(new[] { AdminAccess, Create, Review, Approve, Publish, Unpublish, ManageRoles, AssignRoles });
 }
 public sealed record Actor(Guid Id, IReadOnlySet<string> Permissions)
 {

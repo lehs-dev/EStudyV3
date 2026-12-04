@@ -166,7 +166,7 @@ Hợp đồng target. [Tiến độ trên main](../delivery/uc-status.md) ghi ph
 
 **Main flow / success outcome:** Clone Draft cùng logical course ID và physical IDs mới. Giữ logical lesson/section identity theo learning objective và provenance. Duyệt lại rồi atomically chuyển active publication. Giữ version đã pin cho Learner cũ.
 
-**Exceptions / alternate:** Owner/provenance mơ hồ vào remediation. Emergency takedown có quyền, reason, audit và resolution riêng. **Rules:** BR-014–016.
+**Exceptions / alternate:** Owner/provenance mơ hồ vào remediation. Emergency takedown có quyền, reason, audit và resolution riêng. **Rules:** BR-014–016. [Triển khai và kiểm chứng](../delivery/uc24-versioning.md#emergency-takedown)
 
 ## UC-25 — Analytics
 **Actor:** Teacher. **Trigger:** actor chọn analytics. **Preconditions:** Account active, grant hiện hành và thuộc ownership/assignment scope.

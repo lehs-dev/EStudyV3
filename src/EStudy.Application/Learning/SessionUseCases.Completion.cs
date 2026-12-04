@@ -18,14 +18,14 @@ public sealed record CompletionResultDto(Guid SessionId, Guid EnrollmentId, Guid
     decimal EarnedPoints, decimal MaxPoints, decimal? ScorePercent, bool? Passed,
     IReadOnlyList<CompletionExerciseResultDto> FinalAttempts, bool Perfect)
 {
-    public static CompletionResultDto FromSession(Session session)
+    public static CompletionResultDto FromSession(Session session, bool includeFeedback = true)
     {
         var result = session.Completion
             ?? throw new UseCaseException(404, "learning.result_not_found", "A completed result is not available.");
         var attempts = session.Activities.Where(a => a.ExerciseId.HasValue)
             .Select(a => session.LatestValidAttempt(a.ExerciseId!.Value))
             .OfType<AnswerSubmission>()
-            .Select(a => new CompletionExerciseResultDto(a.ExerciseId, a.IsCorrect, session.EffectiveEarnedPoints(a), a.MaxPoints, a.Feedback))
+            .Select(a => new CompletionExerciseResultDto(a.ExerciseId, a.IsCorrect, session.EffectiveEarnedPoints(a), a.MaxPoints, includeFeedback ? a.Feedback : null))
             .ToArray();
         return new(session.Id, session.EnrollmentId, session.CourseVersionId, session.LessonId,
             session.LessonTitle, session.Mode.ToString(), session.Status.ToString(), session.CompletedAt!.Value,
@@ -94,8 +94,11 @@ public sealed partial class SessionUseCases
         }
     }
 
-    public async Task<CompletionResultDto> GetResultAsync(Actor actor, Guid sessionId, CancellationToken ct) =>
-        CompletionResultDto.FromSession(await GetOwnedAsync(actor, sessionId, ct));
+    public async Task<CompletionResultDto> GetResultAsync(Actor actor, Guid sessionId, CancellationToken ct)
+    {
+        var session = await GetOwnedAsync(actor, sessionId, ct, resultOnly: true);
+        return CompletionResultDto.FromSession(session, !await access.IsBlockedAsync(session.CourseVersionId, ct));
+    }
 
     private static string ValidateLearningCommand(Guid revision, string requestKey)
     {

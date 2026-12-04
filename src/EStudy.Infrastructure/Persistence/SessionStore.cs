@@ -21,11 +21,8 @@ internal sealed class SessionStore(StudyDbContext db) : ISessionRepository, ISes
     public void Add(Session session) => db.Sessions.Add(session);
     public void AddRequest(SessionStartRequest request) => db.SessionStartRequests.Add(request);
 
-    public async Task<SessionDto?> GetAsync(Guid sessionId, Guid userId, CancellationToken ct)
-    {
-        var session = await db.Sessions.AsNoTracking()
-            .Where(s => s.Id == sessionId && db.Enrollments.Any(e => e.Id == s.EnrollmentId && e.UserId == userId))
-            .Include(s => s.Activities).Include(s => s.AnswerSubmissions).Include(s => s.Assistance).AsSingleQuery().SingleOrDefaultAsync(ct);
-        return session is null ? null : SessionDto.FromSession(session);
-    }
+    public Task<Guid?> FindOwnedVersionIdAsync(Guid sessionId, Guid userId, CancellationToken ct) =>
+        db.Sessions.AsNoTracking()
+            .Where(session => session.Id == sessionId && db.Enrollments.Any(enrollment => enrollment.Id == session.EnrollmentId && enrollment.UserId == userId))
+            .Select(session => (Guid?)session.CourseVersionId).SingleOrDefaultAsync(ct);
 }

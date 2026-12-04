@@ -504,13 +504,14 @@ public sealed class SessionUseCaseTests
     }
 
     private static SessionUseCases Service(Store store, TimeProvider? clock = null) =>
-        new(store, store, store, store, store, clock ?? new TestClock(Now), new LearnerOnboarding(store), store, store);
+        new(store, store, store, store, store, clock ?? new TestClock(Now), new LearnerOnboarding(store), store, store, new CourseVersionAccess(store));
 
     private sealed class Store : ISessionRepository, ISessionQueries, IEnrollmentRepository, ICourseRepository,
-        IUnitOfWork, ILearningProfileRepository, ILessonCompletionUnitOfWork, IStudyActivityCommit
+        IUnitOfWork, ILearningProfileRepository, ILessonCompletionUnitOfWork, IStudyActivityCommit, ICourseVersionAccess
     {
         Task ILessonCompletionUnitOfWork.CommitAsync(Guid learnerId, Session completed, ObservedStudyInterval? interval, CancellationToken ct) => CommitAsync(ct);
         Task IStudyActivityCommit.CommitAsync(Guid learnerId, ObservedStudyInterval? interval, DateTimeOffset at, CancellationToken ct) => CommitAsync(ct);
+        public Task<bool> IsBlockedAsync(Guid courseVersionId, CancellationToken ct) => Task.FromResult(false);
         public bool HasProfile { get; set; } = true;
         Task<LearningProfile?> ILearningProfileRepository.FindAsync(Guid userId, CancellationToken ct) => Task.FromResult<LearningProfile?>(null);
         public Task<bool> ExistsAsync(Guid userId, CancellationToken ct) => Task.FromResult(HasProfile);
@@ -551,12 +552,12 @@ public sealed class SessionUseCaseTests
                 : (RaceRequest ?? Requests.SingleOrDefault(r => r.EnrollmentId == enrollmentId && r.RequestKey == requestKey)));
         public void Add(Session session) => _pending.Add(session);
         public void AddRequest(SessionStartRequest request) => _pendingRequests.Add(request);
-        public Task<SessionDto?> GetAsync(Guid sessionId, Guid userId, CancellationToken ct) =>
+        public Task<Guid?> FindOwnedVersionIdAsync(Guid sessionId, Guid userId, CancellationToken ct) =>
             Task.FromResult(Sessions
                 .Where(s => s.Id == sessionId)
                 .Join(Enrollments, s => s.EnrollmentId, e => e.Id, (s, e) => new { s, e.UserId })
                 .Where(x => x.UserId == userId)
-                .Select(x => SessionDto.FromSession(x.s))
+                .Select(x => (Guid?)x.s.CourseVersionId)
                 .SingleOrDefault());
         public Task CommitAsync(CancellationToken ct)
         {

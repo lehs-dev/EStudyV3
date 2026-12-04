@@ -6,7 +6,7 @@ using Microsoft.EntityFrameworkCore;
 
 namespace EStudy.Infrastructure.Persistence;
 
-internal sealed class CourseStore(StudyDbContext db) : ICourseRepository, ICourseQueries, IUnitOfWork, ICourseReviewAuditWriter
+internal sealed class CourseStore(StudyDbContext db, CourseVersionAccessStore access) : ICourseRepository, ICourseQueries, IUnitOfWork, ICourseReviewAuditWriter
 {
     public Task<CourseVersion?> FindAsync(Guid id, CancellationToken ct) => db.CourseVersions.Include(c => c.Lessons).Include(c => c.Sections).ThenInclude(s => s.Lessons).ThenInclude(l => l.Blocks).ThenInclude(b => b.Exercise).Include(c => c.Topics).Include(c => c.ReviewRequests).SingleOrDefaultAsync(c => c.Id == id, ct);
     public Task<int?> FindLatestOwnedVersionNumberAsync(Guid courseId, Guid authorId, CancellationToken ct) =>
@@ -23,7 +23,7 @@ internal sealed class CourseStore(StudyDbContext db) : ICourseRepository, ICours
     void ICourseReviewAuditWriter.Add(CourseReviewAudit audit) => db.Set<GovernanceAuditLog>().Add(new GovernanceAuditLog(audit));
     public async Task CommitAsync(CancellationToken ct)
     {
-        try { await db.SaveChangesAsync(ct); }
+        try { await access.SaveLearningChangesAsync(ct); }
         catch (DbUpdateException ex)
         {
             // A failed save leaves its entities tracked as Added/Modified;
@@ -165,7 +165,8 @@ internal sealed class CourseStore(StudyDbContext db) : ICourseRepository, ICours
     }
     private IQueryable<CourseVersion> ActivePublications() =>
         db.CourseVersions.AsNoTracking().Where(version => version.Status == PublicationStatus.Published
-            && db.Set<PublicationWindow>().Any(window => window.CourseVersionId == version.Id && window.EndedAt == null));
+            && db.Set<PublicationWindow>().Any(window => window.CourseVersionId == version.Id && window.EndedAt == null)
+            && !db.Set<CourseVersionAccessBlock>().Any(block => block.CourseVersionId == version.Id));
 
     public Task<IReadOnlyList<CourseDto>> OwnAsync(Guid authorId, CancellationToken ct) => ReadAsync(db.CourseVersions.Where(c => c.AuthorId == authorId), ct);
     public Task<IReadOnlyList<CourseDto>> PendingAsync(CancellationToken ct) => ReadAsync(db.CourseVersions.Where(c => c.Status == PublicationStatus.InReview || c.Status == PublicationStatus.Approved), ct);

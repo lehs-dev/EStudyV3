@@ -30,6 +30,23 @@ public sealed class StudyDbContext(DbContextOptions<StudyDbContext> options)
         builder.ConfigureVocabulary();
         builder.ConfigureVocabularyCollections();
         builder.ConfigureCurriculum();
+        builder.Entity<CourseVersionAccessBlock>(b =>
+        {
+            b.ToTable("CourseVersionAccessBlocks", "content", table =>
+            {
+                table.HasCheckConstraint("CK_CourseVersionAccessBlocks_Kind", "[Kind] = 'EmergencyTakedown'");
+                table.HasCheckConstraint("CK_CourseVersionAccessBlocks_Reason", "LEN([Reason]) BETWEEN 1 AND 1000");
+                table.HasCheckConstraint("CK_CourseVersionAccessBlocks_Utc", "DATEPART(TZOFFSET, [BlockedAt]) = 0");
+            });
+            b.HasKey(block => block.Id);
+            b.Property(block => block.Id).ValueGeneratedNever();
+            b.HasIndex(block => block.CourseVersionId).IsUnique();
+            b.Property(block => block.Kind).HasConversion<string>().HasMaxLength(32);
+            b.Property(block => block.Reason).HasMaxLength(1000).IsRequired();
+            b.Property(block => block.RequestKey).HasMaxLength(64).IsRequired();
+            b.HasOne<CourseVersion>().WithMany().HasForeignKey(block => block.CourseVersionId).OnDelete(DeleteBehavior.Restrict);
+            b.HasOne<IdentityUser<Guid>>().WithMany().HasForeignKey(block => block.ActorId).OnDelete(DeleteBehavior.Restrict);
+        });
         builder.ConfigureStudyDays();
         builder.ConfigureXpLedger();
         builder.ConfigureReview();

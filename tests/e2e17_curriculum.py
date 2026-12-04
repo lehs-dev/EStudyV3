@@ -484,6 +484,22 @@ def verify_demo_seed(execute, learner, fixture, env):
     print("PASS E2E-17 Development seed: original resources, scope guard, exact references and concurrent replay", flush=True)
 
 
+def verify_emergency_block(learner, moderator, fixture):
+    course = fixture["grammar_course"]
+    selection = summaries(learner)["selection"]
+    moderator.post(f"/admin/courses/{course['id']}/takedown", {
+        "expectedAccountId": moderator.request("/auth/me")["id"], "revision": course["revision"],
+        "reason": "Rà soát quyền sử dụng của bài ngữ pháp mẫu.", "requestKey": uuid4().hex,
+    })
+    for version in (fixture["v1"], fixture["v2"]):
+        overview = learner.request(detail(version))
+        assert overview["selection"] == selection
+        item = item_map(overview)[version["items"]["grammar"]]
+        assert not item["isAvailable"] and item["hasPassed"] and item["isCompleted"]
+        learner.request(launch(version, version["chapters"]["first"], item["id"]), H.NOT_FOUND, code=ITEM_UNAVAILABLE)
+    print("PASS E2E-17 emergency block: existing progress and pin survive, blocked lesson cannot launch", flush=True)
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--sql-container", required=True)
@@ -513,7 +529,8 @@ def main():
         env["DataProtection__KeysPath"] = keys
         prepare_database(execute, env)
         with run_api(args.api_url, env):
-            author, reviewer, publisher, _ = actors(args.api_url, env)
+            moderator, login = account(args.api_url)
+            author, reviewer, publisher, _ = actors(args.api_url, env, login["email"])
             learner, _ = account(args.api_url)
             other, _ = account(args.api_url)
             complete_profile(other)
@@ -532,6 +549,7 @@ def main():
                 verify_history_browser(args, fixture, browser_learners)
             verify_storage(execute, fixture, account_id)
             verify_demo_seed(execute, learner, fixture, env)
+            verify_emergency_block(learner, moderator, fixture)
 
 
 if __name__ == "__main__":

@@ -75,7 +75,8 @@ if (seedLocalRoles)
     if (!app.Environment.IsDevelopment()) throw new InvalidOperationException("Local bootstrap requires Development.");
     await LocalBootstrap.RunAsync(app.Services,
         builder.Configuration["LocalSeed:CreatorEmail"] ?? throw new InvalidOperationException("Set LocalSeed:CreatorEmail."),
-        builder.Configuration["LocalSeed:AdminEmail"] ?? throw new InvalidOperationException("Set LocalSeed:AdminEmail."));
+        builder.Configuration["LocalSeed:AdminEmail"] ?? throw new InvalidOperationException("Set LocalSeed:AdminEmail."),
+        builder.Configuration["LocalSeed:EmergencyAdminEmail"]);
     return;
 }
 // This starter is local-only until identity recovery, verification, audit and deployment controls ship.
@@ -359,6 +360,16 @@ api.MapGet("/admin/roles", async (int? page, HttpContext context, ClaimsPrincipa
     return Results.Ok(await useCases.ListAsync(await GetActor(principal, identity, ct), page ?? 1, ct));
 }).RequireAuthorization();
 var admin = api.MapGroup("/admin/courses").RequireAuthorization();
+admin.MapGet("/published", async (int? page, HttpContext http, ClaimsPrincipal user, IIdentityAccess identity, CourseTakedownUseCases useCases, CancellationToken ct) =>
+{
+    http.Response.Headers.CacheControl = "no-store";
+    return await useCases.ListAsync(await GetActor(user, identity, ct), page ?? 1, ct);
+});
+admin.MapPost("/{id:guid}/takedown", async (Guid id, TakedownInput input, HttpContext http, ClaimsPrincipal user, IIdentityAccess identity, CourseTakedownUseCases useCases, CancellationToken ct) =>
+{
+    http.Response.Headers.CacheControl = "no-store";
+    return await useCases.TakeDownAsync(await GetActor(user, identity, ct), id, input, ct);
+});
 admin.MapGet("/queue", async (string? status, int? page, int? pageSize, HttpContext http, ClaimsPrincipal user, IIdentityAccess identity, AdminReviewQueue queue, CancellationToken ct) =>
 {
     http.Response.Headers.CacheControl = "no-store";

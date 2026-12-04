@@ -130,11 +130,14 @@ def run_api(url, env):
                     process.wait()
 
 
-def seed_roles(env, creator, admin):
+def seed_roles(env, creator, admin, emergency_admin=None):
+    local = {"LocalSeed__CreatorEmail": creator, "LocalSeed__AdminEmail": admin}
+    if emergency_admin:
+        local["LocalSeed__EmergencyAdminEmail"] = emergency_admin
     subprocess.run(
         ["dotnet", API_DLL, "--seed-local"],
         cwd=API_PROJECT,
-        env=env | {"LocalSeed__CreatorEmail": creator, "LocalSeed__AdminEmail": admin},
+        env=env | local,
         check=True,
         timeout=30,
     )

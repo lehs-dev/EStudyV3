@@ -131,6 +131,55 @@ namespace EStudy.Infrastructure.Persistence.Migrations
                     b.ToTable("CourseVersions", "content");
                 });
 
+            modelBuilder.Entity("EStudy.Domain.Content.CourseVersionAccessBlock", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<Guid>("ActorId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<DateTimeOffset>("BlockedAt")
+                        .HasColumnType("datetimeoffset");
+
+                    b.Property<Guid>("CourseVersionId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<string>("Kind")
+                        .IsRequired()
+                        .HasMaxLength(32)
+                        .HasColumnType("nvarchar(32)");
+
+                    b.Property<string>("Reason")
+                        .IsRequired()
+                        .HasMaxLength(1000)
+                        .HasColumnType("nvarchar(1000)");
+
+                    b.Property<string>("RequestKey")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("nvarchar(64)");
+
+                    b.Property<Guid>("VersionRevision")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("ActorId");
+
+                    b.HasIndex("CourseVersionId")
+                        .IsUnique();
+
+                    b.ToTable("CourseVersionAccessBlocks", "content", t =>
+                        {
+                            t.HasCheckConstraint("CK_CourseVersionAccessBlocks_Kind", "[Kind] = 'EmergencyTakedown'");
+
+                            t.HasCheckConstraint("CK_CourseVersionAccessBlocks_Reason", "LEN([Reason]) BETWEEN 1 AND 1000");
+
+                            t.HasCheckConstraint("CK_CourseVersionAccessBlocks_Utc", "DATEPART(TZOFFSET, [BlockedAt]) = 0");
+                        });
+                });
+
             modelBuilder.Entity("EStudy.Domain.Content.Exercise", b =>
                 {
                     b.Property<Guid>("Id")
@@ -1958,6 +2007,21 @@ namespace EStudy.Infrastructure.Persistence.Migrations
                         .HasForeignKey("CourseId", "BasedOnVersionId")
                         .HasPrincipalKey("CourseId", "Id")
                         .OnDelete(DeleteBehavior.Restrict);
+                });
+
+            modelBuilder.Entity("EStudy.Domain.Content.CourseVersionAccessBlock", b =>
+                {
+                    b.HasOne("Microsoft.AspNetCore.Identity.IdentityUser<System.Guid>", null)
+                        .WithMany()
+                        .HasForeignKey("ActorId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("EStudy.Domain.Content.CourseVersion", null)
+                        .WithMany()
+                        .HasForeignKey("CourseVersionId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
                 });
 
             modelBuilder.Entity("EStudy.Domain.Content.Exercise", b =>

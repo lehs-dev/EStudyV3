@@ -29,7 +29,8 @@ public sealed class EnrollmentUseCases(
     IUnitOfWork unitOfWork,
     TimeProvider clock,
     LearnerOnboarding onboarding,
-    ICoursePublications publications)
+    ICoursePublications publications,
+    CourseVersionAccess access)
 {
     // A new UC-05 enrollment pins the active publication. An existing
     // enrollment still replays after ordinary supersession.
@@ -43,12 +44,11 @@ public sealed class EnrollmentUseCases(
             : await courses.FindAsync(courseVersionId, ct);
         if (version is null || version.Status != PublicationStatus.Published)
             throw new UseCaseException(404, "content.not_found", "Course not found.");
-        var existing = await repository.FindAsync(actor.Id, courseVersionId, ct);
-        if (existing is not null) return ToDto(existing, version);
         try
         {
             return await publications.InTransactionAsync(version.CourseId, PublicationLock.Shared, async () =>
             {
+                await access.RequireAsync(courseVersionId, ct);
                 var enrolled = await repository.FindAsync(actor.Id, courseVersionId, ct);
                 if (enrolled is not null) return ToDto(enrolled, version);
                 var active = await publications.FindActiveAsync(version.CourseId, ct);
@@ -63,6 +63,7 @@ public sealed class EnrollmentUseCases(
         }
         catch (UseCaseException ex) when (ex.Code == "learning.enrollment_exists")
         {
+            await access.RequireAsync(courseVersionId, ct);
             var winner = await repository.FindAsync(actor.Id, courseVersionId, ct);
             if (winner is not null) return ToDto(winner, version);
             throw;

@@ -20,7 +20,7 @@ public sealed record SessionDto(
     SessionModeSettingsDto? ModeSettings = null, DateTimeOffset? PausedAt = null, Guid Revision = default,
     IReadOnlyList<SessionActivityDto>? Activities = null, IReadOnlyList<AnswerResultDto>? LatestAttempts = null)
 {
-    // Shared by start, replay, resume and the owner-scoped read port.
+    // Shared by start, replay, resume and the owner-scoped read.
     public static SessionDto FromSession(Session session)
     {
         var legacy = session.SnapshotVersion is null;
@@ -60,7 +60,7 @@ public interface ISessionRepository
 
 public interface ISessionQueries
 {
-    Task<SessionDto?> GetAsync(Guid sessionId, Guid userId, CancellationToken ct);
+    Task<Guid?> FindOwnedVersionIdAsync(Guid sessionId, Guid userId, CancellationToken ct);
 }
 
 public sealed partial class SessionUseCases(
@@ -72,7 +72,8 @@ public sealed partial class SessionUseCases(
     TimeProvider clock,
     LearnerOnboarding onboarding,
     ILessonCompletionUnitOfWork completionUnitOfWork,
-    IStudyActivityCommit studyActivity)
+    IStudyActivityCommit studyActivity,
+    CourseVersionAccess access)
 {
     // FR-05 default pass threshold, source Global: no per-course or
     // per-lesson override exists yet (CourseVersion has no threshold field).
@@ -100,6 +101,7 @@ public sealed partial class SessionUseCases(
             : await enrollments.FindByIdAsync(enrollmentId, ct);
         if (enrollment is null || enrollment.UserId != actor.Id)
             throw new UseCaseException(404, "content.not_found", "Enrollment not found.");
+        await access.RequireAsync(enrollment.CourseVersionId, ct);
         var version = await courses.FindAsync(enrollment.CourseVersionId, ct);
         var lesson = version?.Lessons.SingleOrDefault(l => l.Id == lessonId);
         if (lesson is null)
@@ -202,18 +204,20 @@ public sealed partial class SessionUseCases(
         return ToDto(session);
     }
 
-    private async Task<Session> GetOwnedAsync(Actor actor, Guid sessionId, CancellationToken ct)
+    private async Task<Session> GetOwnedAsync(Actor actor, Guid sessionId, CancellationToken ct, bool resultOnly = false)
     {
         await onboarding.RequireCompletedAsync(actor, ct);
-        var owned = sessionId == Guid.Empty ? null : await queries.GetAsync(sessionId, actor.Id, ct);
-        if (owned is null)
+        var versionId = sessionId == Guid.Empty ? null : await queries.FindOwnedVersionIdAsync(sessionId, actor.Id, ct);
+        if (versionId is not { } ownedVersionId)
             throw new UseCaseException(404, "content.not_found", "Session not found.");
+        if (!resultOnly) await access.RequireAsync(ownedVersionId, ct);
         return await repository.FindByIdAsync(sessionId, ct)
             ?? throw new UseCaseException(404, "content.not_found", "Session not found.");
     }
 
     private async Task<SessionDto> ObserveAsync(Session session, CancellationToken ct)
     {
+        await access.RequireAsync(session.CourseVersionId, ct);
         await SessionIdleGuard.ObserveAsync(session, clock.GetUtcNow(), unitOfWork, ct);
         return ToDto(session);
     }

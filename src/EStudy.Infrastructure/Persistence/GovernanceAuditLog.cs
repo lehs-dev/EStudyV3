@@ -1,5 +1,6 @@
 using System.Text.Json;
 using EStudy.Application.Content;
+using EStudy.Domain.Content;
 
 namespace EStudy.Infrastructure.Persistence;
 
@@ -34,6 +35,22 @@ internal sealed class GovernanceAuditLog
             {
                 reviewRequestId = audit.ReviewRequestId, expectedRevision = audit.ExpectedRevision, revision = audit.Revision
             });
+    }
+
+    internal GovernanceAuditLog(CourseVersionAccessBlock block)
+    {
+        Id = Guid.NewGuid();
+        ActorId = block.ActorId;
+        Action = "content.unpublish";
+        TargetType = "CourseVersion";
+        TargetId = block.CourseVersionId;
+        Outcome = "Succeeded";
+        OccurredAt = block.BlockedAt;
+        CorrelationId = block.Id.ToString("D");
+        SafeDetails = JsonSerializer.Serialize(new
+        {
+            blockId = block.Id, expectedRevision = block.VersionRevision, classification = block.Kind.ToString()
+        });
     }
 
     public Guid Id { get; private set; }

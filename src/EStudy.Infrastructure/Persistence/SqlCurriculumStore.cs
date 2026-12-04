@@ -119,6 +119,7 @@ internal sealed class SqlCurriculumStore(StudyDbContext db) : ICurriculumQueries
                                            join version in db.CourseVersions on EF.Property<Guid>(lesson, "CourseVersionId") equals version.Id
                                            where lesson.Id == item.LessonId && version.Id == item.CourseVersionId
                                                && version.Status == PublicationStatus.Published
+                                               && !db.Set<CourseVersionAccessBlock>().Any(block => block.CourseVersionId == version.Id)
                                                && (item.Kind != CurriculumResourceKind.GrammarLesson || version.Topics.Any(topic => topic.Slug == "grammar"))
                                                && (ownedEnrollmentId != null || db.Set<PublicationWindow>().Any(window =>
                                                    window.CourseVersionId == version.Id && window.EndedAt == null))

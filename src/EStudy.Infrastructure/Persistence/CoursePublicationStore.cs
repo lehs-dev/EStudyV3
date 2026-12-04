@@ -22,6 +22,15 @@ internal sealed class CoursePublicationStore(StudyDbContext db) : ICoursePublica
 
     public async Task<T> InTransactionAsync<T>(Guid courseId, PublicationLock mode, Func<Task<T>> operation, CancellationToken ct)
     {
+        await using var transaction = await db.Database.BeginTransactionAsync(ct);
+        await AcquireAsync(courseId, mode, ct);
+        var result = await operation();
+        await transaction.CommitAsync(ct);
+        return result;
+    }
+
+    public async Task AcquireAsync(Guid courseId, PublicationLock mode, CancellationToken ct)
+    {
         var resource = "EStudy:Publication:" + courseId.ToString("D");
         var lockMode = mode switch
         {
@@ -29,7 +38,6 @@ internal sealed class CoursePublicationStore(StudyDbContext db) : ICoursePublica
             PublicationLock.Exclusive => "Exclusive",
             _ => throw new ArgumentOutOfRangeException(nameof(mode))
         };
-        await using var transaction = await db.Database.BeginTransactionAsync(ct);
         try
         {
             await db.Database.ExecuteSqlInterpolatedAsync($"""
@@ -43,8 +51,5 @@ internal sealed class CoursePublicationStore(StudyDbContext db) : ICoursePublica
         {
             throw new UseCaseException(409, "content.publication_busy", "Course publication is busy. Refresh and retry.");
         }
-        var result = await operation();
-        await transaction.CommitAsync(ct);
-        return result;
     }
 }

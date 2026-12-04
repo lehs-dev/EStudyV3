@@ -8,18 +8,29 @@ namespace EStudy.Infrastructure.Identity;
 // Explicit, local-only command. Existing registered accounts only; never run on a shared DB.
 public static class LocalBootstrap
 {
-    public static async Task RunAsync(IServiceProvider services, string creatorEmail, string adminEmail)
+    public static async Task RunAsync(IServiceProvider services, string creatorEmail, string adminEmail, string? emergencyAdminEmail)
     {
         if (string.Equals(creatorEmail, adminEmail, StringComparison.OrdinalIgnoreCase)) throw new InvalidOperationException("Use two different accounts.");
+        if (emergencyAdminEmail is not null && (string.Equals(emergencyAdminEmail, creatorEmail, StringComparison.OrdinalIgnoreCase) ||
+            string.Equals(emergencyAdminEmail, adminEmail, StringComparison.OrdinalIgnoreCase)))
+            throw new InvalidOperationException("Use a distinct account for local emergency takedown.");
         using var scope = services.CreateScope();
         var users = scope.ServiceProvider.GetRequiredService<UserManager<IdentityUser<Guid>>>();
         var roles = scope.ServiceProvider.GetRequiredService<RoleManager<IdentityRole<Guid>>>();
         var creator = await users.FindByEmailAsync(creatorEmail) ?? throw new InvalidOperationException("Register the creator account first.");
         var admin = await users.FindByEmailAsync(adminEmail) ?? throw new InvalidOperationException("Register the admin account first.");
+        var emergencyAdmin = emergencyAdminEmail is null ? null : await users.FindByEmailAsync(emergencyAdminEmail)
+            ?? throw new InvalidOperationException("Register the emergency admin account first.");
         await EnsureRole("Creator", [Permissions.Create]);
         await EnsureRole("ContentAdmin", [Permissions.AdminAccess, Permissions.Review, Permissions.Approve, Permissions.Publish]);
         if (!await users.IsInRoleAsync(creator, "Creator")) Check(await users.AddToRoleAsync(creator, "Creator"));
         if (!await users.IsInRoleAsync(admin, "ContentAdmin")) Check(await users.AddToRoleAsync(admin, "ContentAdmin"));
+        if (emergencyAdmin is not null)
+        {
+            await EnsureRole("EmergencyContentAdmin", [Permissions.AdminAccess, Permissions.Unpublish]);
+            if (!await users.IsInRoleAsync(emergencyAdmin, "EmergencyContentAdmin"))
+                Check(await users.AddToRoleAsync(emergencyAdmin, "EmergencyContentAdmin"));
+        }
         async Task EnsureRole(string name, string[] codes)
         {
             var role = await roles.FindByNameAsync(name);

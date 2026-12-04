@@ -16,6 +16,7 @@ internal sealed class ProgressStore(StudyDbContext db) : IProgressQueries, ILear
          join version in db.CourseVersions.AsNoTracking() on session.CourseVersionId equals version.Id
          where enrollment.UserId == learnerId && enrollment.CourseVersionId == session.CourseVersionId
              && enrollment.Status != EnrollmentStatus.Withdrawn && version.Status == PublicationStatus.Published
+             && !db.Set<CourseVersionAccessBlock>().Any(block => block.CourseVersionId == version.Id)
              && session.EndedAt == null && (session.Status == SessionStatus.Active || session.Status == SessionStatus.Paused)
          orderby session.LastActivityAt descending, session.Id
          select new OpenLearningSessionDto(session.Id, session.LessonTitle, session.Status.ToString()))
@@ -53,6 +54,7 @@ internal sealed class ProgressStore(StudyDbContext db) : IProgressQueries, ILear
         var completed = CompletedSessions.Where(s => s.EnrollmentId == enrollmentId);
         var open = db.Sessions.AsNoTracking().Where(s => s.EnrollmentId == enrollmentId
             && s.CourseVersionId == enrollment.CourseVersionId && s.EndedAt == null
+            && !db.Set<CourseVersionAccessBlock>().Any(block => block.CourseVersionId == s.CourseVersionId)
             && (s.Status == SessionStatus.Active || s.Status == SessionStatus.Paused));
         var lessons =
             from lesson in db.Set<Lesson>().AsNoTracking()

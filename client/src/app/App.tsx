@@ -7,6 +7,7 @@ import { AuthModal, AuthPage, authErrorMessage } from './AuthPage';
 import { DictionaryPage } from './DictionaryPage';
 import { LearningProfilePage } from './LearningProfilePage';
 import { AdminReviewQueue } from './AdminReviewQueue';
+import { AdminTakedownPage } from './AdminTakedownPage';
 import { RoleInventoryPage } from './RoleInventoryPage';
 import { VocabularyPage } from './VocabularyPage';
 import { isVocabularyCollectionsPath, VocabularyCollectionPage, vocabularyCollectionsPath } from './VocabularyCollectionPage';
@@ -23,7 +24,7 @@ import type { ActivityAnswer } from '../shared/ActivityRenderer';
 import { DraftPreview } from './DraftPreview';
 import type { PreviewTarget } from './DraftPreview';
 import type { Actor, AnswerResult, AssistanceResult, Course, CourseBlock, CourseLesson, CourseSection, CatalogItem, CatalogPage, CoursePreview, Enrollment, Session, SessionActivity, SessionMode } from '../shared/api';
-type Space = 'learn' | 'studio' | 'admin' | 'roles';
+type Space = 'learn' | 'studio' | 'admin' | 'roles' | 'takedown';
 const progressPath = '/learn/progress';
 const vocabularyPath = '/learn/vocabulary';
 const dictionaryPath = '/learn/dictionary';
@@ -386,7 +387,7 @@ function Workspace() {
     setLoading(true);
     try {
       if (space === 'learn') await refreshCatalog();
-      else if (space === 'admin') setAdminRefresh(v => v + 1);
+      else if (space === 'admin' || space === 'takedown') setAdminRefresh(v => v + 1);
       else if (space === 'studio') {
         const rows = await api<Course[]>('/studio/courses');
         if (id === latestRefresh.current) setCourses(rows);
@@ -545,7 +546,7 @@ function Workspace() {
       if (generation !== sessionGeneration.current || owner !== currentActorId.current) return;
       if (e instanceof ApiError && e.status === 401) { clearSession(); return; }
       if (e instanceof ApiError && (e.status === 403 || e.status === 404)) closeLearning();
-      setSessionError(message(e));
+      setSessionError(e instanceof ApiError && e.status === 404 ? 'Bài học này hiện không thể mở.' : message(e));
     }
   }, [clearSession, closeLearning, refreshActor]);
   useEffect(() => {
@@ -577,6 +578,10 @@ function Workspace() {
     } catch (e) {
       if (isCurrent()) {
         if (e instanceof ApiError && e.status === 401) clearSession();
+        else if (e instanceof ApiError && e.status === 404 && e.code === 'content.not_found') {
+          closeLearning();
+          setSessionError('Bài học này hiện không thể mở.');
+        }
         else if (e instanceof ApiError && ['learning.session_concurrent_update', 'learning.session_paused', 'learning.session_not_open', 'learning.assistance_already_used'].includes(e.code ?? '')) {
           sessionWrite.current = false; setSessionBusy(false);
           await readLearning(session.id, owner);
@@ -675,13 +680,14 @@ function Workspace() {
       {actor && <button onClick={() => { select('learn'); setSettings(true); }}>Cài đặt</button>}
       {has('content.create') && <button className={space === 'studio' ? 'active' : ''} onClick={() => select('studio')}>Creator Studio</button>}
       {has('admin.access') && has('content.review') && <button className={space === 'admin' ? 'active' : ''} onClick={() => select('admin')}>Admin · Kiểm duyệt</button>}
+      {has('admin.access') && has('content.unpublish') && <button className={space === 'takedown' ? 'active' : ''} onClick={() => select('takedown')}>Admin · Gỡ phiên bản</button>}
       {has('admin.access') && has('roles.manage') && <button className={space === 'roles' ? 'active' : ''} onClick={() => select('roles')}>Admin · Role và quyền</button>}
     </nav><div className="sidefoot">Foundation / v0.1<br />Môi trường phát triển</div></aside>
     <main><header><span className="eyebrow">{space === 'learn' ? 'LEARNING SPACE' : space === 'studio' ? 'CREATOR STUDIO' : 'ADMIN PORTAL'}</span><button className="secondary" disabled={busy || loading || loginPending} onClick={() => void run(async () => {
       await refreshActor();
       if (showHome) setHomeRefresh(value => value + 1); else await refresh();
     })}>Làm mới</button></header>
-      {!showHome && <section className="hero"><span className="eyebrow">EStudy / {space}</span><h1>{space === 'learn' ? 'Học một chút mỗi ngày.' : space === 'studio' ? 'Tạo học liệu của riêng bạn.' : space === 'roles' ? 'Quản lý role và quyền.' : 'Đảm bảo chất lượng học liệu.'}</h1><p>{space === 'learn' ? 'Khám phá các khóa học đã được duyệt và xuất bản.' : space === 'studio' ? 'Tạo bản nháp, thêm bài và gửi kiểm duyệt.' : space === 'roles' ? 'Xem các role và quyền được hỗ trợ.' : 'Kiểm tra nội dung trước khi đưa lên catalog.'}</p></section>}
+      {!showHome && space !== 'takedown' && <section className="hero"><span className="eyebrow">EStudy / {space}</span><h1>{space === 'learn' ? 'Học một chút mỗi ngày.' : space === 'studio' ? 'Tạo học liệu của riêng bạn.' : space === 'roles' ? 'Quản lý role và quyền.' : 'Đảm bảo chất lượng học liệu.'}</h1><p>{space === 'learn' ? 'Khám phá các khóa học đã được duyệt và xuất bản.' : space === 'studio' ? 'Tạo bản nháp, thêm bài và gửi kiểm duyệt.' : space === 'roles' ? 'Xem các role và quyền được hỗ trợ.' : 'Kiểm tra nội dung trước khi đưa lên catalog.'}</p></section>}
       {error && <p role="alert" className="error">{error}</p>}{notice && <p role="status" className="notice">{notice}</p>}
       {!authMode && loginPending && <p role="status" className="notice">Đang đăng nhập…</p>}
       {!authMode && loginError && <p role="alert" className="error">{loginError}</p>}
@@ -778,6 +784,9 @@ function Workspace() {
       {space === 'roles' && actor && has('admin.access') && has('roles.manage') &&
         <RoleInventoryPage key={actor.id} accountId={actor.id} onUnauthorized={clearSession} />}
       {space === 'roles' && (!has('admin.access') || !has('roles.manage')) && <p role="alert">Bạn không có quyền quản lý role.</p>}
+      {space === 'takedown' && actor && has('admin.access') && has('content.unpublish') &&
+        <AdminTakedownPage key={actor.id} accountId={actor.id} refreshKey={adminRefresh} onDenied={refreshActor} />}
+      {space === 'takedown' && (!has('admin.access') || !has('content.unpublish')) && <p role="alert">Bạn không có quyền gỡ phiên bản.</p>}
       {space === 'admin' && actor && has('admin.access') && has('content.review') &&
         <AdminReviewQueue key={actor.id} accountId={actor.id} permissions={actor.permissions}
           refreshKey={adminRefresh} onDenied={refreshActor} />}

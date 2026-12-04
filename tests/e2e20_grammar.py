@@ -46,11 +46,11 @@ TYPED_CORRECT = "The driver checks the doors every morning."
 TYPED_WRONG = "The driver check the doors every morning."
 
 
-def actors(url, env):
+def actors(url, env, emergency_admin_email=None):
     author, author_login = account(url)
     reviewer, reviewer_login = account(url)
     publisher, publisher_login = account(url)
-    seed_roles(env, author_login["email"], reviewer_login["email"])
+    seed_roles(env, author_login["email"], reviewer_login["email"], emergency_admin_email)
     seed_roles(env, author_login["email"], publisher_login["email"])
     identities = [client.request("/auth/me")["id"] for client in (author, reviewer, publisher)]
     assert len(set(identities)) == 3
