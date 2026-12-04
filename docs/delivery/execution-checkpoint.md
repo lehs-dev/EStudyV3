@@ -61,3 +61,7 @@ Tích hợp `9903bc1afab325600a1a135475dcd9553e66d17a` (#48/#50/#33). Giữ th�
 **Verified** — `fc1a7b1` đạt 8/8 workflow. [Home từ onboarding](https://github.com/lehs-dev/EStudyV3/actions/runs/47361510039) · [Curriculum và Home](https://github.com/lehs-dev/EStudyV3/actions/runs/47361510099)
 
 **Verified local E01/UC-15** — 420 xUnit, Release, frontend, EF không drift. XP từ first lesson, first perfect và due SRS ghi cùng committed fact. Real SQL/HTTP xác nhận rollback, replay, clone và concurrent completion liên phiên bản. Chromium 390/1280 px đọc tổng XP ở Home. Delta populated giữ bốn bảng và ledger guard chặn downgrade. Tiếp tục phần Identity/Governance được duyệt và engagement theo study day. [XP ledger](uc15-xp-ledger.md)
+
+**Verified** — `85495de` đạt 8/8 workflow trên đúng SHA, gồm toàn bộ E01 và tài liệu Daily Plan review. [XP và learning](https://github.com/lehs-dev/EStudyV3/actions/runs/47363001312) · [Retention](https://github.com/lehs-dev/EStudyV3/actions/runs/47363001242)
+
+**Verified local E02/UC-14/15** — 429 xUnit, Release, TypeScript/Vite và EF không drift. SQL/HTTP kiểm Profile ghim qua đổi giờ, hai phiên chồng thời gian, một khoản +15 XP, rollback và replay. Chromium 390/1280 px đọc active time, goal và streak trên Home. Delta chạy hai lần giữ năm bảng và downgrade guard giữ award. Tiếp tục governance trong phạm vi đã duyệt. [Contract, test và giả định đổi timezone](uc14-study-day.md)

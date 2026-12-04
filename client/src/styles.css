@@ -101,4 +101,5 @@ body:has(.auth-dialog[open]){overflow:hidden}
 .home-work h2,.learner-home .panel h2{margin-top:0;font-size:1.1rem}
 .home-work{margin-bottom:16px}
 .home-work .panel{margin:0}
+.home-work progress{width:100%;accent-color:#315e50}
 .learner-home .panel li p{margin:4px 0 12px}

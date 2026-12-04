@@ -1,3 +1,4 @@
+using EStudy.Application.Engagement;
 using EStudy.Application.Identity;
 using EStudy.Application.Retention;
 
@@ -6,7 +7,7 @@ namespace EStudy.Application.Learning;
 public sealed record OpenLearningSessionDto(Guid SessionId, string LessonTitle, string Status);
 
 public sealed record LearnerHomeDto(Guid AccountId, OpenLearningSessionDto? OpenSession, int DueVocabularyCount,
-    PathSelectionDto? PathSelection, IReadOnlyList<ProgressEnrollmentDto> RecentEnrollments, long TotalXp);
+    PathSelectionDto? PathSelection, IReadOnlyList<ProgressEnrollmentDto> RecentEnrollments, long TotalXp, StudyDaySummary StudyDay);
 
 public interface ILearnerHomeQueries
 {
@@ -15,7 +16,7 @@ public interface ILearnerHomeQueries
 }
 
 public sealed class LearnerHomeUseCases(ILearnerHomeQueries home, IProgressQueries progress, IReviewQueries review,
-    ICurriculumQueries curricula, LearnerOnboarding onboarding, TimeProvider clock)
+    ICurriculumQueries curricula, LearnerOnboarding onboarding, TimeProvider clock, IStudyDayQueries studyDays)
 {
     public async Task<LearnerHomeDto> GetAsync(Actor actor, CancellationToken ct)
     {
@@ -26,6 +27,7 @@ public sealed class LearnerHomeUseCases(ILearnerHomeQueries home, IProgressQueri
         var path = await curricula.ActiveSelectionAsync(actor.Id, ct);
         var recent = await progress.EnrollmentsAsync(actor.Id, 0, 3, ct);
         var totalXp = await home.TotalXpAsync(actor.Id, ct);
-        return new LearnerHomeDto(actor.Id, open, due.Total, path, recent, totalXp);
+        var studyDay = await studyDays.CurrentAsync(actor.Id, now, ct);
+        return new LearnerHomeDto(actor.Id, open, due.Total, path, recent, totalXp, studyDay);
     }
 }

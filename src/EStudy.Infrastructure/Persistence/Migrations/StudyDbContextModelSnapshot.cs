@@ -642,6 +642,91 @@ namespace EStudy.Infrastructure.Persistence.Migrations
                         });
                 });
 
+            modelBuilder.Entity("EStudy.Domain.Engagement.StudyDay", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<long>("ActiveTicks")
+                        .HasColumnType("bigint");
+
+                    b.Property<DateOnly>("Date")
+                        .HasColumnType("date");
+
+                    b.Property<DateTimeOffset>("EndUtc")
+                        .HasColumnType("datetimeoffset");
+
+                    b.Property<int>("GoalMinutes")
+                        .HasColumnType("int");
+
+                    b.Property<DateTimeOffset?>("GoalReachedAt")
+                        .HasColumnType("datetimeoffset");
+
+                    b.Property<Guid>("LearnerId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<DateTimeOffset?>("QualifiedAt")
+                        .HasColumnType("datetimeoffset");
+
+                    b.Property<Guid?>("QualifyingReviewLogId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<Guid?>("QualifyingSessionId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<DateTimeOffset>("StartUtc")
+                        .HasColumnType("datetimeoffset");
+
+                    b.Property<string>("TimeZoneId")
+                        .IsRequired()
+                        .HasMaxLength(128)
+                        .HasColumnType("nvarchar(128)");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("QualifyingReviewLogId");
+
+                    b.HasIndex("QualifyingSessionId");
+
+                    b.HasIndex("LearnerId", "Date")
+                        .IsUnique();
+
+                    b.HasIndex("LearnerId", "EndUtc");
+
+                    b.ToTable("StudyDays", "engagement", t =>
+                        {
+                            t.HasCheckConstraint("CK_StudyDays_Goal", "[GoalMinutes] BETWEEN 5 AND 180 AND [ActiveTicks] >= 0 AND\n(([GoalReachedAt] IS NULL AND [ActiveTicks] < CAST([GoalMinutes] AS bigint) * 600000000) OR\n([GoalReachedAt] IS NOT NULL AND DATEPART(TZOFFSET, [GoalReachedAt]) = 0\n    AND [ActiveTicks] >= CAST([GoalMinutes] AS bigint) * 600000000))");
+
+                            t.HasCheckConstraint("CK_StudyDays_Qualification", "([QualifiedAt] IS NULL AND [QualifyingSessionId] IS NULL AND [QualifyingReviewLogId] IS NULL)\nOR ([QualifiedAt] IS NOT NULL AND [QualifiedAt] >= [StartUtc] AND [QualifiedAt] < [EndUtc]\n    AND DATEPART(TZOFFSET, [QualifiedAt]) = 0 AND\n    (([QualifyingSessionId] IS NULL AND [QualifyingReviewLogId] IS NOT NULL) OR\n    ([QualifyingSessionId] IS NOT NULL AND [QualifyingReviewLogId] IS NULL)))");
+
+                            t.HasCheckConstraint("CK_StudyDays_Window", "[StartUtc] < [EndUtc] AND DATEPART(TZOFFSET, [StartUtc]) = 0 AND DATEPART(TZOFFSET, [EndUtc]) = 0");
+                        });
+                });
+
+            modelBuilder.Entity("EStudy.Domain.Engagement.StudyDayInterval", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<DateTimeOffset>("EndUtc")
+                        .HasColumnType("datetimeoffset");
+
+                    b.Property<DateTimeOffset>("StartUtc")
+                        .HasColumnType("datetimeoffset");
+
+                    b.Property<Guid>("StudyDayId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("StudyDayId");
+
+                    b.ToTable("StudyDayIntervals", "engagement", t =>
+                        {
+                            t.HasCheckConstraint("CK_StudyDayIntervals_Range", "[StartUtc] < [EndUtc] AND DATEPART(TZOFFSET, [StartUtc]) = 0 AND DATEPART(TZOFFSET, [EndUtc]) = 0");
+                        });
+                });
+
             modelBuilder.Entity("EStudy.Domain.Learning.AnswerSubmission", b =>
                 {
                     b.Property<Guid>("Id")
@@ -1525,6 +1610,9 @@ namespace EStudy.Infrastructure.Persistence.Migrations
                         .HasColumnType("nvarchar(80)")
                         .UseCollation("Latin1_General_100_BIN2");
 
+                    b.Property<Guid?>("StudyDayId")
+                        .HasColumnType("uniqueidentifier");
+
                     b.HasKey("Id");
 
                     b.HasIndex("ReviewLogId");
@@ -1534,11 +1622,13 @@ namespace EStudy.Infrastructure.Persistence.Migrations
                     b.HasIndex("LearnerId", "SourceKey")
                         .IsUnique();
 
+                    b.HasIndex("LearnerId", "StudyDayId");
+
                     b.HasIndex("OccurredAt", "Id");
 
                     b.ToTable("XpLedger", "engagement", t =>
                         {
-                            t.HasCheckConstraint("CK_XpLedger_Source", "(([Kind] = 'LessonCompleted' AND [Delta] = 20 OR [Kind] = 'LessonPerfect' AND [Delta] = 10)\n    AND [SessionId] IS NOT NULL AND [ReviewLogId] IS NULL)\nOR ([Kind] = 'DueReview' AND [Delta] = 2 AND [SessionId] IS NULL AND [ReviewLogId] IS NOT NULL)");
+                            t.HasCheckConstraint("CK_XpLedger_Source", "(([Kind] = 'LessonCompleted' AND [Delta] = 20 OR [Kind] = 'LessonPerfect' AND [Delta] = 10)\n    AND [SessionId] IS NOT NULL AND [ReviewLogId] IS NULL AND [StudyDayId] IS NULL)\nOR ([Kind] = 'DueReview' AND [Delta] = 2 AND [SessionId] IS NULL AND [ReviewLogId] IS NOT NULL AND [StudyDayId] IS NULL)\nOR ([Kind] = 'DailyGoal' AND [Delta] = 15 AND [SessionId] IS NULL AND [ReviewLogId] IS NULL AND [StudyDayId] IS NOT NULL)");
 
                             t.HasCheckConstraint("CK_XpLedger_Utc", "DATEPART(TZOFFSET, [OccurredAt]) = 0");
                         });
@@ -2008,6 +2098,34 @@ namespace EStudy.Infrastructure.Persistence.Migrations
                         .IsRequired();
                 });
 
+            modelBuilder.Entity("EStudy.Domain.Engagement.StudyDay", b =>
+                {
+                    b.HasOne("Microsoft.AspNetCore.Identity.IdentityUser<System.Guid>", null)
+                        .WithMany()
+                        .HasForeignKey("LearnerId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("EStudy.Infrastructure.Persistence.ReviewLog", null)
+                        .WithMany()
+                        .HasForeignKey("QualifyingReviewLogId")
+                        .OnDelete(DeleteBehavior.Restrict);
+
+                    b.HasOne("EStudy.Domain.Learning.SessionCompletion", null)
+                        .WithMany()
+                        .HasForeignKey("QualifyingSessionId")
+                        .OnDelete(DeleteBehavior.Restrict);
+                });
+
+            modelBuilder.Entity("EStudy.Domain.Engagement.StudyDayInterval", b =>
+                {
+                    b.HasOne("EStudy.Domain.Engagement.StudyDay", null)
+                        .WithMany("Intervals")
+                        .HasForeignKey("StudyDayId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+                });
+
             modelBuilder.Entity("EStudy.Domain.Learning.AnswerSubmission", b =>
                 {
                     b.HasOne("EStudy.Domain.Learning.Session", null)
@@ -2175,6 +2293,12 @@ namespace EStudy.Infrastructure.Persistence.Migrations
                         .WithMany()
                         .HasForeignKey("SessionId")
                         .OnDelete(DeleteBehavior.Restrict);
+
+                    b.HasOne("EStudy.Domain.Engagement.StudyDay", null)
+                        .WithMany()
+                        .HasForeignKey("LearnerId", "StudyDayId")
+                        .HasPrincipalKey("LearnerId", "Id")
+                        .OnDelete(DeleteBehavior.Restrict);
                 });
 
             modelBuilder.Entity("EStudy.Infrastructure.Retention.VocabularyGroupEntryRow", b =>
@@ -2311,6 +2435,11 @@ namespace EStudy.Infrastructure.Persistence.Migrations
             modelBuilder.Entity("EStudy.Domain.Curricula.CurriculumVersion", b =>
                 {
                     b.Navigation("Chapters");
+                });
+
+            modelBuilder.Entity("EStudy.Domain.Engagement.StudyDay", b =>
+                {
+                    b.Navigation("Intervals");
                 });
 
             modelBuilder.Entity("EStudy.Domain.Learning.Session", b =>

@@ -14,8 +14,13 @@ internal sealed class XpLedgerEntry
         Kind = grant.Kind;
         Delta = grant.Delta;
         OccurredAt = at.ToUniversalTime();
-        if (grant.Kind == XpGrantKind.DueReview) ReviewLogId = sourceId;
-        else SessionId = sourceId;
+        switch (grant.Kind)
+        {
+            case XpGrantKind.DueReview: ReviewLogId = sourceId; break;
+            case XpGrantKind.DailyGoal: StudyDayId = sourceId; break;
+            case XpGrantKind.LessonCompleted or XpGrantKind.LessonPerfect: SessionId = sourceId; break;
+            default: throw new ArgumentOutOfRangeException(nameof(grant));
+        }
     }
 
     public Guid Id { get; private set; }
@@ -25,5 +30,6 @@ internal sealed class XpLedgerEntry
     public int Delta { get; private set; }
     public Guid? SessionId { get; private set; }
     public Guid? ReviewLogId { get; private set; }
+    public Guid? StudyDayId { get; private set; }
     public DateTimeOffset OccurredAt { get; private set; }
 }

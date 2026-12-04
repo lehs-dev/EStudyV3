@@ -14,6 +14,7 @@ type LearnerHome = {
   pathSelection: { curriculumVersionId: string } | null;
   recentEnrollments: ProgressEnrollment[];
   totalXp: number;
+  studyDay: { goalMinutes: number; activeSeconds: number; goalReached: boolean; streakDays: number };
 };
 
 const modules = [
@@ -56,7 +57,7 @@ export function LearnerHomePage({ accountId, profile, refreshKey, onNavigate, on
   return <section className="learner-home" aria-labelledby="learner-home-title">
     <div className="hero">
       <h1 id="learner-home-title" ref={heading} tabIndex={-1}>Trang chủ học tập</h1>
-      <p>Trình độ {profile.level} · Mục tiêu {profile.dailyMinutes} phút mỗi ngày</p>
+      <p>Trình độ {profile.level}</p>
     </div>
     <h2>Hôm nay học gì?</h2>
     <nav className="home-modules" aria-label="Mô-đun học tập">
@@ -69,6 +70,13 @@ export function LearnerHomePage({ accountId, profile, refreshKey, onNavigate, on
     {!error && !summary && <p role="status">Đang tải dữ liệu học tập…</p>}
     {summary && <>
       <div className="home-work">
+        <article className="panel">
+          <h2>Mục tiêu hôm nay</h2>
+          <p aria-label="Thời gian học hôm nay">{Math.floor(summary.studyDay.activeSeconds / 60)} phút {summary.studyDay.activeSeconds % 60} giây / {summary.studyDay.goalMinutes} phút</p>
+          <progress aria-label="Tiến độ mục tiêu hôm nay" value={Math.min(summary.studyDay.activeSeconds, summary.studyDay.goalMinutes * 60)} max={summary.studyDay.goalMinutes * 60} />
+          {summary.studyDay.goalReached && <p>Đã đạt mục tiêu hôm nay.</p>}
+          <p>Chuỗi học tập · {summary.studyDay.streakDays} ngày</p>
+        </article>
         <article className="panel">
           <h2>Tiếp tục học</h2>
           {summary.openSession ? <>

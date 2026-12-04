@@ -4,6 +4,7 @@ import argparse
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import nullcontext
 from copy import copy
+from datetime import datetime
 from http import HTTPStatus as H
 import json
 import os
@@ -13,8 +14,9 @@ import tempfile
 from threading import Barrier
 from urllib.parse import urlsplit
 from uuid import UUID, uuid4
+from zoneinfo import ZoneInfo
 
-from m0_workflow import STUDIO, Session, complete_profile, require_isolated_db, run_api, seed_roles
+from m0_workflow import STUDIO, Session, complete_profile, profile_input, require_isolated_db, run_api, seed_roles
 from uc01_registration import sql
 from uc07_assistance import intent
 from uc07_submit import account
@@ -199,13 +201,15 @@ def verify_http(guest, learner, other, course, execute):
         try:
             learner.post(route + "/complete", completion, H.INTERNAL_SERVER_ERROR)
             learner.request(route + "/result", H.NOT_FOUND, code="learning.result_not_found")
-            assert learner.request("/learner-home")["totalXp"] == 0
+            home = learner.request("/learner-home")
+            assert home["totalXp"] == 0 and not home["studyDay"]["qualified"]
             assert learner.request(route)["revision"] == completion["revision"]
         finally:
             execute("ALTER TABLE engagement.XpLedger DROP CONSTRAINT CK_E2E20_RejectXp;")
 
     failed = attempt(learner, started, course, False, verify_ack=True, before_completion=reject_ledger)
-    assert learner.request("/learner-home")["totalXp"] == 20
+    home = learner.request("/learner-home")
+    assert home["totalXp"] == 20 and home["studyDay"]["qualified"] and home["studyDay"]["streakDays"] == 1
     assert lesson_progress(learner, enrollment, completed=True)["bestScore"] == failed["scorePercent"]
     row, = learner.request("/progress")["items"]
     assert row["completedLessons"] == 1 and row["passedLessons"] == 0
@@ -221,6 +225,77 @@ def verify_http(guest, learner, other, course, execute):
     assert all(item["courseVersionId"] == course["id"] for item in history)
     print("PASS E2E-20 HTTP: scoped enrollment, required ACK, shared exercise types and durable Progress", flush=True)
     return enrollment, history
+
+
+def verify_study_day(execute, url, courses):
+    learner, _ = account(url)
+    learner_id = UUID(learner.request("/auth/me")["id"])
+    # Keep the synthetic earlier intervals and the real actions in one study day
+    # even when CI runs around midnight in either time zone.
+    zone = "UTC" if datetime.now(ZoneInfo("UTC")).hour not in (0, 23) else "Asia/Ho_Chi_Minh"
+    other_zone = "Asia/Ho_Chi_Minh" if zone == "UTC" else "UTC"
+    profile = learner.post("/profile/me", profile_input(learner, timeZoneId=zone, dailyMinutes=5))["profile"]
+    before = learner.request("/learner-home")["studyDay"]
+    assert not before["qualified"] and before["streakDays"] == before["activeSeconds"] == 0
+    execute(f"IF EXISTS (SELECT 1 FROM engagement.StudyDays WHERE LearnerId='{learner_id}') THROW 51000, 'GET pinned a day.', 1;")
+    learner.post("/profile/me", profile_input(learner, timeZoneId=other_zone, dailyMinutes=20, revision=profile["revision"]))
+    assert learner.request("/learner-home")["studyDay"] == before
+    states = []
+    for course in courses:
+        enrollment = learner.post("/enrollments", {"courseVersionId": course["id"]})
+        states.append(start_lesson(learner, enrollment, course["lessons"][0]))
+    assert learner.request("/learner-home")["studyDay"] == before
+    session_ids = ", ".join(f"'{UUID(state['id'])}'" for state in states)
+    execute(f"""
+        DECLARE @now datetimeoffset = TODATETIMEOFFSET(SYSUTCDATETIME(), '+00:00');
+        UPDATE learning.Sessions SET StartedAt = DATEADD(second, -100, @now), LastActivityAt = DATEADD(second, -85, @now)
+            WHERE Id IN ({session_ids});
+        INSERT engagement.StudyDayIntervals (Id, StudyDayId, StartUtc, EndUtc)
+            SELECT NEWID(), Id, DATEADD(second, -360, @now), DATEADD(second, -120, @now)
+            FROM engagement.StudyDays WHERE LearnerId='{learner_id}';
+        UPDATE engagement.StudyDays SET ActiveTicks=2400000000 WHERE LearnerId='{learner_id}';
+        ALTER TABLE engagement.XpLedger ADD CONSTRAINT CK_E2E20_RejectDailyGoal CHECK (LearnerId <> '{learner_id}');
+    """)
+    commands = [(f"/sessions/{state['id']}/instructions/{required_block(state)}/acknowledge", intent(state)) for state in states]
+    try:
+        learner.post(*commands[0], status=H.INTERNAL_SERVER_ERROR)
+        home = learner.request("/learner-home")
+        assert home["studyDay"]["activeSeconds"] == 240 and home["totalXp"] == 0
+        assert learner.request(f"/sessions/{states[0]['id']}")["revision"] == states[0]["revision"]
+    finally:
+        execute("ALTER TABLE engagement.XpLedger DROP CONSTRAINT CK_E2E20_RejectDailyGoal;")
+
+    ready = Barrier(2, timeout=15)
+
+    def acknowledge(command):
+        client = Session(url)
+        for cookie in learner.cookies:
+            client.cookies.set_cookie(copy(cookie))
+        csrf = client.csrf()
+        ready.wait()
+        return client.request(command[0], H.OK, command[1], csrf)
+
+    with ThreadPoolExecutor(max_workers=2) as workers:
+        results = list(workers.map(acknowledge, commands))
+    home = learner.request("/learner-home")
+    day = home["studyDay"]
+    assert day["goalReached"] and home["totalXp"] == 15
+    assert 325 <= day["activeSeconds"] < 360, day
+    assert day["timeZoneId"] == zone and day["goalMinutes"] == 5
+    assert not day["qualified"] and day["streakDays"] == 0
+    for (route, body), result in zip(commands, results, strict=True):
+        assert learner.post(route, body) == result
+    assert learner.request("/learner-home")["studyDay"] == day
+    execute(f"""
+        IF (SELECT COUNT(*) FROM engagement.XpLedger x JOIN engagement.StudyDays d ON d.Id=x.StudyDayId AND d.LearnerId=x.LearnerId
+            WHERE x.LearnerId='{learner_id}' AND x.Kind='DailyGoal' AND x.Delta=15 AND d.GoalReachedAt IS NOT NULL) <> 1
+            THROW 51000, 'Expected one XP award with the Learner study day as source.', 1;
+        IF (SELECT COUNT(*) FROM engagement.StudyDayIntervals i JOIN engagement.StudyDays d ON d.Id=i.StudyDayId
+            WHERE d.LearnerId='{learner_id}') <> 2
+            THROW 51000, 'Expected overlapping activity to share a single span.', 1;
+    """)
+    print("PASS Study Day SQL/HTTP: pinned Settings, activity union, one Daily Goal, rollback, replay and no streak from goal alone", flush=True)
+    return learner
 
 
 def verify_pinning(execute, guest, learner, other, author, reviewer, publisher, identities, a1, a2, enrollment, history):
@@ -389,12 +464,33 @@ def verify_browser(browser, base, learner, a1, non_grammar, width, screenshots):
         expect(progress.get_by_text("Điểm tốt nhất: 100%", exact=False)).to_be_visible()
         page.get_by_role("link", name="Trang chủ", exact=True).click()
         expect(page.get_by_text("30 XP đã ghi nhận", exact=True)).to_be_visible()
+        expect(page.get_by_text("Chuỗi học tập · 1 ngày", exact=True)).to_be_visible()
     finally:
         context.close()
     print(f"PASS E2E-20 Chromium {width}px: scoped direct URL, CEFR, shared Study and four Progress states", flush=True)
 
 
-def run_browser(args, a1, non_grammar):
+def verify_goal_browser(browser, base, learner, width, screenshots):
+    from playwright.sync_api import expect
+
+    context = browser.new_context(viewport={"width": width, "height": 900})
+    try:
+        attach_cookies(context, learner, base)
+        page = context.new_page()
+        page.goto(base + "/learn/home")
+        expect(page.get_by_role("progressbar", name="Tiến độ mục tiêu hôm nay")).to_have_attribute("max", "300")
+        expect(page.get_by_text("Đã đạt mục tiêu hôm nay.", exact=True)).to_be_visible()
+        expect(page.get_by_text("15 XP đã ghi nhận", exact=True)).to_be_visible()
+        expect(page.get_by_text("Chuỗi học tập · 0 ngày", exact=True)).to_be_visible()
+        assert page.evaluate("document.documentElement.scrollWidth <= window.innerWidth + 1")
+        if screenshots:
+            page.screenshot(path=screenshots / f"e02-study-day-{width}.png", full_page=True)
+    finally:
+        context.close()
+    print(f"PASS Study Day Chromium {width}px: pinned goal, active time, XP and streak", flush=True)
+
+
+def run_browser(args, a1, non_grammar, goal_learner):
     from playwright.sync_api import sync_playwright
     from uc10_vocabulary import run_vite
 
@@ -406,6 +502,7 @@ def run_browser(args, a1, non_grammar):
                 learner, _ = account(args.api_url)
                 complete_profile(learner)
                 verify_browser(browser, base, learner, a1, non_grammar, width, args.screenshot_dir)
+                verify_goal_browser(browser, base, goal_learner, width, args.screenshot_dir)
         finally:
             browser.close()
 
@@ -451,8 +548,9 @@ def main():
             learner, _ = account(args.api_url)
             other, _ = account(args.api_url)
             enrollment, history = verify_http(guest, learner, other, a1, execute)
+            goal_learner = verify_study_day(execute, args.api_url, (a1, a2))
             if not args.http_only:
-                run_browser(args, a1, non_grammar)
+                run_browser(args, a1, non_grammar, goal_learner)
             verify_pinning(execute, guest, learner, other, author, reviewer, publisher, identities, a1, a2, enrollment, history)
 
 

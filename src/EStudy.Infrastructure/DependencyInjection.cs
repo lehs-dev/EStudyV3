@@ -1,17 +1,18 @@
 using EStudy.Application.Common;
 using EStudy.Application.Content;
+using EStudy.Application.Engagement;
 using EStudy.Application.Identity;
 using EStudy.Application.Learning;
 using EStudy.Application.Retention;
 using EStudy.Infrastructure.Identity;
 using EStudy.Infrastructure.Persistence;
 using EStudy.Infrastructure.Retention;
-using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.DataProtection;
-using Microsoft.Extensions.Hosting;
+using Microsoft.AspNetCore.Identity;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Hosting;
 
 namespace EStudy.Infrastructure;
 
@@ -90,6 +91,10 @@ public static class DependencyInjection
         services.AddScoped<ILearningProfileRepository, LearningProfileStore>();
         services.AddScoped<LearnerOnboarding>();
         services.AddScoped<LearningProfileUseCases>();
+        services.AddScoped<StudyDayStore>();
+        services.AddScoped<IStudyDayQueries>(s => s.GetRequiredService<StudyDayStore>());
+        services.AddScoped<IStudyActivityCommit>(s => s.GetRequiredService<StudyDayStore>());
+        services.AddScoped<IStudyPreferenceCommit>(s => s.GetRequiredService<StudyDayStore>());
         services.AddSingleton<ITimeZoneCatalogue, IanaTimeZoneCatalogue>();
         services.AddScoped<SessionStore>();
         services.AddScoped<ISessionRepository>(s => s.GetRequiredService<SessionStore>());

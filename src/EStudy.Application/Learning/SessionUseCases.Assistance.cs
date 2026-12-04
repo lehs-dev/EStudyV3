@@ -49,8 +49,9 @@ public sealed partial class SessionUseCases
 
             session.ValidateAssistance(exerciseId, kind, revision);
             await SessionIdleGuard.RequireActiveAsync(session, now, unitOfWork, ct);
+            var lastActivity = session.LastActivityAt;
             var assistance = session.UseAssistance(exerciseId, kind, revision, key, Guid.NewGuid(), now);
-            await unitOfWork.CommitAsync(ct);
+            await studyActivity.CommitAsync(actor.Id, ObservedBetween(lastActivity, now), now, ct);
             return SessionAssistanceDto.From(session, assistance);
         }
         catch (DomainException ex) { throw MapAssistanceError(ex); }

@@ -145,8 +145,11 @@ def main():
             assert a.post(review_path(row), first) == result
             assert a.post(f'/vocabulary/{ids[0]}/add', {"expectedAccountId": a.request("/auth/me")["id"]})["revision"] == early["revision"]
             assert [x["id"] for x in due(b)["items"]] == [other["id"]]
-            assert a.request("/learner-home")["totalXp"] == 4
-            assert b.request("/learner-home")["totalXp"] == 0
+            a_home = a.request("/learner-home")
+            b_home = b.request("/learner-home")
+            assert a_home["totalXp"] == 4 and a_home["studyDay"]["qualified"] and a_home["studyDay"]["streakDays"] == 1
+            assert a_home["studyDay"]["activeSeconds"] == 0 and not a_home["studyDay"]["goalReached"]
+            assert b_home["totalXp"] == 0 and not b_home["studyDay"]["qualified"]
 
             # A database constraint rejects insertion of the log. The attempted
             # schedule update and log must both be absent after SaveChanges fails.

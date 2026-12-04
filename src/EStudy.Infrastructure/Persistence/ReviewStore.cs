@@ -6,7 +6,7 @@ using Microsoft.EntityFrameworkCore;
 
 namespace EStudy.Infrastructure.Persistence;
 
-internal sealed class ReviewStore(StudyDbContext db) : IReviewStore, IReviewQueries
+internal sealed class ReviewStore(StudyDbContext db, StudyDayStore studyDays) : IReviewStore, IReviewQueries
 {
     public async Task<DueVocabularyPage> DueAsync(Guid userId, DateTimeOffset cutoff, int page, int pageSize, CancellationToken ct)
     {
@@ -42,6 +42,7 @@ internal sealed class ReviewStore(StudyDbContext db) : IReviewStore, IReviewQuer
     public async Task<bool> TryCommitReviewAsync(Guid userId, Guid id, Guid expectedRevision, string requestKey,
         string payloadHash, ReviewResult result, CancellationToken ct)
     {
+        await using var transaction = await studyDays.BeginAsync(userId, ct);
         var item = await db.Set<LearnerVocabulary>().SingleOrDefaultAsync(x => x.Id == id && x.UserId == userId &&
             x.Revision == expectedRevision && !x.IsSuspended &&
             db.Set<VocabularyEntry>().Any(e => e.Id == x.EntryId && e.RetiredAt == null), ct);
@@ -58,12 +59,16 @@ internal sealed class ReviewStore(StudyDbContext db) : IReviewStore, IReviewQuer
             throw new InvalidOperationException("Review result does not match the aggregate transition.");
         db.Set<ReviewLog>().Add(new ReviewLog(result, requestKey, payloadHash));
         if (XpGrant.Review(result.Id, transition.Previous.DueAt, transition.ReviewedAt, rating) is { } grant)
+        {
             db.Set<XpLedgerEntry>().Add(new(userId, grant, result.Id, transition.ReviewedAt));
+            var day = await studyDays.StageDayAsync(userId, transition.ReviewedAt, ct);
+            day.QualifyFromDueReview(result.Id, transition.ReviewedAt);
+        }
         try
         {
-            // One relational SaveChanges: concurrency token update + log
-            // insert commit together, or EF rolls back both.
+            // Schedule, review log, qualification and XP commit together.
             await db.SaveChangesAsync(ct);
+            await transaction.CommitAsync(ct);
             return true;
         }
         catch (DbUpdateConcurrencyException)

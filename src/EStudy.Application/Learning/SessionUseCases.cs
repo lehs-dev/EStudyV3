@@ -1,11 +1,13 @@
-using System.Security.Cryptography;
-using System.Text;
-using System.Text.Json;
-using EStudy.Domain.Common;
 using EStudy.Application.Common;
 using EStudy.Application.Content;
+using EStudy.Application.Engagement;
 using EStudy.Application.Identity;
+using EStudy.Domain.Common;
+using EStudy.Domain.Engagement;
 using EStudy.Domain.Learning;
+using System.Security.Cryptography;
+using System.Text.Json;
+using System.Text;
 
 namespace EStudy.Application.Learning;
 
@@ -69,7 +71,8 @@ public sealed partial class SessionUseCases(
     IUnitOfWork unitOfWork,
     TimeProvider clock,
     LearnerOnboarding onboarding,
-    ILessonCompletionUnitOfWork completionUnitOfWork)
+    ILessonCompletionUnitOfWork completionUnitOfWork,
+    IStudyActivityCommit studyActivity)
 {
     // FR-05 default pass threshold, source Global: no per-course or
     // per-lesson override exists yet (CourseVersion has no threshold field).
@@ -253,10 +256,11 @@ public sealed partial class SessionUseCases(
             session.ValidateAnswerForSubmission(exerciseId, revision, responseJson);
             var now = clock.GetUtcNow();
             await SessionIdleGuard.RequireActiveAsync(session, now, unitOfWork, ct);
+            var lastActivity = session.LastActivityAt;
             outcome = session.SubmitAnswer(exerciseId, revision, key, hash, responseJson,
                 Guid.NewGuid(), Guid.NewGuid(), now);
             if (outcome.Replayed) return AnswerResultDto.From(outcome.Submission!, session.Mode);
-            await unitOfWork.CommitAsync(ct);
+            await studyActivity.CommitAsync(actor.Id, ObservedBetween(lastActivity, now), now, ct);
         }
         catch (DomainException ex) { throw MapSubmissionError(ex); }
         catch (UseCaseException ex) when (ex.Code is "learning.session_concurrent_update" or "learning.answer_concurrent_update")
@@ -326,6 +330,9 @@ public sealed partial class SessionUseCases(
 
     private static string ComputeHash(Guid lessonId, SessionMode mode, bool forceNew) =>
         Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes($"{lessonId:D}|{mode}|{forceNew}"))).ToLowerInvariant();
+
+    private static ObservedStudyInterval? ObservedBetween(DateTimeOffset lastActivity, DateTimeOffset now) =>
+        now > lastActivity ? ObservedStudyInterval.Between(lastActivity, now) : null;
 
     private static SessionDto ToDto(Session session) => SessionDto.FromSession(session);
 }

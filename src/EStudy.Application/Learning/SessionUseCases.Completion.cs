@@ -1,13 +1,14 @@
 using EStudy.Application.Common;
 using EStudy.Application.Identity;
 using EStudy.Domain.Common;
+using EStudy.Domain.Engagement;
 using EStudy.Domain.Learning;
 
 namespace EStudy.Application.Learning;
 
 public interface ILessonCompletionUnitOfWork
 {
-    Task CommitAsync(Guid learnerId, Session completed, CancellationToken ct);
+    Task CommitAsync(Guid learnerId, Session completed, ObservedStudyInterval? interval, CancellationToken ct);
 }
 
 public sealed record CompletionExerciseResultDto(Guid ExerciseId, bool Correct, int EarnedPoints, int MaxPoints, string? Feedback);
@@ -46,8 +47,9 @@ public sealed partial class SessionUseCases
             session.ValidateAcknowledgment(blockId, revision);
             var now = clock.GetUtcNow();
             await SessionIdleGuard.RequireActiveAsync(session, now, unitOfWork, ct);
+            var lastActivity = session.LastActivityAt;
             session.AcknowledgeInstruction(blockId, revision, key, Guid.NewGuid(), now);
-            await unitOfWork.CommitAsync(ct);
+            await studyActivity.CommitAsync(actor.Id, ObservedBetween(lastActivity, now), now, ct);
             return ToDto(session);
         }
         catch (DomainException ex) { throw MapCompletionError(ex); }
@@ -74,8 +76,9 @@ public sealed partial class SessionUseCases
             session.ValidateCompletion(revision);
             var now = clock.GetUtcNow();
             await SessionIdleGuard.RequireActiveAsync(session, now, unitOfWork, ct);
+            var lastActivity = session.LastActivityAt;
             session.Complete(revision, key, Guid.NewGuid(), now);
-            await completionUnitOfWork.CommitAsync(actor.Id, session, ct);
+            await completionUnitOfWork.CommitAsync(actor.Id, session, ObservedBetween(lastActivity, now), ct);
             return CompletionResultDto.FromSession(session);
         }
         catch (DomainException ex) { throw MapCompletionError(ex); }

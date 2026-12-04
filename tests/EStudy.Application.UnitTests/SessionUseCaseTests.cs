@@ -1,8 +1,10 @@
 using EStudy.Application.Common;
 using EStudy.Application.Content;
+using EStudy.Application.Engagement;
 using EStudy.Application.Identity;
 using EStudy.Application.Learning;
 using EStudy.Domain.Content;
+using EStudy.Domain.Engagement;
 using EStudy.Domain.Learning;
 
 namespace EStudy.Application.UnitTests;
@@ -502,12 +504,13 @@ public sealed class SessionUseCaseTests
     }
 
     private static SessionUseCases Service(Store store, TimeProvider? clock = null) =>
-        new(store, store, store, store, store, clock ?? new TestClock(Now), new LearnerOnboarding(store), store);
+        new(store, store, store, store, store, clock ?? new TestClock(Now), new LearnerOnboarding(store), store, store);
 
     private sealed class Store : ISessionRepository, ISessionQueries, IEnrollmentRepository, ICourseRepository,
-        IUnitOfWork, ILearningProfileRepository, ILessonCompletionUnitOfWork
+        IUnitOfWork, ILearningProfileRepository, ILessonCompletionUnitOfWork, IStudyActivityCommit
     {
-        Task ILessonCompletionUnitOfWork.CommitAsync(Guid learnerId, Session completed, CancellationToken ct) => CommitAsync(ct);
+        Task ILessonCompletionUnitOfWork.CommitAsync(Guid learnerId, Session completed, ObservedStudyInterval? interval, CancellationToken ct) => CommitAsync(ct);
+        Task IStudyActivityCommit.CommitAsync(Guid learnerId, ObservedStudyInterval? interval, DateTimeOffset at, CancellationToken ct) => CommitAsync(ct);
         public bool HasProfile { get; set; } = true;
         Task<LearningProfile?> ILearningProfileRepository.FindAsync(Guid userId, CancellationToken ct) => Task.FromResult<LearningProfile?>(null);
         public Task<bool> ExistsAsync(Guid userId, CancellationToken ct) => Task.FromResult(HasProfile);

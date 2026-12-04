@@ -239,7 +239,10 @@ def verify_launches(learner, other, fixture, account_id):
         home = learner.request("/learner-home")
         assert home["accountId"] == account_id and home["pathSelection"] == selected
         assert home["openSession"]["sessionId"] == path_session["id"]
-        assert other.request("/learner-home") == {
+        foreign_home = other.request("/learner-home")
+        foreign_day = foreign_home.pop("studyDay")
+        assert (foreign_day["activeSeconds"], foreign_day["streakDays"], foreign_day["qualified"]) == (0, 0, False)
+        assert foreign_home == {
             "accountId": other.request("/auth/me")["id"], "openSession": None,
             "dueVocabularyCount": 0, "pathSelection": None, "recentEnrollments": [], "totalXp": 0,
         }

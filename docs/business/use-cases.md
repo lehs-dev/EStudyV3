@@ -100,14 +100,14 @@ Hợp đồng target. [Tiến độ trên main](../delivery/uc-status.md) ghi ph
 
 **Main flow / success outcome:** Đặt daily minutes; timezone.
 
-**Exceptions / alternate:** Invalid range → 400. Khi lỗi không commit trạng thái dở dang. **Rules:** BR-006,041.
+**Exceptions / alternate:** Invalid range → 400. Khi lỗi không commit trạng thái dở dang. **Rules:** BR-006,041. [Triển khai và kiểm chứng](../delivery/uc14-study-day.md)
 
 ## UC-15 — Check-in/thành tích
 **Actor:** Learner. **Trigger:** actor chọn check-in/thành tích. **Preconditions:** Đã đăng nhập.
 
 **Main flow / success outcome:** Hiện XP/streak; check-in không thưởng XP.
 
-**Exceptions / alternate:** Duplicate day không tăng. Khi lỗi không commit trạng thái dở dang. **Rules:** BR-037–044.
+**Exceptions / alternate:** Duplicate day không tăng. Khi lỗi không commit trạng thái dở dang. **Rules:** BR-037–044. [XP E01](../delivery/uc15-xp-ledger.md) · [Study day E02](../delivery/uc14-study-day.md)
 
 ## UC-16 — AI hỗ trợ
 **Trạng thái:** Hoãn runtime M0–M7. BR-053–058 lưu yêu cầu kiến trúc tương lai. Bài có đáp án cố định dùng evaluator deterministic (BR-059). [P-12](../architecture/database/policies-rollout.md#54-ai--deferred-architecture-only-approved)
