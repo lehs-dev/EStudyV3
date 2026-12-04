@@ -1,6 +1,6 @@
 # ADR-0005 — Daily Plan ghim theo study day
 
-**Accepted direction theo D04.** FR-22 và UC-X02. Tạo plan bằng rule-based planner. Daily Goal, check-in, streak và XP dùng policy fact hiện hành. Quy tắc version đầu dưới đây là thiết kế cần review cùng acceptance trước implementation. [Rules](../../business/rules.md#xp-daily-goal-và-streak)
+**Accepted direction theo D04.** FR-22 và UC-X02. Tạo plan bằng rule-based planner. Daily Goal, check-in, streak và XP dùng policy fact hiện hành. Quy tắc version đầu và DP01–DP04 được owner duyệt; giữ acceptance và release gates. [Rules](../../business/rules.md#xp-daily-goal-và-streak)
 
 ## Quy tắc version đầu
 
@@ -22,7 +22,7 @@
 
 [Decision register](../database/policies-rollout.md#phase-2-owner-decisions) · [E2E-16](../../testing/acceptance-test-plan.md#phase-2-e2e-14-25)
 
-## Điểm cần duyệt trước phiên bản đầu
+## DP01–DP04 — owner approved
 
 | Điểm còn mở | Đề xuất để review |
 |---|---|
