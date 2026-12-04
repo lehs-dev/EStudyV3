@@ -27,6 +27,6 @@ internal sealed class IdentityAccess(UserManager<IdentityUser<Guid>> users, Sign
         if (user is null || !user.EmailConfirmed || await users.IsLockedOutAsync(user)) return null;
         var state = await db.AccountStates.AsNoTracking().SingleOrDefaultAsync(s => s.UserId == userId, ct);
         if (state is not null && (state.IsSuspended || state.ActivationState != "Active" || state.AccountKind == "Teacher")) return null;
-        return new Actor(userId, await CurrentIdentityGrants.ReadAsync(db, userId, ct));
+        return new Actor(userId, await CurrentIdentityGrants.ReadGovernanceAsync(db, userId, ct));
     }
 }

@@ -46,7 +46,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        suite: [fresh, upgrade, uc01, uc02, uc03, uc04, studio, uc28, tp02, governance, mfa]
+        suite: [fresh, upgrade, uc01, uc02, uc03, uc04, studio, uc28, tp02, governance, mfa, governed-runtime]
     env:
       ASPNETCORE_ENVIRONMENT: Development
       DOTNET_ENVIRONMENT: Development
@@ -75,11 +75,11 @@ jobs:
           docker compose logs
           exit 1
       - uses: actions/setup-node@v4
-        if: matrix.suite == 'uc04' || matrix.suite == 'uc28' || matrix.suite == 'tp02' || matrix.suite == 'mfa'
+        if: matrix.suite == 'uc04' || matrix.suite == 'uc28' || matrix.suite == 'tp02' || matrix.suite == 'mfa' || matrix.suite == 'governed-runtime'
         with:
           node-version: '22'
       - name: Prepare live browser test
-        if: matrix.suite == 'uc04' || matrix.suite == 'uc28' || matrix.suite == 'tp02' || matrix.suite == 'mfa'
+        if: matrix.suite == 'uc04' || matrix.suite == 'uc28' || matrix.suite == 'tp02' || matrix.suite == 'mfa' || matrix.suite == 'governed-runtime'
         run: |
           npm --prefix client ci
           python3 -m venv "$RUNNER_TEMP/live-browser"
@@ -93,6 +93,7 @@ jobs:
           database="EStudyM0${SUITE}"
           if [ "$SUITE" = governance ]; then database=EStudyM0Governance; fi
           if [ "$SUITE" = mfa ]; then database=EStudyM0Mfa; fi
+          if [ "$SUITE" = governed-runtime ]; then database=EStudyM0GovernedRuntime; fi
           container="$(docker compose ps -q sqlserver)"
           export ConnectionStrings__StudyDb="Server=localhost,1433;Database=$database;User Id=sa;Password=$MSSQL_SA_PASSWORD;Encrypt=True;TrustServerCertificate=True"
           migrate() {
@@ -108,7 +109,7 @@ jobs:
               uc02) python3 tests/uc02_authentication.py --sql-container "$container" --database "$database" ;;
               uc03) python3 tests/uc03_profile.py --sql-container "$container" --database "$database" ;;
               governance) python3 tests/governance_acceptance.py --sql-container "$container" --database "$database" ;;
-              uc04|uc28|tp02|mfa)
+              uc04|uc28|tp02|mfa|governed-runtime)
                 if [ "$SUITE" = uc28 ]; then
                   python3 tests/uc28_role_inventory.py --sql-container "$container" --database "$database"
                   database=EStudyM0UC28Browser
@@ -123,7 +124,10 @@ jobs:
                   sleep 1
                 done
                 curl -fsS http://127.0.0.1:5173/ >/dev/null
-                if [ "$SUITE" = mfa ]; then
+                if [ "$SUITE" = governed-runtime ]; then
+                  "$RUNNER_TEMP/live-browser/bin/python" tests/governed_runtime_acceptance.py \
+                    --sql-container "$container" --database "$database" --browser-base http://127.0.0.1:5173/
+                elif [ "$SUITE" = mfa ]; then
                   "$RUNNER_TEMP/live-browser/bin/python" tests/admin_mfa_acceptance.py \
                     --sql-container "$container" --database "$database" --browser-base http://127.0.0.1:5173/
                 elif [ "$SUITE" = tp02 ]; then

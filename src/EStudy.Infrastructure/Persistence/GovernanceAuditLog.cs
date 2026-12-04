@@ -85,7 +85,7 @@ internal sealed class GovernanceAuditLog
         SafeDetails = JsonSerializer.Serialize(new { eventId = change.Id, previousEventId = change.PreviousEventId });
     }
 
-    internal GovernanceAuditLog(Guid actorId, string action, string targetType, Guid targetId,
+    internal GovernanceAuditLog(Guid? actorId, string action, string targetType, Guid targetId,
         DateTimeOffset occurredAt, Guid correlationId, object safeDetails, string outcome = "Succeeded")
     {
         Id = Guid.NewGuid();

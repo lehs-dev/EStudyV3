@@ -98,6 +98,11 @@ internal sealed class GovernanceMutationStore(StudyDbContext db, IGovernanceProo
         _ = await ReadEditableClaimsAsync(actor, roleId, ct);
         var state = await db.AccountStates.AsNoTracking().SingleOrDefaultAsync(s => s.UserId == userId, ct)
             ?? throw Missing();
+        var targetGrants = await CurrentIdentityGrants.ReadGovernanceAsync(db, userId, ct);
+        if (state.AccountKind != "Admin" && !targetGrants.Contains(Permissions.AdminAccess) &&
+            !(state.AccountKind == "Learner" && actor.Scopes.Contains(UserManagementScope.AllLearners)) &&
+            !(state.AccountKind == "Teacher" && actor.Scopes.Contains(UserManagementScope.AllTeachers)))
+            throw Missing();
         if (assign && (state.IsSuspended || state.ActivationState != "Active")) throw GovernanceAuthority.Denied();
         var epoch = await AuthorizationEpochs.ReadAsync(db, userId, ct);
         if (epoch != expectedEpoch) throw Conflict("identity.stale_epoch", "Refresh the target account and retry.");

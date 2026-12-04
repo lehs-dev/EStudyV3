@@ -15,12 +15,13 @@ using Microsoft.AspNetCore.Antiforgery;
 using Microsoft.AspNetCore.Diagnostics;
 using Microsoft.AspNetCore.RateLimiting;
 
+var initialGovernance = args.Contains("--bootstrap-governance");
 var seedLocalRoles = args.Contains("--seed-local");
 var seedDemoVocabulary = args.Contains("--seed-demo-vocabulary");
 var seedDemoCurriculum = args.Contains("--seed-demo-curriculum");
-if (new[] { seedLocalRoles, seedDemoVocabulary, seedDemoCurriculum }.Count(enabled => enabled) > 1)
+if (new[] { initialGovernance, seedLocalRoles, seedDemoVocabulary, seedDemoCurriculum }.Count(enabled => enabled) > 1)
     throw new InvalidOperationException("Run one local seed command at a time.");
-var builder = WebApplication.CreateBuilder(args.Where(a => a is not ("--seed-local" or "--seed-demo-vocabulary" or "--seed-demo-curriculum")).ToArray());
+var builder = WebApplication.CreateBuilder(args.Where(a => a is not ("--bootstrap-governance" or "--seed-local" or "--seed-demo-vocabulary" or "--seed-demo-curriculum")).ToArray());
 builder.Services.AddInfrastructure(builder.Configuration, builder.Environment);
 builder.Services.AddAuthorization();
 builder.Services.AddProblemDetails();
@@ -65,6 +66,14 @@ builder.Services.AddRateLimiter(o =>
         _ => new FixedWindowRateLimiterOptions { PermitLimit = 12, Window = TimeSpan.FromMinutes(1), QueueLimit = 0 }));
 });
 var app = builder.Build();
+if (initialGovernance)
+{
+    if (!Guid.TryParse(builder.Configuration["GovernanceBootstrap:TargetId"], out var target))
+        throw new InvalidOperationException("Set GovernanceBootstrap:TargetId.");
+    await ControlledGovernanceBootstrap.RunAsync(app.Services, target,
+        builder.Configuration["GovernanceBootstrap:Reason"] ?? "");
+    return;
+}
 if (seedDemoVocabulary)
 {
     await LocalDemoVocabulary.SeedAsync(app.Services);
@@ -203,10 +212,10 @@ teacherReview.AddEndpointFilter(async (context, next) =>
     context.HttpContext.Response.Headers.CacheControl = "no-store";
     return await next(context);
 });
-teacherReview.MapGet("", async (int? page, ClaimsPrincipal user, IIdentityAccess identity, TeacherApplicationUseCases useCases, CancellationToken ct) =>
-    await useCases.QueueAsync(await GetActor(user, identity, ct), page ?? 1, ct));
-teacherReview.MapGet("/{id:guid}", async (Guid id, ClaimsPrincipal user, IIdentityAccess identity, TeacherApplicationUseCases useCases, CancellationToken ct) =>
-    await useCases.DetailAsync(await GetActor(user, identity, ct), id, ct));
+teacherReview.MapGet("", (int? page, ClaimsPrincipal user, IIdentityAccess identity, TeacherApplicationUseCases useCases, IGovernedAdminRead read, CancellationToken ct) =>
+    read.ExecuteAsync(Permissions.TeacherApplicationReview, true, async () => await useCases.QueueAsync(await GetActor(user, identity, ct), page ?? 1, ct), ct));
+teacherReview.MapGet("/{id:guid}", (Guid id, ClaimsPrincipal user, IIdentityAccess identity, TeacherApplicationUseCases useCases, IGovernedAdminRead read, CancellationToken ct) =>
+    read.ExecuteAsync(Permissions.TeacherApplicationReview, true, async () => await useCases.DetailAsync(await GetActor(user, identity, ct), id, ct), ct));
 // No decision routes: MFA proof, linked identity and atomic provisioning gates are not ready.
 var enrollments = api.MapGroup("/enrollments").RequireAuthorization();
 enrollments.MapPost("", async (EnrollInput input, ClaimsPrincipal user, IIdentityAccess identity, EnrollmentUseCases useCases, CancellationToken ct) =>
@@ -421,33 +430,34 @@ studio.MapPost("/{id:guid}/lessons/{lessonId:guid}/preview/exercises/{exerciseId
 });
 studio.MapPost("/{id:guid}/submit", async (Guid id, RevisionInput input, ClaimsPrincipal user, IIdentityAccess identity, CourseUseCases useCases, CancellationToken ct) =>
     await useCases.SubmitAsync(await GetActor(user, identity, ct), id, input.Revision, ct));
-api.MapGet("/admin/roles", async (int? page, HttpContext context, ClaimsPrincipal principal, IIdentityAccess identity, RoleInventoryUseCases useCases, CancellationToken ct) =>
+api.MapGet("/admin/roles", async (int? page, HttpContext context, ClaimsPrincipal principal, IIdentityAccess identity, RoleInventoryUseCases useCases, IGovernedAdminRead read, CancellationToken ct) =>
 {
     context.Response.Headers.CacheControl = "no-store";
-    return Results.Ok(await useCases.ListAsync(await GetActor(principal, identity, ct), page ?? 1, ct));
+    return Results.Ok(await read.ExecuteAsync(Permissions.ManageRoles, false, async () => await useCases.ListAsync(await GetActor(principal, identity, ct), page ?? 1, ct), ct));
 }).RequireAuthorization();
+GovernanceEndpoints.Map(api);
 var admin = api.MapGroup("/admin/courses").RequireAuthorization();
-admin.MapGet("/published", async (int? page, HttpContext http, ClaimsPrincipal user, IIdentityAccess identity, CourseTakedownUseCases useCases, CancellationToken ct) =>
+admin.MapGet("/published", async (int? page, HttpContext http, ClaimsPrincipal user, IIdentityAccess identity, CourseTakedownUseCases useCases, IGovernedAdminRead read, CancellationToken ct) =>
 {
     http.Response.Headers.CacheControl = "no-store";
-    return await useCases.ListAsync(await GetActor(user, identity, ct), page ?? 1, ct);
+    return await read.ExecuteAsync(Permissions.Unpublish, false, async () => await useCases.ListAsync(await GetActor(user, identity, ct), page ?? 1, ct), ct);
 });
 admin.MapPost("/{id:guid}/takedown", async (Guid id, TakedownInput input, HttpContext http, ClaimsPrincipal user, IIdentityAccess identity, CourseTakedownUseCases useCases, CancellationToken ct) =>
 {
     http.Response.Headers.CacheControl = "no-store";
     return await useCases.TakeDownAsync(await GetActor(user, identity, ct), id, input, ct);
 });
-admin.MapGet("/queue", async (string? status, int? page, int? pageSize, HttpContext http, ClaimsPrincipal user, IIdentityAccess identity, AdminReviewQueue queue, CancellationToken ct) =>
+admin.MapGet("/queue", async (string? status, int? page, int? pageSize, HttpContext http, ClaimsPrincipal user, IIdentityAccess identity, AdminReviewQueue queue, IGovernedAdminRead read, CancellationToken ct) =>
 {
     http.Response.Headers.CacheControl = "no-store";
-    return await queue.ListAsync(await GetActor(user, identity, ct), status, page ?? 1, pageSize ?? 20, ct);
+    return await read.ExecuteAsync(Permissions.Review, false, async () => await queue.ListAsync(await GetActor(user, identity, ct), status, page ?? 1, pageSize ?? 20, ct), ct);
 });
-admin.MapGet("/{id:guid}/review-detail", async (Guid id, Guid revision, Guid? requestId, HttpContext http, ClaimsPrincipal user, IIdentityAccess identity, AdminReviewQueue queue, CancellationToken ct) =>
+admin.MapGet("/{id:guid}/review-detail", async (Guid id, Guid revision, Guid? requestId, HttpContext http, ClaimsPrincipal user, IIdentityAccess identity, AdminReviewQueue queue, IGovernedAdminRead read, CancellationToken ct) =>
 {
     http.Response.Headers.CacheControl = "no-store";
-    return await queue.DetailAsync(await GetActor(user, identity, ct), id, revision, requestId, ct);
+    return await read.ExecuteAsync(Permissions.Review, false, async () => await queue.DetailAsync(await GetActor(user, identity, ct), id, revision, requestId, ct), ct);
 });
-admin.MapGet("", async (ClaimsPrincipal user, IIdentityAccess identity, CourseUseCases useCases, CancellationToken ct) => await useCases.PendingAsync(await GetActor(user, identity, ct), ct));
+admin.MapGet("", (ClaimsPrincipal user, IIdentityAccess identity, CourseUseCases useCases, IGovernedAdminRead read, CancellationToken ct) => read.ExecuteAsync(Permissions.Review, false, async () => await useCases.PendingAsync(await GetActor(user, identity, ct), ct), ct));
 admin.MapPost("/{id:guid}/approve", async (Guid id, ReviewDecisionInput input, ClaimsPrincipal user, IIdentityAccess identity, CourseUseCases useCases, CancellationToken ct) =>
     await useCases.ApproveAsync(await GetActor(user, identity, ct), id, input.Revision, ct, input.ReviewRequestId));
 admin.MapPost("/{id:guid}/return", async (Guid id, ReturnInput input, ClaimsPrincipal user, IIdentityAccess identity, CourseUseCases useCases, CancellationToken ct) =>

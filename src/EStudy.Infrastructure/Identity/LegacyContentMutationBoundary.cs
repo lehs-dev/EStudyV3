@@ -14,7 +14,7 @@ namespace EStudy.Infrastructure.Identity;
 // Preserve the existing private Development content workflow only. This is
 // not MFA proof or production authority; the production guard remains closed.
 internal sealed class LegacyContentMutationBoundary(StudyDbContext db, IHttpContextAccessor http,
-    IIdentityAccess identity, IOptions<IdentityOptions> options, IHostEnvironment environment) : IPrivilegedContentTransaction
+    IIdentityAccess identity, IOptions<IdentityOptions> options, IHostEnvironment environment, GovernanceAuthority authority) : IPrivilegedContentTransaction
 {
     public async Task<T> ExecuteAsync<T>(Actor actor, string permission, Func<Actor, Task<T>> operation, CancellationToken ct)
     {
@@ -36,6 +36,15 @@ internal sealed class LegacyContentMutationBoundary(StudyDbContext db, IHttpCont
         if (!current.Has(permission) || (permission != Permissions.Create && !current.Has(Permissions.AdminAccess)))
             throw new UseCaseException(403, "access.denied", "Permission denied.");
 
+        // Once the explicit controlled initial provisioning exists, all
+        // privileged content mutations use real MFA authority, even in Development.
+        // The uninitialized legacy fixture path is not a governed workspace.
+        if (permission != Permissions.Create && await ControlledGovernanceBootstrap.IsInitializedAsync(db, ct))
+        {
+            var required = permission == Permissions.Review ? Permissions.ReturnContent : permission;
+            var governed = await authority.RequireAsync(required, false, false, ct);
+            if (governed.UserId != actor.Id) throw InvalidSession();
+        }
         var result = await operation(current);
         await tx.CommitAsync(ct);
         return result;

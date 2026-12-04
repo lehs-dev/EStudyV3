@@ -75,6 +75,9 @@ public static class DependencyInjection
         services.AddScoped<MfaSessionContext>();
         services.AddScoped<IGovernanceProofSource, AdminMfaProofSource>();
         services.AddScoped<GovernanceAuthority>();
+        services.AddScoped<IGovernanceMutations, GovernanceMutationStore>();
+        services.AddScoped<IGovernanceQueries, GovernanceQueries>();
+        services.AddScoped<IGovernedAdminRead, GovernedAdminRead>();
         services.AddScoped<IAdminMfa, AdminMfaService>();
         services.AddScoped<IPrivilegedContentTransaction, LegacyContentMutationBoundary>();
         services.AddScoped<IRoleInventory, RoleInventory>();

@@ -22,6 +22,8 @@ public static class LocalBootstrap
         using var scope = services.CreateScope();
         var db = scope.ServiceProvider.GetRequiredService<StudyDbContext>();
         await using var tx = await GovernanceSecurityTransaction.BeginAsync(db, CancellationToken.None);
+        if (await ControlledGovernanceBootstrap.IsInitializedAsync(db, CancellationToken.None))
+            throw new InvalidOperationException("Legacy seed is disabled after controlled governance provisioning.");
         var users = scope.ServiceProvider.GetRequiredService<UserManager<IdentityUser<Guid>>>();
         var roles = scope.ServiceProvider.GetRequiredService<RoleManager<IdentityRole<Guid>>>();
         var creator = await users.FindByEmailAsync(creatorEmail) ?? throw new InvalidOperationException("Register the creator account first.");
