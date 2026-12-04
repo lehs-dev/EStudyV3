@@ -21,3 +21,14 @@
 | Takedown, revoke relation hoặc thay lịch SRS | Task completed và in-progress hợp lệ được giữ, pending unavailable ghi reason, history và XP không đổi do planner. |
 
 [Decision register](../database/policies-rollout.md#phase-2-owner-decisions) · [E2E-16](../../testing/acceptance-test-plan.md#phase-2-e2e-14-25)
+
+## Điểm cần duyệt trước phiên bản đầu
+
+| Điểm còn mở | Đề xuất để review |
+|---|---|
+| Thời lượng dự kiến | Ưu tiên metadata đã duyệt của lesson. Dùng rule có version cho các loại task khác sau khi duyệt bảng thời lượng. Bỏ qua ứng viên thiếu ước tính dương và giữ đúng thứ tự các ứng viên còn lại. |
+| Nguồn task dự phòng | Dùng lesson hợp lệ từ Enrollment hiện có. Chốt thứ tự giữa nhiều Enrollment trước khi đưa nguồn này vào budget. |
+| Fact hoàn thành SRS | Ghim bank item và revision của chu kỳ được lên lịch. Review log cần mang provenance của revision trước khi ôn để phân biệt lần ôn sau với replay. Xác nhận liệu `Again` đánh dấu task hoàn thành hay để task chờ lượt sau. |
+| Ngày có nửa đêm dịch chuyển | Dùng instant UTC đầu tiên thuộc local date. Khi nửa đêm lặp, chọn lần đầu để giữ cả khoảng lặp. Khi midnight bị nhảy qua, dùng instant đầu tiên có local date đó. Thêm ca `America/Havana` bên cạnh New York 23/25 giờ. |
+
+Resume lấy phiên Active hoặc Paused qua Enrollment đúng owner. Đọc plan không gọi Session command vì idle guard có thể cập nhật phiên. SRS lấy các mục đã đến hạn theo một UTC cutoff và sắp theo canonical entry ID khi trùng thời điểm. Curriculum dùng đúng composition và resource đã ghim. Teacher Assignment có thể vắng mặt khi module chưa mở.
