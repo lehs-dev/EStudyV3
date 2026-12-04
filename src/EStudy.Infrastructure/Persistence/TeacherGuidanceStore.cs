@@ -37,7 +37,20 @@ internal sealed class TeacherGuidanceStore(StudyDbContext db, MfaSessionContext 
             db.Set<PublicationWindow>().Any(w => w.CourseId == v.CourseId && w.CourseVersionId == v.Id && w.EndedAt == null) &&
             !db.Set<CourseVersionAccessBlock>().Any(b => b.CourseVersionId == v.Id));
 
-    private IQueryable<PublicOffering> PublicOffers(Guid? profileId = null) =>
+    // Member-init projection keeps later filter/order/page expressions SQL-translatable.
+    private sealed class PublicOfferingRow
+    {
+        public Guid Id { get; init; }
+        public Guid ProfileId { get; init; }
+        public string Title { get; init; } = null!;
+        public ProficiencyLevel Level { get; init; }
+        public Guid CourseVersionId { get; init; }
+        public Guid Revision { get; init; }
+        public bool HasSeat { get; init; }
+        public PublicOffering ToDto() => new(Id, ProfileId, Title, Level.ToString(), CourseVersionId, Revision, HasSeat);
+    }
+
+    private IQueryable<PublicOfferingRow> PublicOffers(Guid? profileId = null) =>
         from offering in Offerings.AsNoTracking()
         join profile in TeacherAccessQuery.VisibleProfiles(db) on offering.TeacherId equals profile.TeacherId
         join version in CurrentVersions on offering.CourseId equals version.CourseId
@@ -45,8 +58,12 @@ internal sealed class TeacherGuidanceStore(StudyDbContext db, MfaSessionContext 
             OfferingTeachers.Contains(offering.TeacherId) && RelationshipTeachers.Contains(offering.TeacherId) &&
             version.AuthorId == offering.TeacherId &&
             !db.CourseVersions.Any(v => v.CourseId == offering.CourseId && v.AuthorId != offering.TeacherId)
-        select new PublicOffering(offering.Id, profile.Id, version.Title, version.Level.ToString(), version.Id,
-            offering.Revision, offering.Capacity == null || Active.Count(r => r.OfferingId == offering.Id) < offering.Capacity);
+        select new PublicOfferingRow
+        {
+            Id = offering.Id, ProfileId = profile.Id, Title = version.Title, Level = version.Level,
+            CourseVersionId = version.Id, Revision = offering.Revision,
+            HasSeat = offering.Capacity == null || Active.Count(r => r.OfferingId == offering.Id) < offering.Capacity
+        };
 
     public async Task<GuidedPage<PublicOffering>> PublicOfferingsAsync(Guid profileId, int page, CancellationToken ct)
     {
@@ -56,7 +73,7 @@ internal sealed class TeacherGuidanceStore(StudyDbContext db, MfaSessionContext 
         var total = await query.CountAsync(ct);
         var items = await query.OrderBy(x => x.Title).ThenBy(x => x.Id).Skip((page - 1) * Size).Take(Size).ToArrayAsync(ct);
         await tx.CommitAsync(ct);
-        return new(items, total, page, Size);
+        return new(items.Select(row => row.ToDto()).ToArray(), total, page, Size);
     }
 
     public async Task<GuidedPage<OfferingView>> OwnOfferingsAsync(int page, CancellationToken ct)
