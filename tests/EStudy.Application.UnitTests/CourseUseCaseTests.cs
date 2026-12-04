@@ -411,8 +411,27 @@ public sealed class CourseUseCaseTests
         Assert.Empty(store.Course!.ReviewRequests);
         Assert.Equal(commits + 1, store.Commits);
     }
-    private static CourseUseCases Service(Store store) => new(store, store, store, TimeProvider.System, store, store);
-    private sealed class Store : ICourseRepository, ICourseQueries, IUnitOfWork, ICourseReviewAuditWriter, ICoursePublications
+    [Fact]
+    public async Task RevokedReviewGrantInsideBoundaryCannotMutateOrAudit()
+    {
+        var store = new Store();
+        var service = Service(store);
+        var owner = Creator();
+        var course = await service.CreateAsync(owner, "Travel", "A1", default);
+        course = await service.AddLessonAsync(owner, course.Id, course.Revision, "Hello", "Say hello", default);
+        course = await service.SubmitAsync(owner, course.Id, course.Revision, default);
+        var reviewer = new Actor(Guid.NewGuid(), new HashSet<string> { Permissions.AdminAccess, Permissions.Approve });
+        store.CurrentActor = new Actor(reviewer.Id, new HashSet<string> { Permissions.AdminAccess });
+        var commits = store.Commits;
+        var failure = await Assert.ThrowsAsync<UseCaseException>(() => service.ApproveAsync(reviewer, course.Id, course.Revision, default));
+        Assert.Equal(403, failure.Status);
+        Assert.Equal(commits, store.Commits);
+        Assert.Empty(store.Reviews);
+        Assert.Equal(PublicationStatus.InReview, store.Course!.Status);
+    }
+
+    private static CourseUseCases Service(Store store) => new(store, store, store, TimeProvider.System, store, store, store);
+    private sealed class Store : ICourseRepository, ICourseQueries, IUnitOfWork, ICourseReviewAuditWriter, ICoursePublications, IPrivilegedContentTransaction
     {
         public CourseVersion? Course { get; private set; }
         public int? LatestVersionNumber { get; init; } = 1;
@@ -422,6 +441,9 @@ public sealed class CourseUseCaseTests
         public CoursePreview? Preview { get; set; }
         public string? PreviewTopic { get; init; }
         public List<CourseReviewAudit> Reviews { get; } = [];
+        public Actor? CurrentActor { get; set; }
+        public Task<T> ExecuteAsync<T>(Actor actor, string permission, Func<Actor, Task<T>> operation, CancellationToken ct) =>
+            operation(CurrentActor ?? actor);
         public PublicationWindow? Active { get; private set; }
         public void Add(CourseVersion version) => Course = version;
         public void Add(CourseReviewAudit audit) => Reviews.Add(audit);

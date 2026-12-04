@@ -22,6 +22,13 @@ internal sealed class CoursePublicationStore(StudyDbContext db) : ICoursePublica
 
     public async Task<T> InTransactionAsync<T>(Guid courseId, PublicationLock mode, Func<Task<T>> operation, CancellationToken ct)
     {
+        // Privileged content already owns the outer governance transaction.
+        if (db.Database.CurrentTransaction is not null)
+        {
+            await GovernanceSecurityTransaction.RequireHeldAsync(db, ct);
+            await AcquireAsync(courseId, mode, ct);
+            return await operation();
+        }
         await using var transaction = await db.Database.BeginTransactionAsync(ct);
         await AcquireAsync(courseId, mode, ct);
         var result = await operation();

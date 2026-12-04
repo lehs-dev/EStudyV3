@@ -35,7 +35,7 @@ public sealed class CourseVersionAccess(ICourseVersionAccess access)
 }
 
 public sealed class CourseTakedownUseCases(ICoursePublications publications, ICourseRepository versions,
-    ICourseTakedownStore store, IUnitOfWork unitOfWork, TimeProvider clock)
+    ICourseTakedownStore store, IUnitOfWork unitOfWork, TimeProvider clock, IPrivilegedContentTransaction security)
 {
     private const int PageSize = 20;
 
@@ -48,7 +48,10 @@ public sealed class CourseTakedownUseCases(ICoursePublications publications, ICo
         return new(actor.Id, rows.Take(PageSize).ToArray(), page, rows.Count > PageSize);
     }
 
-    public async Task<TakedownResult> TakeDownAsync(Actor actor, Guid versionId, TakedownInput input, CancellationToken ct)
+    public Task<TakedownResult> TakeDownAsync(Actor actor, Guid versionId, TakedownInput input, CancellationToken ct) =>
+        security.ExecuteAsync(actor, Permissions.Unpublish, current => TakeDownCoreAsync(current, versionId, input, ct), ct);
+
+    private async Task<TakedownResult> TakeDownCoreAsync(Actor actor, Guid versionId, TakedownInput input, CancellationToken ct)
     {
         RequireGrant(actor);
         if (input.ExpectedAccountId != actor.Id)

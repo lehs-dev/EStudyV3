@@ -71,6 +71,8 @@ public static class DependencyInjection
         services.AddScoped<PasswordRecoveryUseCases>();
         services.AddScoped<RegistrationUseCases>();
         services.AddScoped<IIdentityAccess, IdentityAccess>();
+        services.AddHttpContextAccessor();
+        services.AddScoped<IPrivilegedContentTransaction, LegacyContentMutationBoundary>();
         services.AddScoped<IRoleInventory, RoleInventory>();
         services.AddScoped<RoleInventoryUseCases>();
         services.AddScoped<ITeacherApplicationStore, TeacherApplicationStore>();

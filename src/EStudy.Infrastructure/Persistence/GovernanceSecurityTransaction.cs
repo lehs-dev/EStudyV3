@@ -36,4 +36,14 @@ internal static class GovernanceSecurityTransaction
             throw;
         }
     }
+
+    internal static async Task RequireHeldAsync(StudyDbContext db, CancellationToken ct)
+    {
+        if (db.Database.CurrentTransaction is null)
+            throw new InvalidOperationException("Governance transaction is required.");
+        var mode = await db.Database.SqlQuery<string>(
+            $"SELECT APPLOCK_MODE('public', {Resource}, 'Transaction') AS [Value]").SingleAsync(ct);
+        if (mode != "Exclusive")
+            throw new InvalidOperationException("The shared governance lock must already be held.");
+    }
 }

@@ -32,7 +32,7 @@ public interface ICourseQueries
     Task<IReadOnlyList<CourseDto>> PendingAsync(CancellationToken ct);
 }
 public sealed class CourseUseCases(ICourseRepository repository, ICourseQueries queries, IUnitOfWork unitOfWork,
-    TimeProvider clock, ICourseReviewAuditWriter reviewAudit, ICoursePublications publications)
+    TimeProvider clock, ICourseReviewAuditWriter reviewAudit, ICoursePublications publications, IPrivilegedContentTransaction security)
 {
     // UC-04 (FR-03, BR-012): public catalog. Guest and Learner see the same
     // Published-only list. Optional filters combine using AND.
@@ -214,15 +214,22 @@ public sealed class CourseUseCases(ICourseRepository repository, ICourseQueries 
     public Task<CourseDto> SubmitAsync(Actor actor, Guid id, Guid revision, CancellationToken ct) =>
         MutateAsync(actor, id, revision, Permissions.Create, true, c => c.SubmitForReview(Guid.NewGuid(), Guid.NewGuid(), clock.GetUtcNow()), ct);
     public Task<CourseDto> ApproveAsync(Actor actor, Guid id, Guid revision, CancellationToken ct, Guid? requestId = null) =>
-        RecordReviewAsync(actor, id, revision, Permissions.Approve, CourseReviewAction.Approve,
-            (course, next, now) => course.Approve(actor.Id, next, now, requestId), ct);
+        security.ExecuteAsync(actor, Permissions.Approve, current =>
+            RecordReviewAsync(current, id, revision, Permissions.Approve, CourseReviewAction.Approve,
+                (course, next, now) => course.Approve(current.Id, next, now, requestId), ct), ct);
 
     public Task<CourseDto> ReturnAsync(Actor actor, Guid id, Guid revision, string note, CancellationToken ct, Guid? requestId = null) =>
-        RecordReviewAsync(actor, id, revision, Permissions.Review, CourseReviewAction.Return,
-            (course, next, now) => course.RequestChanges(actor.Id, note, next, now, requestId), ct);
+        security.ExecuteAsync(actor, Permissions.Review, current =>
+            RecordReviewAsync(current, id, revision, Permissions.Review, CourseReviewAction.Return,
+                (course, next, now) => course.RequestChanges(current.Id, note, next, now, requestId), ct), ct);
 
-    public async Task<CourseDto> PublishAsync(Actor actor, Guid id, Guid revision, CancellationToken ct,
-        Guid? requestId = null, Guid? expectedActiveVersionId = null)
+    public Task<CourseDto> PublishAsync(Actor actor, Guid id, Guid revision, CancellationToken ct,
+        Guid? requestId = null, Guid? expectedActiveVersionId = null) =>
+        security.ExecuteAsync(actor, Permissions.Publish,
+            current => PublishCoreAsync(current, id, revision, ct, requestId, expectedActiveVersionId), ct);
+
+    private async Task<CourseDto> PublishCoreAsync(Actor actor, Guid id, Guid revision, CancellationToken ct,
+        Guid? requestId, Guid? expectedActiveVersionId)
     {
         RequireAdmin(actor, Permissions.Publish);
         var courseId = await publications.FindCourseIdAsync(id, ct)
