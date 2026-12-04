@@ -1,10 +1,12 @@
 using System.Security.Cryptography;
 using EStudy.Application.Common;
+using EStudy.Application.Identity;
 using EStudy.Domain.Common;
 using EStudy.Domain.Engagement;
 using EStudy.Infrastructure.Identity;
 using EStudy.Infrastructure.Persistence;
 using Microsoft.Data.SqlClient;
+using Microsoft.AspNetCore.Identity;
 using Microsoft.EntityFrameworkCore;
 
 // Isolated SQL acceptance host only; no production route, command or authority adapter.
@@ -58,6 +60,30 @@ await using (var competingContext = Open())
     await competingTransaction.RollbackAsync(ct);
 }
 Console.WriteLine("PASS governance SQL lock: outer transaction required, exclusive across connections, rollback releases.");
+// A grant read must not use a stale tracked role claim or expand catalogue-only claims.
+// This fixture rolls back its own role/membership changes; no additional registration.
+await using (var grantContext = Open())
+{
+    await using var grantTransaction = await GovernanceSecurityTransaction.BeginAsync(grantContext, ct);
+    var initial = await CurrentIdentityGrants.ReadAsync(grantContext, actor, ct);
+    var addedCode = Permissions.All.First(code => !initial.Contains(code));
+    var roleId = Guid.NewGuid();
+    var roleName = "GovernanceFixture-" + roleId.ToString("N");
+    grantContext.Roles.Add(new IdentityRole<Guid>(roleName) { Id = roleId, NormalizedName = roleName.ToUpperInvariant() });
+    grantContext.UserRoles.Add(new IdentityUserRole<Guid> { UserId = actor, RoleId = roleId });
+    var trackedClaim = new IdentityRoleClaim<Guid> { RoleId = roleId, ClaimType = "permission", ClaimValue = addedCode };
+    grantContext.RoleClaims.Add(trackedClaim);
+    grantContext.RoleClaims.Add(new IdentityRoleClaim<Guid> { RoleId = roleId, ClaimType = "permission", ClaimValue = Permissions.ReadAudit });
+    await grantContext.SaveChangesAsync(ct);
+    var granted = await CurrentIdentityGrants.ReadAsync(grantContext, actor, ct);
+    Check(granted.SetEquals(initial.Append(addedCode)), "Exact union includes current runtime grant only.");
+    await grantContext.RoleClaims.Where(c => c.Id == trackedClaim.Id).ExecuteDeleteAsync(ct);
+    Check(grantContext.Entry(trackedClaim).State == EntityState.Unchanged, "Fixture retains stale tracked claim.");
+    Check((await CurrentIdentityGrants.ReadAsync(grantContext, actor, ct)).SetEquals(initial),
+        "Fresh DB projection denies deleted tracked grant.");
+    await grantTransaction.RollbackAsync(ct);
+}
+Console.WriteLine("PASS governance SQL projection: exact union, dormant claim denial, stale tracked grant denial.");
 var key = Guid.NewGuid();
 async Task<XpLedgerEntry> Reverse(Guid request, Guid grant, Guid owner, string reason = "fixture reviewed evidence")
 {

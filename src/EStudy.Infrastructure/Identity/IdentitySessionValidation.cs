@@ -3,6 +3,7 @@ using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Authentication.Cookies;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.EntityFrameworkCore;
 
 namespace EStudy.Infrastructure.Identity;
 
@@ -21,7 +22,7 @@ public static class IdentitySessionValidation
         if (user is not null && user.EmailConfirmed && !await users.IsLockedOutAsync(user) &&
             context.Properties.IssuedUtc is { } issued && clock.GetUtcNow() < issued + limit)
         {
-            var state = await db.AccountStates.FindAsync([user.Id], context.HttpContext.RequestAborted);
+            var state = await db.AccountStates.AsNoTracking().SingleOrDefaultAsync(s => s.UserId == user.Id, context.HttpContext.RequestAborted);
             if (state is null || (!state.IsSuspended && state.ActivationState == "Active" && state.AccountKind != "Teacher"))
                 return;
         }
