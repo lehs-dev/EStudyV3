@@ -13,6 +13,7 @@ internal static class StudyDayMapping
         {
             b.ToTable("StudyDays", "engagement", table =>
             {
+                table.HasCheckConstraint("CK_StudyDays_CheckIn", "[CheckedInAt] IS NULL OR ([CheckedInAt] >= [StartUtc] AND [CheckedInAt] < [EndUtc] AND DATEPART(TZOFFSET, [CheckedInAt]) = 0)");
                 table.HasCheckConstraint("CK_StudyDays_Window", "[StartUtc] < [EndUtc] AND DATEPART(TZOFFSET, [StartUtc]) = 0 AND DATEPART(TZOFFSET, [EndUtc]) = 0");
                 table.HasCheckConstraint("CK_StudyDays_Goal", """
                     [GoalMinutes] BETWEEN 5 AND 180 AND [ActiveTicks] >= 0 AND
