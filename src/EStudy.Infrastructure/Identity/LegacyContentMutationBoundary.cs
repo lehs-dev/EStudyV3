@@ -33,7 +33,7 @@ internal sealed class LegacyContentMutationBoundary(StudyDbContext db, IHttpCont
             .Select(u => u.SecurityStamp).SingleOrDefaultAsync(ct);
         if (!string.Equals(currentStamp, stamp, StringComparison.Ordinal)) throw InvalidSession();
         var current = await identity.GetActorAsync(id, ct) ?? throw InvalidSession();
-        if (!current.Has(Permissions.AdminAccess) || !current.Has(permission))
+        if (!current.Has(permission) || (permission != Permissions.Create && !current.Has(Permissions.AdminAccess)))
             throw new UseCaseException(403, "access.denied", "Permission denied.");
 
         var result = await operation(current);

@@ -8,6 +8,36 @@ namespace EStudy.Application.UnitTests;
 public sealed class CourseUseCaseTests
 {
     [Fact]
+    public async Task LinkedAndHistoricalContributorsCannotDecideOrPublish()
+    {
+        var store = new Store();
+        var service = Service(store);
+        var owner = Creator();
+        var editor = Guid.NewGuid();
+        var reviewer = new Actor(Guid.NewGuid(), new HashSet<string> { Permissions.AdminAccess, Permissions.Review, Permissions.Approve, Permissions.Publish });
+        var c = await service.CreateAsync(owner, "Travel", "A1", default);
+        c = await service.AddLessonAsync(owner, c.Id, c.Revision, "Hello", "Say hello", default);
+        store.Course!.RecordContribution(editor);
+        c = await service.SubmitAsync(owner, c.Id, c.Revision, default);
+        var historical = new Actor(editor, new HashSet<string> { Permissions.AdminAccess, Permissions.Review, Permissions.Approve, Permissions.Publish });
+        var denied = await Assert.ThrowsAsync<UseCaseException>(() => service.ApproveAsync(historical, c.Id, c.Revision, default));
+        Assert.Equal("content.self_review", denied.Code);
+        store.Links[reviewer.Id] = editor;
+        denied = await Assert.ThrowsAsync<UseCaseException>(() => service.ReturnAsync(reviewer, c.Id, c.Revision, "Reason", default));
+        Assert.Equal("content.self_review", denied.Code);
+        store.Links.Clear();
+        c = await service.ApproveAsync(reviewer, c.Id, c.Revision, default);
+        store.Links[reviewer.Id] = owner.Id;
+        denied = await Assert.ThrowsAsync<UseCaseException>(() => service.PublishAsync(reviewer, c.Id, c.Revision, default));
+        Assert.Equal("content.self_publish", denied.Code);
+        Assert.Equal(PublicationStatus.Approved, store.Course.Status);
+        store.Links.Clear();
+        var publisher = new Actor(Guid.NewGuid(), new HashSet<string> { Permissions.AdminAccess, Permissions.Review, Permissions.Approve, Permissions.Publish });
+        Assert.Equal("Published", (await service.PublishAsync(publisher, c.Id, c.Revision, default)).Status);
+        Assert.Contains(store.Course.Contributors, x => x.UserId == editor);
+    }
+
+    [Fact]
     public async Task SubmitRequiresCurrentGrantOwnerAndRevision()
     {
         var store = new Store();
@@ -434,6 +464,8 @@ public sealed class CourseUseCaseTests
     private sealed class Store : ICourseRepository, ICourseQueries, IUnitOfWork, ICourseReviewAuditWriter, ICoursePublications, IPrivilegedContentTransaction
     {
         public CourseVersion? Course { get; private set; }
+        public Dictionary<Guid, Guid> Links { get; } = [];
+        public Task<Guid?> FindLinkedAccountAsync(Guid userId, CancellationToken ct) => Task.FromResult(Links.TryGetValue(userId, out var linked) ? (Guid?)linked : null);
         public int? LatestVersionNumber { get; init; } = 1;
         public int Commits { get; private set; }
         public CatalogFilter? LastFilter { get; private set; }

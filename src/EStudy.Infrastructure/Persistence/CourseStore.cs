@@ -1,6 +1,7 @@
 using EStudy.Application.Common;
 using EStudy.Application.Content;
 using EStudy.Domain.Content;
+using EStudy.Domain.Identity;
 using Microsoft.Data.SqlClient;
 using Microsoft.EntityFrameworkCore;
 
@@ -8,7 +9,11 @@ namespace EStudy.Infrastructure.Persistence;
 
 internal sealed class CourseStore(StudyDbContext db, CourseVersionAccessStore access) : ICourseRepository, ICourseQueries, IUnitOfWork, ICourseReviewAuditWriter
 {
-    public Task<CourseVersion?> FindAsync(Guid id, CancellationToken ct) => db.CourseVersions.Include(c => c.Lessons).Include(c => c.Sections).ThenInclude(s => s.Lessons).ThenInclude(l => l.Blocks).ThenInclude(b => b.Exercise).Include(c => c.Topics).Include(c => c.ReviewRequests).SingleOrDefaultAsync(c => c.Id == id, ct);
+    public Task<CourseVersion?> FindAsync(Guid id, CancellationToken ct) => db.CourseVersions.Include(c => c.Lessons).Include(c => c.Sections).ThenInclude(s => s.Lessons).ThenInclude(l => l.Blocks).ThenInclude(b => b.Exercise).Include(c => c.Topics).Include(c => c.ReviewRequests).Include(c => c.Contributors).SingleOrDefaultAsync(c => c.Id == id, ct);
+    public Task<Guid?> FindLinkedAccountAsync(Guid userId, CancellationToken ct) =>
+        db.Set<TeacherAccountLink>().AsNoTracking()
+            .Where(x => x.LearnerId == userId || x.TeacherId == userId)
+            .Select(x => (Guid?)(x.LearnerId == userId ? x.TeacherId : x.LearnerId)).SingleOrDefaultAsync(ct);
     public Task<int?> FindLatestOwnedVersionNumberAsync(Guid courseId, Guid authorId, CancellationToken ct) =>
         db.CourseVersions.Where(version => version.CourseId == courseId).GroupBy(version => version.CourseId)
             .Where(versions => versions.All(version => version.AuthorId == authorId))
@@ -58,7 +63,8 @@ internal sealed class CourseStore(StudyDbContext db, CourseVersionAccessStore ac
     {
         // Stage every row in a disjoint positive range (the CHECK constraints
         // forbid negative positions). EF must restore even unchanged positions.
-        await using var tx = await db.Database.BeginTransactionAsync(ct);
+        await using var tx = db.Database.CurrentTransaction is null ? await db.Database.BeginTransactionAsync(ct) : null;
+        if (tx is null) await GovernanceSecurityTransaction.RequireHeldAsync(db, ct);
         try
         {
             var course = db.ChangeTracker.Entries<CourseVersion>().Single(e => e.Entity.Id == courseId);
@@ -102,7 +108,7 @@ internal sealed class CourseStore(StudyDbContext db, CourseVersionAccessStore ac
                 position.IsModified = true;
             }
             await db.SaveChangesAsync(ct);
-            await tx.CommitAsync(ct);
+            if (tx is not null) await tx.CommitAsync(ct);
         }
         catch (DbUpdateConcurrencyException)
         {

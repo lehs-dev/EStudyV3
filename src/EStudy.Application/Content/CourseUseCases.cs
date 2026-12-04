@@ -23,6 +23,7 @@ public interface ICourseRepository
     Task<CourseVersion?> FindAsync(Guid id, CancellationToken ct);
     Task<int?> FindLatestOwnedVersionNumberAsync(Guid courseId, Guid authorId, CancellationToken ct);
     void Add(CourseVersion version);
+    Task<Guid?> FindLinkedAccountAsync(Guid userId, CancellationToken ct);
 }
 public interface ICourseQueries
 {
@@ -82,8 +83,12 @@ public sealed class CourseUseCases(ICourseRepository repository, ICourseQueries 
     { Require(actor, Permissions.Create); return queries.OwnAsync(actor.Id, ct); }
     public Task<IReadOnlyList<CourseDto>> PendingAsync(Actor actor, CancellationToken ct)
     { RequireAdmin(actor, Permissions.Review); return queries.PendingAsync(ct); }
-    public async Task<CourseDto> CreateAsync(Actor actor, string title, string level, CancellationToken ct,
-        string? summary = null, string? objective = null, IReadOnlyList<string>? topicSlugs = null)
+    public Task<CourseDto> CreateAsync(Actor actor, string title, string level, CancellationToken ct,
+        string? summary = null, string? objective = null, IReadOnlyList<string>? topicSlugs = null) =>
+        security.ExecuteAsync(actor, Permissions.Create, current => CreateCoreAsync(current, title, level, ct, summary, objective, topicSlugs), ct);
+
+    private async Task<CourseDto> CreateCoreAsync(Actor actor, string title, string level, CancellationToken ct,
+        string? summary, string? objective, IReadOnlyList<string>? topicSlugs)
     {
         Require(actor, Permissions.Create);
         if (!TryParseLevel(level, out var parsed))
@@ -94,7 +99,10 @@ public sealed class CourseUseCases(ICourseRepository repository, ICourseQueries 
         catch (DomainException ex) { throw new UseCaseException(400, ex.Code, ex.Message); }
         repository.Add(course); await unitOfWork.CommitAsync(ct); return ToDto(course);
     }
-    public async Task<CourseDto> CloneAsync(Actor actor, Guid sourceId, Guid revision, CancellationToken ct)
+    public Task<CourseDto> CloneAsync(Actor actor, Guid sourceId, Guid revision, CancellationToken ct) =>
+        security.ExecuteAsync(actor, Permissions.Create, current => CloneCoreAsync(current, sourceId, revision, ct), ct);
+
+    private async Task<CourseDto> CloneCoreAsync(Actor actor, Guid sourceId, Guid revision, CancellationToken ct)
     {
         Require(actor, Permissions.Create);
         var courseId = await publications.FindCourseIdAsync(sourceId, ct)
@@ -247,6 +255,9 @@ public sealed class CourseUseCases(ICourseRepository repository, ICourseQueries 
             if (current is not null && course.Number <= current.VersionNumber)
                 throw new UseCaseException(409, "content.publication_order", "Supersession requires a newer course version.");
 
+            await RequireLinkedIndependenceAsync(course, actor.Id, "content.self_publish", ct);
+            if (course.ReviewerId is Guid reviewer)
+                await RequireLinkedIndependenceAsync(course, reviewer, "content.self_publish", ct);
             var round = course.ApprovedReviewRequestId;
             var now = clock.GetUtcNow();
             PublicationWindow next;
@@ -275,20 +286,28 @@ public sealed class CourseUseCases(ICourseRepository repository, ICourseQueries 
 
     private Task<CourseDto> RecordReviewAsync(Actor actor, Guid id, Guid expectedRevision, string permission,
         CourseReviewAction action, Action<CourseVersion, Guid, DateTimeOffset> transition, CancellationToken ct) =>
-        MutateAsync(actor, id, expectedRevision, permission, false, course =>
+        MutateCoreAsync(actor, id, expectedRevision, permission, false, course =>
         {
             var round = course.OpenReviewRequestId;
             var now = clock.GetUtcNow();
             transition(course, Guid.NewGuid(), now);
             reviewAudit.Add(new(actor.Id, action, course.Id, round, expectedRevision, course.Revision, now));
         }, ct);
-    private async Task<CourseDto> MutateAsync(Actor actor, Guid id, Guid revision, string permission, bool ownerOnly, Action<CourseVersion> change, CancellationToken ct, bool reorderCommit = false)
+    private Task<CourseDto> MutateAsync(Actor actor, Guid id, Guid revision, string permission, bool ownerOnly, Action<CourseVersion> change, CancellationToken ct, bool reorderCommit = false) =>
+        security.ExecuteAsync(actor, permission, current => MutateCoreAsync(current, id, revision, permission, ownerOnly, change, ct, reorderCommit), ct);
+
+    private async Task<CourseDto> MutateCoreAsync(Actor actor, Guid id, Guid revision, string permission, bool ownerOnly, Action<CourseVersion> change, CancellationToken ct, bool reorderCommit = false)
     {
         if (ownerOnly) Require(actor, permission); else RequireAdmin(actor, permission);
         var course = await repository.FindAsync(id, ct);
         if (course is null || (ownerOnly && course.AuthorId != actor.Id)) throw new UseCaseException(404, "content.not_found", "Course not found.");
         if (revision != course.Revision) throw new UseCaseException(409, "content.stale_revision", "Refresh the course and retry.");
-        try { change(course); }
+        if (!ownerOnly) await RequireLinkedIndependenceAsync(course, actor.Id, "content.self_review", ct);
+        try
+        {
+            change(course);
+            if (ownerOnly) course.RecordContribution(actor.Id);
+        }
         catch (DomainException ex)
         {
             // Validation failures are 400 (bad input, nothing was saved);
@@ -304,6 +323,13 @@ public sealed class CourseUseCases(ICourseRepository repository, ICourseQueries 
         if (reorderCommit) await unitOfWork.CommitReorderAsync(id, ct); else await unitOfWork.CommitAsync(ct);
         return ToDto(course);
     }
+    private async Task RequireLinkedIndependenceAsync(CourseVersion course, Guid actorId, string code, CancellationToken ct)
+    {
+        var linked = await repository.FindLinkedAccountAsync(actorId, ct);
+        if (linked.HasValue && !course.IsIndependent(linked.Value))
+            throw new UseCaseException(409, code, "Linked contributors cannot decide or publish this content.");
+    }
+
     private static void Require(Actor actor, string permission)
     { if (!actor.Has(permission)) throw new UseCaseException(403, "access.denied", "Permission denied."); }
     private static void RequireAdmin(Actor actor, string permission) { Require(actor, Permissions.AdminAccess); Require(actor, permission); }
