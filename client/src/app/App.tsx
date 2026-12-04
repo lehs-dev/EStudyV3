@@ -7,6 +7,7 @@ import { AuthModal, AuthPage, authErrorMessage } from './AuthPage';
 import { DictionaryPage } from './DictionaryPage';
 import { LearningProfilePage } from './LearningProfilePage';
 import { AdminReviewQueue } from './AdminReviewQueue';
+import { AdminMfaPage } from './AdminMfaPage';
 import { AdminTakedownPage } from './AdminTakedownPage';
 import { RoleInventoryPage } from './RoleInventoryPage';
 import { TeacherApplicationSettings, TeacherApplicationQueue } from './TeacherApplicationPage';
@@ -26,7 +27,7 @@ import type { ActivityAnswer } from '../shared/ActivityRenderer';
 import { DraftPreview } from './DraftPreview';
 import type { PreviewTarget } from './DraftPreview';
 import type { Actor, AnswerResult, AssistanceResult, Course, CourseBlock, CourseLesson, CourseSection, CatalogItem, CatalogPage, CoursePreview, Enrollment, Session, SessionActivity, SessionMode } from '../shared/api';
-type Space = 'learn' | 'studio' | 'admin' | 'roles' | 'takedown' | 'teacher-applications';
+type Space = 'learn' | 'studio' | 'admin' | 'roles' | 'takedown' | 'teacher-applications' | 'mfa';
 const progressPath = '/learn/progress';
 const vocabularyPath = '/learn/vocabulary';
 const dictionaryPath = '/learn/dictionary';
@@ -683,6 +684,7 @@ function Workspace() {
       {actor && <button onClick={() => { select('learn'); setSettings(true); }}>Cài đặt</button>}
       {profileReady && <LearningLink current={showLeaderboard && !showProfile} href={leaderboardPath} onNavigate={openLearningPage}>Bảng xếp hạng</LearningLink>}
       {has('content.create') && <button className={space === 'studio' ? 'active' : ''} onClick={() => select('studio')}>Creator Studio</button>}
+      {has('admin.access') && <button className={space === 'mfa' ? 'active' : ''} onClick={() => select('mfa')}>Admin · Bảo mật MFA</button>}
       {has('admin.access') && has('content.review') && <button className={space === 'admin' ? 'active' : ''} onClick={() => select('admin')}>Admin · Kiểm duyệt</button>}
       {has('admin.access') && has('content.unpublish') && <button className={space === 'takedown' ? 'active' : ''} onClick={() => select('takedown')}>Admin · Gỡ phiên bản</button>}
       {has('admin.access') && has('teachers.applications.review') && <button className={space === 'teacher-applications' ? 'active' : ''} onClick={() => select('teacher-applications')}>Admin · Hồ sơ Teacher</button>}
@@ -795,6 +797,7 @@ function Workspace() {
       {space === 'learn' && actor && profileReady && !showProfile && showCatalog && <section><h2>Khóa học của tôi</h2>{enrollmentsLoading ? <p className="muted">Đang tải danh sách...</p> : enrollmentsError ? <p className="error" role="alert">Không tải được danh sách khóa học đã đăng ký: {enrollmentsError}</p> : enrollments.length === 0 ? <p className="empty">Chưa đăng ký khóa học nào.</p> : <div className="grid">{enrollments.map(e => <article className="panel course" key={e.id}><span className="tag">{e.level}</span><h3>{e.title}</h3><small>Đã đăng ký · {new Date(e.enrolledAt).toLocaleDateString('vi-VN')}</small></article>)}</div>}</section>}
       {space === 'studio' && actor && has('content.create') && draftPreview && <DraftPreview key={actor.id + ':' + draftPreview.lessonId + ':' + draftPreview.revision} target={draftPreview} onClose={() => setDraftPreview(null)} onUnauthorized={clearSession} />}
       {space === 'studio' && actor && !draftPreview && <section><h2>Khóa học của tôi</h2><form className="panel" onSubmit={create}><label>Tiêu đề<input name="title" required maxLength={160} /></label><label>Trình độ<select name="level">{['A1','A2','B1','B2','C1','C2'].map(l => <option key={l}>{l}</option>)}</select></label><label>Mô tả ngắn<textarea name="summary" maxLength={2000} /></label><label>Mục tiêu<textarea name="objective" maxLength={1000} /></label><fieldset><legend>Chủ đề (tối đa 3)</legend>{topics.map(t => <label key={t.slug}><input type="checkbox" checked={selectedTopics.includes(t.slug)} disabled={!selectedTopics.includes(t.slug) && selectedTopics.length >= 3} onChange={() => toggleTopic(t.slug)} /> {t.name}</label>)}</fieldset><button disabled={busy}>Tạo bản nháp</button></form></section>}
+      {space === 'mfa' && actor && has('admin.access') && <AdminMfaPage key={actor.id} accountId={actor.id} />}
       {space === 'teacher-applications' && actor && has('admin.access') && has('teachers.applications.review') &&
         <TeacherApplicationQueue key={actor.id} accountId={actor.id} onDenied={refreshActor} />}
       {space === 'teacher-applications' && (!has('admin.access') || !has('teachers.applications.review')) && <p role="alert">Bạn không có quyền xem hồ sơ Teacher.</p>}
