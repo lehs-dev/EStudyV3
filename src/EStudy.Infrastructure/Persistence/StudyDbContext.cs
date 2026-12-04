@@ -30,6 +30,7 @@ public sealed class StudyDbContext(DbContextOptions<StudyDbContext> options)
         builder.ConfigureVocabulary();
         builder.ConfigureVocabularyCollections();
         builder.ConfigureCurriculum();
+        builder.ConfigureXpLedger();
         builder.ConfigureReview();
 
         builder.Entity<IdentityUser<Guid>>()

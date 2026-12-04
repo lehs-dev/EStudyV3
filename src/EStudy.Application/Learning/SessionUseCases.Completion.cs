@@ -5,6 +5,11 @@ using EStudy.Domain.Learning;
 
 namespace EStudy.Application.Learning;
 
+public interface ILessonCompletionUnitOfWork
+{
+    Task CommitAsync(Guid learnerId, Session completed, CancellationToken ct);
+}
+
 public sealed record CompletionExerciseResultDto(Guid ExerciseId, bool Correct, int EarnedPoints, int MaxPoints, string? Feedback);
 
 public sealed record CompletionResultDto(Guid SessionId, Guid EnrollmentId, Guid CourseVersionId, Guid LessonId,
@@ -70,7 +75,7 @@ public sealed partial class SessionUseCases
             var now = clock.GetUtcNow();
             await SessionIdleGuard.RequireActiveAsync(session, now, unitOfWork, ct);
             session.Complete(revision, key, Guid.NewGuid(), now);
-            await unitOfWork.CommitAsync(ct);
+            await completionUnitOfWork.CommitAsync(actor.Id, session, ct);
             return CompletionResultDto.FromSession(session);
         }
         catch (DomainException ex) { throw MapCompletionError(ex); }

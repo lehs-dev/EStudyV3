@@ -1,4 +1,5 @@
 using EStudy.Application.Retention;
+using EStudy.Domain.Engagement;
 using EStudy.Domain.Retention;
 using Microsoft.Data.SqlClient;
 using Microsoft.EntityFrameworkCore;
@@ -48,13 +49,16 @@ internal sealed class ReviewStore(StudyDbContext db) : IReviewStore, IReviewQuer
 
         // Domain owns the transition. The application calculated the result
         // from the same revision; verify it matches before persisting.
-        var transition = item.RecordReview(Enum.Parse<RecallRating>(result.Rating), result.ReviewedAt, result.Revision);
+        var rating = Enum.Parse<RecallRating>(result.Rating);
+        var transition = item.RecordReview(rating, result.ReviewedAt, result.Revision);
         if (result.LearnerVocabularyId != id || transition.Previous.Stage != result.PreviousStage ||
             transition.Previous.DueAt != result.PreviousDueAt || transition.Next.Stage != result.NextStage ||
             transition.Next.DueAt != result.NextDueAt || transition.WasDue != result.WasDue ||
             transition.PolicyVersion != result.PolicyVersion || transition.DueXpEligible != result.DueXpEligible)
             throw new InvalidOperationException("Review result does not match the aggregate transition.");
         db.Set<ReviewLog>().Add(new ReviewLog(result, requestKey, payloadHash));
+        if (XpGrant.Review(result.Id, transition.Previous.DueAt, transition.ReviewedAt, rating) is { } grant)
+            db.Set<XpLedgerEntry>().Add(new(userId, grant, result.Id, transition.ReviewedAt));
         try
         {
             // One relational SaveChanges: concurrency token update + log

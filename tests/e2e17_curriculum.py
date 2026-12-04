@@ -241,7 +241,7 @@ def verify_launches(learner, other, fixture, account_id):
         assert home["openSession"]["sessionId"] == path_session["id"]
         assert other.request("/learner-home") == {
             "accountId": other.request("/auth/me")["id"], "openSession": None,
-            "dueVocabularyCount": 0, "pathSelection": None, "recentEnrollments": [],
+            "dueVocabularyCount": 0, "pathSelection": None, "recentEnrollments": [], "totalXp": 0,
         }
         assert not item_map(learner.request(detail(first)))[ids[item]]["isCompleted"]
         if item == "grammar":

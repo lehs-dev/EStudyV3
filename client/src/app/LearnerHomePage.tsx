@@ -13,6 +13,7 @@ type LearnerHome = {
   dueVocabularyCount: number;
   pathSelection: { curriculumVersionId: string } | null;
   recentEnrollments: ProgressEnrollment[];
+  totalXp: number;
 };
 
 const modules = [
@@ -89,6 +90,7 @@ export function LearnerHomePage({ accountId, profile, refreshKey, onNavigate, on
       </div>
       <section className="panel" aria-labelledby="home-progress-title">
         <h2 id="home-progress-title">Tiến độ gần đây</h2>
+        <p>{summary.totalXp.toLocaleString('vi-VN')} XP đã ghi nhận</p>
         {summary.recentEnrollments.length === 0 ? <p>Chưa ghi danh khóa học.</p> :
           <ul>{summary.recentEnrollments.map(enrollment => <li key={enrollment.enrollmentId}>
             <strong>{enrollment.courseTitle} · Phiên bản {enrollment.versionNumber}</strong>

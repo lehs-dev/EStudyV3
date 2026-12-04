@@ -1,13 +1,16 @@
 """D07 / E2E-20: authored Grammar, shared Study and committed Progress on SQL Server."""
 
 import argparse
+from concurrent.futures import ThreadPoolExecutor
 from contextlib import nullcontext
+from copy import copy
 from http import HTTPStatus as H
 import json
 import os
 from pathlib import Path
 import re
 import tempfile
+from threading import Barrier
 from urllib.parse import urlsplit
 from uuid import UUID, uuid4
 
@@ -135,7 +138,7 @@ def required_block(state):
     return block["blockId"]
 
 
-def attempt(learner, state, course, passed, *, verify_ack=False):
+def attempt(learner, state, course, passed, *, verify_ack=False, before_completion=None, complete=True):
     route = f"/sessions/{state['id']}"
     exercises = [item for item in state["activities"] if item["type"] == "Exercise"]
     assert [item["schemaVersion"] for item in exercises] == ["mcq/1", "fill-blank/1", "typing/1"]
@@ -153,6 +156,10 @@ def attempt(learner, state, course, passed, *, verify_ack=False):
         learner.request(route + "/result", H.NOT_FOUND, code="learning.result_not_found")
     state = learner.post(f"{route}/instructions/{required_block(state)}/acknowledge", intent(state))
     command = intent(state)
+    if before_completion:
+        before_completion(route, command)
+    if not complete:
+        return route + "/complete", command
     result = learner.post(route + "/complete", command)
     assert learner.post(route + "/complete", command) == learner.request(route + "/result") == result
     assert result["courseVersionId"] == course["id"] and result["passed"] is passed
@@ -160,7 +167,7 @@ def attempt(learner, state, course, passed, *, verify_ack=False):
     return result
 
 
-def verify_http(guest, learner, other, course):
+def verify_http(guest, learner, other, course, execute):
     user_id, other_id = [actor.request("/auth/me")["id"] for actor in (learner, other)]
     lookup = f"/enrollments/{course['id']}"
     command = {"courseVersionId": course["id"], "expectedAccountId": user_id}
@@ -185,13 +192,28 @@ def verify_http(guest, learner, other, course):
     assert paused["status"] == "Paused"
     lesson_progress(learner, enrollment, started["id"])
     started = learner.post(session + "/resume", {"revision": paused["revision"]})
-    failed = attempt(learner, started, course, False, verify_ack=True)
+    def reject_ledger(route, completion):
+        execute(f"""
+            ALTER TABLE engagement.XpLedger ADD CONSTRAINT CK_E2E20_RejectXp CHECK (LearnerId <> '{UUID(user_id)}');
+        """)
+        try:
+            learner.post(route + "/complete", completion, H.INTERNAL_SERVER_ERROR)
+            learner.request(route + "/result", H.NOT_FOUND, code="learning.result_not_found")
+            assert learner.request("/learner-home")["totalXp"] == 0
+            assert learner.request(route)["revision"] == completion["revision"]
+        finally:
+            execute("ALTER TABLE engagement.XpLedger DROP CONSTRAINT CK_E2E20_RejectXp;")
+
+    failed = attempt(learner, started, course, False, verify_ack=True, before_completion=reject_ledger)
+    assert learner.request("/learner-home")["totalXp"] == 20
     assert lesson_progress(learner, enrollment, completed=True)["bestScore"] == failed["scorePercent"]
     row, = learner.request("/progress")["items"]
     assert row["completedLessons"] == 1 and row["passedLessons"] == 0
     passed = attempt(learner, start_lesson(learner, enrollment, lesson), course, True)
+    assert learner.request("/learner-home")["totalXp"] == 30
     assert lesson_progress(learner, enrollment, completed=True, passed=True)["bestScore"] == 100
     failed_again = attempt(learner, start_lesson(learner, enrollment, lesson), course, False)
+    assert learner.request("/learner-home")["totalXp"] == 30
     row = lesson_progress(learner, enrollment, completed=True, passed=True)
     assert row["bestScore"] == 100 and row["lastSessionId"] == failed_again["sessionId"]
     history = learner.request(f"/progress/{enrollment['id']}/activity")["items"]
@@ -202,6 +224,10 @@ def verify_http(guest, learner, other, course):
 
 
 def verify_pinning(execute, guest, learner, other, author, reviewer, publisher, identities, a1, a2, enrollment, history):
+    contender, _ = account(learner.url)
+    complete_profile(contender)
+    old_pin = contender.post("/enrollments", {"courseVersionId": a1["id"]})
+    earlier = attempt(contender, start_lesson(contender, old_pin, a1["lessons"][0]), a1, True, complete=False)
     draft = clone_version(author, a1)
     successor = publish(author, reviewer, publisher, draft, a1["id"])
     guest.request(f"/catalog/{a1['id']}?topic=grammar", H.NOT_FOUND, code="content.not_found")
@@ -211,7 +237,27 @@ def verify_pinning(execute, guest, learner, other, author, reviewer, publisher, 
     assert learner.request(f"/progress/{enrollment['id']}/activity")["items"] == history
     row, = learner.request("/progress")["items"]
     assert row["courseVersionId"] == a1["id"] and row["completedLessons"] == row["passedLessons"] == 1
+    newer_enrollment = learner.post("/enrollments", {"courseVersionId": successor["id"]})
+    attempt(learner, start_lesson(learner, newer_enrollment, successor["lessons"][0]), successor, True)
+    assert learner.request("/learner-home")["totalXp"] == 30
+    new_pin = contender.post("/enrollments", {"courseVersionId": successor["id"]})
+    later = attempt(contender, start_lesson(contender, new_pin, successor["lessons"][0]), successor, True, complete=False)
+    ready = Barrier(2, timeout=15)
+
+    def finalize(command):
+        client = Session(contender.url)
+        for cookie in contender.cookies:
+            client.cookies.set_cookie(copy(cookie))
+        csrf = client.csrf()
+        ready.wait()
+        return client.request(command[0], H.OK, command[1], csrf)
+
+    with ThreadPoolExecutor(max_workers=2) as workers:
+        results = list(workers.map(finalize, (earlier, later)))
+    assert all(result["perfect"] for result in results)
+    assert contender.request("/learner-home")["totalXp"] == 30
     author_id, reviewer_id, publisher_id = map(UUID, identities)
+    contender_id = UUID(contender.request("/auth/me")["id"])
     version_ids = ", ".join(f"'{UUID(version['id'])}'" for version in (a1, a2, successor))
     execute(f"""
         IF (SELECT COUNT(*) FROM content.ReviewRequests r JOIN content.Publications p ON r.CourseVersionId = p.CourseVersionId
@@ -225,6 +271,14 @@ def verify_pinning(execute, guest, learner, other, author, reviewer, publisher, 
             WHERE s.EnrollmentId = '{UUID(enrollment["id"])}' AND a.RequiresAcknowledgment = 1
               AND a.AcknowledgedAt IS NOT NULL) <> 3
             THROW 51002, 'Expected one persisted acknowledgment per completed session.', 1;
+        IF (SELECT COUNT(*) FROM engagement.XpLedger WHERE SessionId IN
+            (SELECT Id FROM learning.Sessions WHERE EnrollmentId = '{UUID(enrollment["id"])}')) <> 2
+            OR EXISTS (SELECT 1 FROM engagement.XpLedger WHERE SessionId IN
+            (SELECT Id FROM learning.Sessions WHERE EnrollmentId = '{UUID(newer_enrollment["id"])}'))
+            THROW 51003, 'Retake or cloned content received duplicate XP.', 1;
+        IF (SELECT COUNT(*) FROM engagement.XpLedger WHERE LearnerId = '{contender_id}') <> 2
+            OR (SELECT SUM(Delta) FROM engagement.XpLedger WHERE LearnerId = '{contender_id}') <> 30
+            THROW 51004, 'Concurrent perfect completions must award one completion and one perfect bonus.', 1;
     """)
     print("PASS E2E-20 SQL: separate author/reviewer/publisher, persisted ACK and pinned results after supersession", flush=True)
 
@@ -333,6 +387,8 @@ def verify_browser(browser, base, learner, a1, non_grammar, width, screenshots):
         expect(progress.get_by_text("Hoàn thành 1/1 bài (100%) · Đã từng đạt 1 bài", exact=True)).to_be_visible()
         progress.get_by_role("button", name="Xem chi tiết", exact=True).click()
         expect(progress.get_by_text("Điểm tốt nhất: 100%", exact=False)).to_be_visible()
+        page.get_by_role("link", name="Trang chủ", exact=True).click()
+        expect(page.get_by_text("30 XP đã ghi nhận", exact=True)).to_be_visible()
     finally:
         context.close()
     print(f"PASS E2E-20 Chromium {width}px: scoped direct URL, CEFR, shared Study and four Progress states", flush=True)
@@ -394,7 +450,7 @@ def main():
             verify_catalog(guest, a1, a2, non_grammar, draft)
             learner, _ = account(args.api_url)
             other, _ = account(args.api_url)
-            enrollment, history = verify_http(guest, learner, other, a1)
+            enrollment, history = verify_http(guest, learner, other, a1, execute)
             if not args.http_only:
                 run_browser(args, a1, non_grammar)
             verify_pinning(execute, guest, learner, other, author, reviewer, publisher, identities, a1, a2, enrollment, history)

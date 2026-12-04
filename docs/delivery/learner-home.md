@@ -4,7 +4,7 @@ Khi hoàn thành hồ sơ lần đầu từ trang gốc, Learner vào `/learn/ho
 
 `GET /api/v1/learner-home` yêu cầu cookie hợp lệ, quyền Learner và onboarding. Query chọn phiên gần đây nhất còn Active hoặc Paused của owner trên phiên bản đã ghim. Nút mở bài dùng link của chính phiên đó. Số từ đến hạn dùng UTC cutoff của SRS. Lộ trình ghim đúng version đã chọn, và ba Enrollment gần đây hiển thị số lesson đã hoàn thành hoặc từng đạt. Refresh chỉ đọc. Khi tài khoản đổi hoặc mất phiên đăng nhập, giao diện bỏ kết quả cũ.
 
-Daily Plan, XP, streak, leaderboard và Teacher-guided chờ các luồng đã duyệt tương ứng. Trang hiện dùng các mục đã có dữ liệu nguồn.
+Tổng XP đọc committed ledger của Learner. Daily Plan, streak, leaderboard và Teacher-guided chờ các luồng tương ứng. [XP ledger](uc15-xp-ledger.md)
 
 ## Kiểm thử
 

@@ -21,6 +21,9 @@ internal sealed class ProgressStore(StudyDbContext db) : IProgressQueries, ILear
          select new OpenLearningSessionDto(session.Id, session.LessonTitle, session.Status.ToString()))
         .FirstOrDefaultAsync(ct);
 
+    public Task<long> TotalXpAsync(Guid learnerId, CancellationToken ct) => db.Set<XpLedgerEntry>().AsNoTracking()
+        .Where(entry => entry.LearnerId == learnerId).SumAsync(entry => (long)entry.Delta, ct);
+
     public async Task<IReadOnlyList<ProgressEnrollmentDto>> EnrollmentsAsync(Guid userId, int offset, int take, CancellationToken ct)
     {
         var completed = CompletedSessions;

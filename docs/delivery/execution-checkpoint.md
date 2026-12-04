@@ -57,3 +57,7 @@ Tích hợp `9903bc1afab325600a1a135475dcd9553e66d17a` (#48/#50/#33). Giữ th�
 **Verified** — `b7f8bd2` đạt 8/8 workflow trên đúng SHA. [Curriculum CI](https://github.com/lehs-dev/EStudyV3/actions/runs/47360235706) · [Issue #49](https://github.com/lehs-dev/EStudyV3/issues/49#issuecomment-7415372080)
 
 **Verified local Learner Home** — SQL Server/HTTP và Chromium 390/1280 px xác nhận vào Home từ onboarding, mở lại đúng phiên, từ đến hạn, tiến độ cập nhật sau complete và isolation giữa hai account. UC-03 mock ở 320/768/1280 px, E2E-17, UC-07, 415 xUnit, build và EF không drift đạt. `dotnet format --verify-no-changes` còn lỗi định dạng trên baseline. [Trang chủ Learner](learner-home.md)
+
+**Verified** — `fc1a7b1` đạt 8/8 workflow. [Home từ onboarding](https://github.com/lehs-dev/EStudyV3/actions/runs/47361510039) · [Curriculum và Home](https://github.com/lehs-dev/EStudyV3/actions/runs/47361510099)
+
+**Verified local E01/UC-15** — 420 xUnit, Release, frontend, EF không drift. XP từ first lesson, first perfect và due SRS ghi cùng committed fact. Real SQL/HTTP xác nhận rollback, replay, clone và concurrent completion liên phiên bản. Chromium 390/1280 px đọc tổng XP ở Home. Delta populated giữ bốn bảng và ledger guard chặn downgrade. Tiếp tục phần Identity/Governance được duyệt và engagement theo study day. [XP ledger](uc15-xp-ledger.md)

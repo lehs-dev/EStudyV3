@@ -68,7 +68,8 @@ public sealed partial class SessionUseCases(
     ICourseRepository courses,
     IUnitOfWork unitOfWork,
     TimeProvider clock,
-    LearnerOnboarding onboarding)
+    LearnerOnboarding onboarding,
+    ILessonCompletionUnitOfWork completionUnitOfWork)
 {
     // FR-05 default pass threshold, source Global: no per-course or
     // per-lesson override exists yet (CourseVersion has no threshold field).

@@ -48,7 +48,7 @@ def verify(browser, base, width):
                                 "lessons": [{"id": "lesson-one", "title": "Preview lesson", "position": 1}]})
         elif path == "/learner-home":
             route.fulfill(json={"accountId": actor, "openSession": None, "dueVocabularyCount": 0,
-                                "pathSelection": None, "recentEnrollments": []})
+                                "pathSelection": None, "recentEnrollments": [], "totalXp": 0})
         elif path == "/enrollments":
             assert profiles[actor] is not None, "No enrollment API before profile completion"
             if route.request.method == "POST":

@@ -9,7 +9,7 @@ import threading
 from urllib.error import HTTPError
 from urllib.request import Request
 import json
-from uuid import uuid4
+from uuid import UUID, uuid4
 
 from m0_workflow import Session, run_api, require_isolated_db, confirm_registration, complete_profile
 from uc01_registration import credentials, register, sql
@@ -145,6 +145,8 @@ def main():
             assert a.post(review_path(row), first) == result
             assert a.post(f'/vocabulary/{ids[0]}/add', {"expectedAccountId": a.request("/auth/me")["id"]})["revision"] == early["revision"]
             assert [x["id"] for x in due(b)["items"]] == [other["id"]]
+            assert a.request("/learner-home")["totalXp"] == 4
+            assert b.request("/learner-home")["totalXp"] == 0
 
             # A database constraint rejects insertion of the log. The attempted
             # schedule update and log must both be absent after SaveChanges fails.
@@ -156,6 +158,19 @@ def main():
                 db(f"IF EXISTS(SELECT 1 FROM retention.ReviewLogs WHERE LearnerVocabularyId='{failure['id']}') THROW 51000,'Failed log persisted',1;")
             finally:
                 db("ALTER TABLE retention.ReviewLogs DROP CONSTRAINT CK_UC11_TestFault;")
+            learner_id = UUID(a.request("/auth/me")["id"])
+            db(f"ALTER TABLE engagement.XpLedger WITH NOCHECK ADD CONSTRAINT CK_UC11_TestXpFault CHECK (LearnerId <> '{learner_id}');")
+            try:
+                a.post(review_path(failure), payload(failure), HTTPStatus.INTERNAL_SERVER_ERROR)
+                actual = next(x for x in due(a)["items"] if x["id"] == failure["id"])
+                assert (actual["revision"], actual["stage"], actual["dueAt"]) == (
+                    failure["revision"], failure["stage"], failure["dueAt"],
+                )
+                db(f"IF EXISTS(SELECT 1 FROM retention.ReviewLogs WHERE LearnerVocabularyId='{failure['id']}') THROW 51000,'Failed XP left a review log',1;")
+            finally:
+                db("ALTER TABLE engagement.XpLedger DROP CONSTRAINT CK_UC11_TestXpFault;")
+            again = a.post(review_path(failure), payload(failure, "Again"))
+            assert again["wasDue"] and not again["dueXpEligible"] and a.request("/learner-home")["totalXp"] == 4
             db(f"""
                 IF (SELECT COUNT(*) FROM retention.ReviewLogs WHERE LearnerVocabularyId='{row["id"]}') <> 2
                     THROW 51000,'Replay inserted a duplicate log',1;
@@ -169,6 +184,9 @@ def main():
                     WHERE l.Id='{early["id"]}' AND l.WasDue=0 AND l.Rating='Easy'
                     AND v.Stage=l.NextStage AND v.DueAt=l.NextDueAt AND v.LastReviewedAt=l.ReviewedAt AND v.Rev=l.Revision)
                     THROW 51000,'Schedule/log mismatch',1;
+                IF NOT EXISTS (SELECT 1 FROM engagement.XpLedger WHERE ReviewLogId = '{result["id"]}' AND Delta = 2)
+                    OR EXISTS (SELECT 1 FROM engagement.XpLedger WHERE ReviewLogId IN ('{early["id"]}', '{again["id"]}'))
+                    THROW 51000,'Expected due XP and no early XP',1;
             """)
             print("PASS: real SQL/HTTP due paging, scope, rating validation, same/different-key races, replay, early review, rollback")
             browser_check(login_c)

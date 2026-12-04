@@ -501,10 +501,13 @@ public sealed class SessionUseCaseTests
         return Convert.ToHexString(sha.ComputeHash(System.Text.Encoding.UTF8.GetBytes($"{lessonId:D}|{mode}|{forceNew}"))).ToLowerInvariant();
     }
 
-    private static SessionUseCases Service(Store store, TimeProvider? clock = null) => new(store, store, store, store, store, clock ?? new TestClock(Now), new LearnerOnboarding(store));
+    private static SessionUseCases Service(Store store, TimeProvider? clock = null) =>
+        new(store, store, store, store, store, clock ?? new TestClock(Now), new LearnerOnboarding(store), store);
 
-    private sealed class Store : ISessionRepository, ISessionQueries, IEnrollmentRepository, ICourseRepository, IUnitOfWork, ILearningProfileRepository
+    private sealed class Store : ISessionRepository, ISessionQueries, IEnrollmentRepository, ICourseRepository,
+        IUnitOfWork, ILearningProfileRepository, ILessonCompletionUnitOfWork
     {
+        Task ILessonCompletionUnitOfWork.CommitAsync(Guid learnerId, Session completed, CancellationToken ct) => CommitAsync(ct);
         public bool HasProfile { get; set; } = true;
         Task<LearningProfile?> ILearningProfileRepository.FindAsync(Guid userId, CancellationToken ct) => Task.FromResult<LearningProfile?>(null);
         public Task<bool> ExistsAsync(Guid userId, CancellationToken ct) => Task.FromResult(HasProfile);

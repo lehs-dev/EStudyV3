@@ -6,11 +6,12 @@ namespace EStudy.Application.Learning;
 public sealed record OpenLearningSessionDto(Guid SessionId, string LessonTitle, string Status);
 
 public sealed record LearnerHomeDto(Guid AccountId, OpenLearningSessionDto? OpenSession, int DueVocabularyCount,
-    PathSelectionDto? PathSelection, IReadOnlyList<ProgressEnrollmentDto> RecentEnrollments);
+    PathSelectionDto? PathSelection, IReadOnlyList<ProgressEnrollmentDto> RecentEnrollments, long TotalXp);
 
 public interface ILearnerHomeQueries
 {
     Task<OpenLearningSessionDto?> LatestOpenSessionAsync(Guid learnerId, CancellationToken ct);
+    Task<long> TotalXpAsync(Guid learnerId, CancellationToken ct);
 }
 
 public sealed class LearnerHomeUseCases(ILearnerHomeQueries home, IProgressQueries progress, IReviewQueries review,
@@ -24,6 +25,7 @@ public sealed class LearnerHomeUseCases(ILearnerHomeQueries home, IProgressQueri
         var due = await review.DueAsync(actor.Id, now, 1, 1, ct);
         var path = await curricula.ActiveSelectionAsync(actor.Id, ct);
         var recent = await progress.EnrollmentsAsync(actor.Id, 0, 3, ct);
-        return new LearnerHomeDto(actor.Id, open, due.Total, path, recent);
+        var totalXp = await home.TotalXpAsync(actor.Id, ct);
+        return new LearnerHomeDto(actor.Id, open, due.Total, path, recent, totalXp);
     }
 }
