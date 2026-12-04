@@ -28,7 +28,7 @@ internal sealed class GovernanceMutationStore(StudyDbContext db, IGovernanceProo
         };
         db.Roles.Add(role);
         db.Set<RoleGovernanceState>().Add(new(role.Id));
-        AddClaims(role.Id, codes);
+        AddClaims(actor, role.Id, codes);
         Audit(actor, "roles.create", "Role", role.Id, new { revision = role.ConcurrencyStamp, permissions = codes });
         await CommitAsync(tx, ct);
         return new(role.Id, role.ConcurrencyStamp!, false);
@@ -47,10 +47,11 @@ internal sealed class GovernanceMutationStore(StudyDbContext db, IGovernanceProo
         await RequireUniqueNameAsync(normalized, roleId, ct);
         var affected = await db.UserRoles.AsNoTracking().Where(m => m.RoleId == roleId)
             .Select(m => m.UserId).ToListAsync(ct);
-        var oldCodes = claims.Select(c => c.ClaimValue!).ToHashSet(StringComparer.Ordinal);
+        var oldCodes = claims.Legacy.Select(c => c.ClaimValue!).Concat(claims.Governed.Select(g => g.PermissionCode)).ToHashSet(StringComparer.Ordinal);
         if (!oldCodes.SetEquals(codes))
         {
-            db.RoleClaims.RemoveRange(claims);
+            db.RoleClaims.RemoveRange(claims.Legacy);
+            db.Set<GovernedRoleGrant>().RemoveRange(claims.Governed.Where(g => !codes.Contains(g.PermissionCode, StringComparer.Ordinal)));
             AddClaims(roleId, codes);
             await AuthorizationEpochs.AdvanceAsync(db, affected, ct);
         }
@@ -194,16 +195,16 @@ internal sealed class GovernanceMutationStore(StudyDbContext db, IGovernanceProo
             throw GovernanceAuthority.Denied();
     }
 
-    private async Task<IdentityRoleClaim<Guid>[]> ReadEditableClaimsAsync(CurrentGovernanceActor actor, Guid roleId, CancellationToken ct)
+    private async Task<(IdentityRoleClaim<Guid>[] Legacy, GovernedRoleGrant[] Governed)> ReadEditableClaimsAsync(CurrentGovernanceActor actor, Guid roleId, CancellationToken ct)
     {
-        // Do not silently remove dormant/unknown claims or edit protected
-        // bundles through ordinary mutations. Controlled reconciliation is separate.
-        if (await db.Set<GovernedRoleGrant>().AnyAsync(g => g.RoleId == roleId, ct)) throw GovernanceAuthority.Denied();
+        // Dormant/unknown claims and protected bundles remain noneditable.
+        var governed = await db.Set<GovernedRoleGrant>().Where(g => g.RoleId == roleId).ToArrayAsync(ct);
         var claims = await db.RoleClaims.Where(c => c.RoleId == roleId).ToArrayAsync(ct);
         if (claims.Any(c => c.ClaimType != "permission" || !Permissions.IsRuntimeSupported(c.ClaimValue)) ||
-            !GovernancePolicy.CanDelegate(actor.Grants, claims.Select(c => c.ClaimValue!)))
+            governed.Any(g => !Permissions.IsGovernedDelegationEnabled(g.PermissionCode)) ||
+            !GovernancePolicy.CanDelegate(actor.Grants, claims.Select(c => c.ClaimValue!).Concat(governed.Select(g => g.PermissionCode))))
             throw GovernanceAuthority.Denied();
-        return claims;
+        return (claims, governed);
     }
 
     private static string[] ValidatePermissions(CurrentGovernanceActor actor, IReadOnlyList<string> permissions)
@@ -214,7 +215,7 @@ internal sealed class GovernanceMutationStore(StudyDbContext db, IGovernanceProo
             throw new UseCaseException(400, "identity.invalid_permissions", "Use distinct exact catalogue codes.");
         // This first slice permits only already supported non-protected grants.
         // New identifiers require separate governed activation and runtime acceptance.
-        if (permissions.Any(code => !Permissions.IsRuntimeSupported(code)) ||
+        if (permissions.Any(code => !Permissions.IsGovernedDelegationEnabled(code)) ||
             !GovernancePolicy.CanDelegate(actor.Grants, permissions))
             throw GovernanceAuthority.Denied();
         return permissions.OrderBy(code => code, StringComparer.Ordinal).ToArray();
@@ -238,10 +239,11 @@ internal sealed class GovernanceMutationStore(StudyDbContext db, IGovernanceProo
             throw Conflict("identity.role_name_taken", "Role name is already reserved.");
     }
 
-    private void AddClaims(Guid roleId, IEnumerable<string> codes)
+    private void AddClaims(CurrentGovernanceActor actor, Guid roleId, IEnumerable<string> codes)
     {
         foreach (var code in codes)
-            db.RoleClaims.Add(new IdentityRoleClaim<Guid> { RoleId = roleId, ClaimType = "permission", ClaimValue = code });
+            if (Permissions.IsRuntimeSupported(code)) db.RoleClaims.Add(new IdentityRoleClaim<Guid> { RoleId = roleId, ClaimType = "permission", ClaimValue = code });
+            else db.Set<GovernedRoleGrant>().Add(new(roleId, code, actor.UserId, clock.GetUtcNow()));
     }
 
     private void Audit(CurrentGovernanceActor actor, string action, string type, Guid target, object safeDetails) =>

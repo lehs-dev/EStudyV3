@@ -29,11 +29,11 @@ internal sealed class GovernanceQueries(StudyDbContext db, GovernanceAuthority a
                 .Select(x => x.ClaimValue!).Concat(explicitGrants).Distinct(StringComparer.Ordinal).OrderBy(x => x, StringComparer.Ordinal).ToArray();
             var archived = states.Any(x => x.RoleId == role.Id && x.ArchivedAt != null);
             var editable = actor.StructuralSuperAdmin && !archived && !own.Contains(role.Id) && role.NormalizedName != "LEARNER" &&
-                explicitGrants.Length == 0 && raw.All(x => x.ClaimType == "permission" && Permissions.IsRuntimeSupported(x.ClaimValue)) &&
+                explicitGrants.All(Permissions.IsGovernedDelegationEnabled) && raw.All(x => x.ClaimType == "permission" && Permissions.IsRuntimeSupported(x.ClaimValue)) &&
                 GovernancePolicy.CanDelegate(actor.Grants, codes);
             return new GovernanceRoleView(role.Id, role.Name ?? "", role.ConcurrencyStamp ?? "", archived, editable, codes);
         }).ToArray();
-        var grantable = actor.StructuralSuperAdmin ? Permissions.All.Where(code => GovernancePolicy.CanDelegate(actor.Grants, [code])).ToArray() : [];
+        var grantable = actor.StructuralSuperAdmin ? Permissions.Catalogue.Where(code => Permissions.IsGovernedDelegationEnabled(code) && GovernancePolicy.CanDelegate(actor.Grants, [code])).ToArray() : [];
         await tx.CommitAsync(ct);
         return new(new(items, page, roles.Count > Size), grantable);
     }

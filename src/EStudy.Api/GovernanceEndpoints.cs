@@ -1,5 +1,6 @@
 using System.Security.Claims;
 using EStudy.Application.Common;
+using EStudy.Application.Engagement;
 using EStudy.Application.Identity;
 
 internal static class GovernanceEndpoints
@@ -16,6 +17,18 @@ internal static class GovernanceEndpoints
         group.MapGet("/accounts", (int? page, IGovernanceQueries queries, CancellationToken ct) => queries.AccountsAsync(page ?? 1, ct));
         group.MapGet("/accounts/{id:guid}", (Guid id, IGovernanceQueries queries, CancellationToken ct) => queries.AccountAsync(id, ct));
         group.MapGet("/audit", (int? page, IGovernanceQueries queries, CancellationToken ct) => queries.AuditAsync(page ?? 1, ct));
+        group.MapGet("/engagement/{id:guid}", (Guid id, int? page, IGovernedModeration moderation, CancellationToken ct) =>
+            moderation.ReadAsync(id, page ?? 1, ct));
+        group.MapPost("/engagement/{id:guid}/reverse", (Guid id, ReverseInput input, ClaimsPrincipal user, IGovernedModeration moderation, CancellationToken ct) =>
+        {
+            ExpectAccount(user, input.ExpectedAccountId);
+            return moderation.ReverseAsync(id, input.OriginalGrantId, input.RequestId, input.Reason, ct);
+        });
+        group.MapPost("/engagement/{id:guid}/exclusion", (Guid id, ExclusionInput input, ClaimsPrincipal user, IGovernedModeration moderation, CancellationToken ct) =>
+        {
+            ExpectAccount(user, input.ExpectedAccountId);
+            return moderation.ChangeAsync(id, input.RequestId, input.ExpectedEventId, input.Exclude, input.Reason, ct);
+        });
         group.MapPost("/roles", (RoleInput input, ClaimsPrincipal user, IGovernanceMutations mutations, CancellationToken ct) =>
         {
             ExpectAccount(user, input.ExpectedAccountId);
@@ -50,6 +63,8 @@ internal static class GovernanceEndpoints
         if (expected == Guid.Empty || !Guid.TryParse(principal.FindFirstValue(ClaimTypes.NameIdentifier), out var id) || id != expected)
             throw new UseCaseException(409, "identity.account_changed", "Account changed; refresh and retry.");
     }
+    private sealed record ReverseInput(Guid ExpectedAccountId, Guid OriginalGrantId, Guid RequestId, string Reason);
+    private sealed record ExclusionInput(Guid ExpectedAccountId, Guid RequestId, Guid? ExpectedEventId, bool Exclude, string Reason);
     private sealed record RoleInput(Guid ExpectedAccountId, string Name, IReadOnlyList<string> Permissions, string? Revision);
     private sealed record ArchiveInput(Guid ExpectedAccountId, string Revision);
     private sealed record MembershipInput(Guid ExpectedAccountId, Guid RoleId, string RoleRevision, long ExpectedEpoch, bool Assign);

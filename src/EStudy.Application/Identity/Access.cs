@@ -46,6 +46,11 @@ public static class Permissions
         TeacherActivationReissue, TeacherProfileReview
     }).ToArray());
 
+    // Only these non-legacy actions have a wired, scoped governed runtime.
+    // This list does not itself confer any grant or activate dormant claims.
+    public static bool IsGovernedDelegationEnabled(string? code) => IsRuntimeSupported(code) ||
+        code is ReturnContent or ReverseXp or ExcludeLeaderboard or ReinstateLeaderboard;
+
     public static bool IsRuntimeSupported(string? code) => code is not null && All.Contains(code, StringComparer.Ordinal);
     public static bool IsCatalogueMember(string? code) => code is not null && Catalogue.Contains(code, StringComparer.Ordinal);
 }

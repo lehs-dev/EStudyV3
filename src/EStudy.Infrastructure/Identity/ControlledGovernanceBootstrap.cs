@@ -55,7 +55,8 @@ public static class ControlledGovernanceBootstrap
         // authoring/review actions, not all catalogue identifiers.
         var codes = GovernancePolicy.ProtectedCapabilities.Concat(new[] { Permissions.Create,
             Permissions.Review, Permissions.Approve, Permissions.Publish, Permissions.Unpublish,
-            Permissions.ReturnContent, Permissions.TeacherApplicationReview }).Distinct(StringComparer.Ordinal).ToArray();
+            Permissions.ReturnContent, Permissions.TeacherApplicationReview,
+            Permissions.ReverseXp, Permissions.ExcludeLeaderboard, Permissions.ReinstateLeaderboard }).Distinct(StringComparer.Ordinal).ToArray();
         db.Roles.Add(role);
         db.Set<RoleGovernanceState>().Add(new(role.Id));
         foreach (var code in codes)

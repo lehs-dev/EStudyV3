@@ -4,10 +4,11 @@ from http import HTTPStatus as H
 import os
 import subprocess
 import tempfile
-from uuid import UUID
+from uuid import UUID, uuid4
 
 from admin_mfa_acceptance import start, verify, totp, fresh, clone, URL
-from m0_workflow import API_DLL, API_PROJECT, Session, require_isolated_db, run_api, seed_roles
+from m0_workflow import API_DLL, API_PROJECT, Session, require_isolated_db, run_api, seed_roles, profile_input
+from uc11_review import payload, review_path
 from uc01_registration import sql
 from uc28_role_inventory_browser import register_and_confirm, browser_login
 
@@ -90,8 +91,38 @@ def run(opts, env, db):
     Session(URL).post("/auth/login", learner_login, H.UNAUTHORIZED)
     suspension(suspended["revision"], False)
     old.request("/auth/me", H.UNAUTHORIZED)
-    assert fresh(learner_login).request("/auth/me")["id"] == str(learner_id)
+    learner = fresh(learner_login)
+    assert learner.request("/auth/me")["id"] == str(learner_id)
     assert all("safeDetails" not in row for row in admin.request(ROOT + "/audit")["items"])
+    # Real committed due-review XP, not seeded ledger facts.
+    learner.post("/profile/me", profile_input(learner, leaderboardDisplayMode="Anonymous", leaderboardDisplayName="Private fixture"))
+    entries = [str(uuid4()), str(uuid4())]
+    for index, entry in enumerate(entries):
+        db(f"INSERT retention.VocabularyEntries (Id,LanguageCode,NormalizedTerm,SenseKey,DisplayTerm,Meaning,Source,LicenseCode,Attribution,LicenseEvidence,Rev) VALUES ('{entry}','en','repeat','{index}','repeat','Fixture meaning','Fixture','test-only','Fixture','fixture',NEWID());")
+        item = learner.post(f"/vocabulary/{entry}/add", {"expectedAccountId": str(learner_id)})
+        assert learner.post(review_path(item), payload(item))["dueXpEligible"]
+    assert learner.request("/learner-home")["totalXp"] == 4
+    path = ROOT + "/engagement/" + str(learner_id)
+    legacy.request(path, H.FORBIDDEN)
+    learner.request(path, H.FORBIDDEN)
+    view = admin.request(path)
+    grant = view["grants"][0]
+    command = {"expectedAccountId": str(uid), "originalGrantId": grant["id"], "requestId": str(uuid4()), "reason": "reviewed duplicate evidence"}
+    reversed = admin.post(path + "/reverse", command)
+    assert reversed["delta"] == -grant["delta"] and reversed["occurredAt"] == grant["occurredAt"]
+    assert admin.post(path + "/reverse", command) == reversed
+    admin.post(path + "/reverse", command | {"requestId": str(uuid4())}, H.CONFLICT)
+    assert learner.request("/learner-home")["totalXp"] == 2
+    assert learner.request("/leaderboard?period=all-time")["you"]["xp"] == 2
+    command = {"expectedAccountId": str(uid), "requestId": str(uuid4()), "expectedEventId": None, "exclude": True, "reason": "reviewed fixture"}
+    excluded = admin.post(path + "/exclusion", command)
+    assert admin.post(path + "/exclusion", command) == excluded
+    assert learner.request("/leaderboard?period=all-time")["you"] is None
+    assert learner.request("/learner-home")["totalXp"] == 2
+    admin.post(path + "/exclusion", command | {"expectedEventId": excluded["id"], "requestId": str(uuid4()), "exclude": False})
+    rank = learner.request("/leaderboard?period=all-time")["you"]
+    assert rank["xp"] == 2 and rank["displayName"].startswith("Học viên ") and "Private fixture" not in rank["displayName"]
+    print("PASS D4 SQL/HTTP: actual earned XP, exact reversal and replay, exclude/reinstate, anonymous leaderboard", flush=True)
     # Expired step-up and actual proof invalidation without changing runtime policy.
     db(f"UPDATE [identity].AdminMfaSessions SET ProofIssuedAt=DATEADD(minute,-6,SYSUTCDATETIME()),StepUpAt=DATEADD(minute,-6,SYSUTCDATETIME()),ProofExpiresAt=DATEADD(hour,7,SYSUTCDATETIME()) WHERE UserId='{uid}' AND ProofIssuedAt IS NOT NULL;")
     create("stale step-up", [], H.FORBIDDEN)
