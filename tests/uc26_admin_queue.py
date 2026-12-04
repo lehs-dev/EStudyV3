@@ -247,13 +247,30 @@ def verify(options, env):
         # Restore the existing admin grants and exercise both mutations via the
         # already-open browser session. The request must carry the selected round.
         seed_roles(env, creator_login["email"], admin_login["email"])
-        page.get_by_role("button", name="Làm mới", exact=True).click()
-        queue.get_by_role("button", name="Xem chi tiết A UC26 pending").click()
+        assert set(admin.request("/auth/me")["permissions"]) == {"admin.access", "content.review", "content.approve", "content.publish"}
+        refresh = page.get_by_role("button", name="Làm mới", exact=True)
+        with page.expect_response(lambda response: response.request.method == "GET"
+                                  and response.url.endswith("/api/v1/auth/me")) as restored_actor:
+            refresh.click()
+        assert restored_actor.value.ok
+        assert set(restored_actor.value.json()["permissions"]) == {"admin.access", "content.review", "content.approve", "content.publish"}
+        expect(refresh).to_be_enabled()
+        expect(detail).to_have_count(0)
+        expect(queue.get_by_role("status")).to_contain_text("21 nội dung")
+        with page.expect_response(lambda response: response.request.method == "GET"
+                                  and "/review-detail?" in response.url) as refreshed_detail:
+            queue.get_by_role("button", name="Xem chi tiết A UC26 pending").click()
+        assert refreshed_detail.value.ok
+        assert refreshed_detail.value.json()["item"] == row
+        expect(detail).to_contain_text("Vòng duyệt 2")
+        expect(page.get_by_role("button", name="Phê duyệt", exact=True)).to_be_visible()
         with page.expect_response(lambda response: response.request.method == "POST"
                                   and response.url.endswith(f"/api/v1{ADMIN}/{resubmitted['id']}/approve")) as approval:
             page.get_by_role("button", name="Phê duyệt", exact=True).click()
         assert approval.value.ok
         assert approval.value.request.post_data_json["reviewRequestId"] == row["reviewRequestId"]
+        assert approval.value.request.post_data_json["revision"] == row["revision"]
+        approved_now = approval.value.json()
         queue.get_by_label("Trạng thái").select_option("Approved")
         queue.get_by_role("button", name="Xem chi tiết A UC26 pending").click()
         expect(detail).to_contain_text("Vòng duyệt 2")
@@ -262,6 +279,7 @@ def verify(options, env):
             page.get_by_role("button", name="Xuất bản", exact=True).click()
         assert publication.value.ok
         assert publication.value.request.post_data_json["reviewRequestId"] == row["reviewRequestId"]
+        assert publication.value.request.post_data_json["revision"] == approved_now["revision"]
         assert guest.request(f"/catalog/{resubmitted['id']}")["title"] == "A UC26 pending"
         expect(queue.get_by_role("button", name="Xem chi tiết A UC26 pending")).to_have_count(0)
 

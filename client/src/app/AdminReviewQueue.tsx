@@ -53,8 +53,8 @@ function ReviewContent({ detail }: { detail: Detail }) {
   </article>;
 }
 
-export function AdminReviewQueue({ accountId, permissions, refreshKey, onDenied }: {
-  accountId: string; permissions: string[]; refreshKey: number; onDenied: () => void;
+export function AdminReviewQueue({ accountId, permissions, refreshKey, refreshing, onDenied }: {
+  accountId: string; permissions: string[]; refreshKey: number; refreshing: boolean; onDenied: () => void;
 }) {
   const [page, setPage] = useState(1);
   const [status, setStatus] = useState('');
@@ -71,6 +71,7 @@ export function AdminReviewQueue({ accountId, permissions, refreshKey, onDenied 
   useEffect(() => {
     const controller = new AbortController();
     setResult(null); setSelected(null); setDetail(null); setError(''); setLoading(true);
+    if (refreshing) return () => controller.abort();
     const params = new URLSearchParams({ page: String(page), pageSize: '20' });
     if (status) params.set('status', status);
     void loadReview<QueuePage>(`/admin/courses/queue?${params}`, accountId, controller.signal).then(rows => {
@@ -81,12 +82,12 @@ export function AdminReviewQueue({ accountId, permissions, refreshKey, onDenied 
       if (e instanceof ApiError && (e.status === 401 || e.status === 403)) onDenied();
     }).finally(() => { if (!controller.signal.aborted) setLoading(false); });
     return () => controller.abort();
-  }, [accountId, page, status, refreshKey, epoch, onDenied]);
+  }, [accountId, page, status, refreshKey, refreshing, epoch, onDenied]);
 
   useEffect(() => {
     const controller = new AbortController();
     setDetail(null); setDetailError('');
-    if (!selected) { setDetailLoading(false); return; }
+    if (!selected || refreshing) { setDetailLoading(false); return; }
     setDetailLoading(true);
     const params = new URLSearchParams({ revision: selected.revision });
     if (selected.reviewRequestId) params.set('requestId', selected.reviewRequestId);
@@ -100,14 +101,14 @@ export function AdminReviewQueue({ accountId, permissions, refreshKey, onDenied 
         }
       }).finally(() => { if (!controller.signal.aborted) setDetailLoading(false); });
     return () => controller.abort();
-  }, [accountId, selected, onDenied]);
+  }, [accountId, selected, refreshing, onDenied]);
 
   const changePage = (next: number) => { setResult(null); setSelected(null); setDetail(null); setPage(next); };
   const refresh = () => { setResult(null); setSelected(null); setDetail(null); setEpoch(e => e + 1); };
   // Existing UC-27 decision operations are separate from the UC-26 read-only
   // detail. Keep their established permissions and server revision checks.
   const decide = async (action: string, note?: string) => {
-    if (!detail || busy) return;
+    if (!detail || busy || refreshing) return;
     setBusy(true); setDetailError('');
     try {
       await api(`/admin/courses/${detail.item.courseVersionId}/${action}`, {
@@ -129,41 +130,41 @@ export function AdminReviewQueue({ accountId, permissions, refreshKey, onDenied 
   return <>
     <section className="panel" aria-label="Hàng chờ kiểm duyệt">
       <h2>Hàng chờ kiểm duyệt</h2>
-      <label>Trạng thái<select value={status} disabled={busy} onChange={e => {
+      <label>Trạng thái<select value={status} disabled={busy || refreshing} onChange={e => {
         setResult(null); setSelected(null); setDetail(null); setStatus(e.target.value); setPage(1);
       }}><option value="">Tất cả</option><option value="InReview">Chờ duyệt</option><option value="Approved">Đã duyệt · chờ xuất bản</option></select></label>
       {loading && <p role="status">Đang tải hàng chờ…</p>}
       {error && <p role="alert">{error}</p>}
-      {result && <>
+      {result && !refreshing && <>
         <p role="status">{result.total} nội dung · Trang {result.page}/{Math.max(1, result.totalPages)}</p>
         {!result.items.length && <p>Không có nội dung trong trang này.</p>}
         <ul>{result.items.map(item => <li key={item.courseVersionId}>
           <strong>{item.title}</strong> · {item.level} · v{item.versionNumber} · {statusLabel(item.status)}
-          <button type="button" className="secondary" disabled={busy} aria-pressed={selected?.courseVersionId === item.courseVersionId} onClick={() => {
+          <button type="button" className="secondary" disabled={busy || refreshing} aria-pressed={selected?.courseVersionId === item.courseVersionId} onClick={() => {
             if (selected !== item) { setDetail(null); setSelected(item); setDetailError(''); }
           }}>Xem chi tiết {item.title}</button>
         </li>)}</ul>
-        <div className="actions"><button type="button" disabled={busy || page <= 1} onClick={() => changePage(page - 1)}>Trang trước</button>
-          <button type="button" disabled={busy || page >= result.totalPages} onClick={() => changePage(page + 1)}>Trang sau</button></div>
+        <div className="actions"><button type="button" disabled={busy || refreshing || page <= 1} onClick={() => changePage(page - 1)}>Trang trước</button>
+          <button type="button" disabled={busy || refreshing || page >= result.totalPages} onClick={() => changePage(page + 1)}>Trang sau</button></div>
       </>}
-      <button type="button" className="secondary" disabled={busy} onClick={refresh}>Làm mới hàng chờ</button>
+      <button type="button" className="secondary" disabled={busy || refreshing} onClick={refresh}>Làm mới hàng chờ</button>
     </section>
     {detailLoading && <p role="status">Đang tải chi tiết…</p>}
     {detailError && <p role="alert">{detailError}</p>}
-    {detail && <>
+    {detail && !refreshing && <>
       <ReviewContent detail={detail} />
       <section className="panel" aria-label="Quyết định kiểm duyệt M0">
         <h3>Quyết định kiểm duyệt (UC-27)</h3>
         {detail.item.status === 'InReview' && <>
           {detail.item.reviewRequestId && permissions.includes('content.approve') &&
-            <button disabled={busy} onClick={() => void decide('approve')}>Phê duyệt</button>}
+            <button disabled={busy || refreshing} onClick={() => void decide('approve')}>Phê duyệt</button>}
           <form onSubmit={(e: FormEvent<HTMLFormElement>) => {
             e.preventDefault(); const note = String(new FormData(e.currentTarget).get('note') ?? '');
             void decide('return', note);
-          }}><label>Lý do yêu cầu sửa<textarea name="note" required maxLength={2000} /></label><button disabled={busy}>Trả lại</button></form>
+          }}><label>Lý do yêu cầu sửa<textarea name="note" required maxLength={2000} /></label><button disabled={busy || refreshing}>Trả lại</button></form>
         </>}
         {detail.item.status === 'Approved' && detail.item.reviewRequestId && permissions.includes('content.publish') &&
-          <button disabled={busy} onClick={() => void decide('publish')}>
+          <button disabled={busy || refreshing} onClick={() => void decide('publish')}>
             {detail.activePublicationVersionId ? 'Thay bản đang công khai' : 'Xuất bản'}
           </button>}
         {!detail.item.reviewRequestId && <p>

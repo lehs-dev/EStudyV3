@@ -422,7 +422,10 @@ function Workspace() {
       if (id === latestEnrollments.current) setEnrollmentsLoading(false);
     }
   }, [actor, profileReady]);
-  useEffect(() => { setCourses([]); setCatalog([]); setError(''); void refresh(); void refreshEnrollments(); }, [refresh, refreshEnrollments, actor?.id]);
+  // A permission refresh replaces the actor object even for the same account.
+  // Do not restart the Admin queue as a side effect of refreshing enrollments.
+  useEffect(() => { setCourses([]); setCatalog([]); setError(''); void refresh(); }, [refresh, actorId]);
+  useEffect(() => { void refreshEnrollments(); }, [refreshEnrollments]);
   const run = async (fn: () => Promise<void>) => {
     setBusy(true); setError(''); setNotice('');
     try { await fn(); } catch (e) { setError(message(e)); } finally { setBusy(false); }
@@ -831,7 +834,7 @@ function Workspace() {
       {space === 'takedown' && (!has('admin.access') || !has('content.unpublish')) && <p role="alert">Bạn không có quyền gỡ phiên bản.</p>}
       {space === 'admin' && actor && has('admin.access') && has('content.review') &&
         <AdminReviewQueue key={actor.id} accountId={actor.id} permissions={actor.permissions}
-          refreshKey={adminRefresh} onDenied={refreshActor} />}
+          refreshKey={adminRefresh} refreshing={busy || loading} onDenied={refreshActor} />}
       {space === 'admin' && (!has('admin.access') || !has('content.review')) && <p role="alert">Bạn không có quyền kiểm duyệt.</p>}
       {actor && space === 'studio' && has('content.create') && !draftPreview && courses.map(c => <article className="panel" key={c.id}><span className="tag">{c.level} · {statuses[c.status] ?? c.status}{c.versionNumber ? ` · Phiên bản ${c.versionNumber}` : ''}</span><h3>{c.title}</h3>{c.summary && <p className="breakable">{c.summary}</p>}{c.objective && <p className="breakable">Mục tiêu: {c.objective}</p>}{c.topics?.length > 0 && <p>{c.topics.map(t => t.name).join(' · ')}</p>}{c.reviewNote && <p>Lý do trả lại: {c.reviewNote}</p>}<CourseSections course={c} busy={busy || cloning} mutate={mutate} onPreview={setDraftPreview} />
         {c.status === 'Published' && <button type="button" className="secondary" disabled={busy || cloning || loading} onClick={() => void cloneCourse(c)}>Tạo bản nháp từ phiên bản này</button>}
