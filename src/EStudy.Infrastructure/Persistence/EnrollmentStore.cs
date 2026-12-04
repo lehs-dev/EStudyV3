@@ -16,8 +16,8 @@ internal sealed class EnrollmentStore(StudyDbContext db) : IEnrollmentRepository
     public void Add(Enrollment enrollment) => db.Enrollments.Add(enrollment);
 
     public async Task<IReadOnlyList<EnrollmentDto>> ListAsync(Guid userId, CancellationToken ct) =>
-        await Project(db.Enrollments.AsNoTracking().Where(e => e.UserId == userId))
-            .OrderByDescending(e => e.EnrolledAt).ThenBy(e => e.Id).Take(50).ToListAsync(ct);
+        await Project(db.Enrollments.AsNoTracking().Where(e => e.UserId == userId)
+            .OrderByDescending(e => e.EnrolledAt).ThenBy(e => e.Id)).Take(50).ToListAsync(ct);
 
     public Task<EnrollmentDto?> GetForVersionAsync(Guid userId, Guid courseVersionId, CancellationToken ct) =>
         Project(db.Enrollments.AsNoTracking().Where(e => e.UserId == userId && e.CourseVersionId == courseVersionId))
