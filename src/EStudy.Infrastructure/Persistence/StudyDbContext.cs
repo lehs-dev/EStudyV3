@@ -48,6 +48,7 @@ public sealed class StudyDbContext(DbContextOptions<StudyDbContext> options)
             b.HasOne<IdentityUser<Guid>>().WithMany().HasForeignKey(block => block.ActorId).OnDelete(DeleteBehavior.Restrict);
         });
         builder.ConfigureStudyDays();
+        builder.ConfigureDailyPlans();
         builder.ConfigureXpLedger();
         builder.ConfigureReview();
         builder.ConfigureTeacherApplications();
