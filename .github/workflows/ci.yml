@@ -46,7 +46,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        suite: [fresh, upgrade, uc01, uc02, uc03, uc04, studio, uc28]
+        suite: [fresh, upgrade, uc01, uc02, uc03, uc04, studio, uc28, tp02]
     env:
       ASPNETCORE_ENVIRONMENT: Development
       DOTNET_ENVIRONMENT: Development
@@ -75,11 +75,11 @@ jobs:
           docker compose logs
           exit 1
       - uses: actions/setup-node@v4
-        if: matrix.suite == 'uc04' || matrix.suite == 'uc28'
+        if: matrix.suite == 'uc04' || matrix.suite == 'uc28' || matrix.suite == 'tp02'
         with:
           node-version: '22'
       - name: Prepare live browser test
-        if: matrix.suite == 'uc04' || matrix.suite == 'uc28'
+        if: matrix.suite == 'uc04' || matrix.suite == 'uc28' || matrix.suite == 'tp02'
         run: |
           npm --prefix client ci
           python3 -m venv "$RUNNER_TEMP/live-browser"
@@ -105,7 +105,7 @@ jobs:
               uc01) python3 tests/uc01_registration.py --sql-container "$container" --database "$database" ;;
               uc02) python3 tests/uc02_authentication.py --sql-container "$container" --database "$database" ;;
               uc03) python3 tests/uc03_profile.py --sql-container "$container" --database "$database" ;;
-              uc04|uc28)
+              uc04|uc28|tp02)
                 if [ "$SUITE" = uc28 ]; then
                   python3 tests/uc28_role_inventory.py --sql-container "$container" --database "$database"
                   database=EStudyM0UC28Browser
@@ -120,7 +120,10 @@ jobs:
                   sleep 1
                 done
                 curl -fsS http://127.0.0.1:5173/ >/dev/null
-                if [ "$SUITE" = uc28 ]; then
+                if [ "$SUITE" = tp02 ]; then
+                  "$RUNNER_TEMP/live-browser/bin/python" tests/tp02_teacher_application.py \
+                    --sql-container "$container" --database "$database" --browser-base http://127.0.0.1:5173/
+                elif [ "$SUITE" = uc28 ]; then
                   "$RUNNER_TEMP/live-browser/bin/python" tests/uc28_role_inventory_browser.py \
                     --sql-container "$container" --database "$database" \
                     --browser-base http://127.0.0.1:5173/ --screenshot-dir "$RUNNER_TEMP/uc28-inventory"

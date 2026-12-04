@@ -53,6 +53,19 @@ internal sealed class GovernanceAuditLog
         });
     }
 
+    internal GovernanceAuditLog(EStudy.Domain.Identity.TeacherApplication application)
+    {
+        Id = Guid.NewGuid();
+        ActorId = application.ApplicantLearnerId;
+        Action = application.PreviousApplicationId is null ? "teachers.application.submit" : "teachers.application.reapply";
+        TargetType = "TeacherApplication";
+        TargetId = application.Id;
+        Outcome = "Succeeded";
+        OccurredAt = application.SubmittedAt;
+        CorrelationId = application.Id.ToString("D");
+        SafeDetails = JsonSerializer.Serialize(new { previousApplicationId = application.PreviousApplicationId });
+    }
+
     public Guid Id { get; private set; }
     public Guid? ActorId { get; private set; }
     public string Action { get; private set; } = null!;

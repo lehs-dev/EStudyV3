@@ -8,12 +8,15 @@ namespace EStudy.Infrastructure.Identity;
 // Explicit, local-only command. Existing registered accounts only; never run on a shared DB.
 public static class LocalBootstrap
 {
-    public static async Task RunAsync(IServiceProvider services, string creatorEmail, string adminEmail, string? emergencyAdminEmail)
+    public static async Task RunAsync(IServiceProvider services, string creatorEmail, string adminEmail, string? emergencyAdminEmail, string? teacherReviewAdminEmail = null)
     {
         if (string.Equals(creatorEmail, adminEmail, StringComparison.OrdinalIgnoreCase)) throw new InvalidOperationException("Use two different accounts.");
         if (emergencyAdminEmail is not null && (string.Equals(emergencyAdminEmail, creatorEmail, StringComparison.OrdinalIgnoreCase) ||
             string.Equals(emergencyAdminEmail, adminEmail, StringComparison.OrdinalIgnoreCase)))
             throw new InvalidOperationException("Use a distinct account for local emergency takedown.");
+        if (teacherReviewAdminEmail is not null && new[] { creatorEmail, adminEmail, emergencyAdminEmail }.Any(email =>
+            string.Equals(email, teacherReviewAdminEmail, StringComparison.OrdinalIgnoreCase)))
+            throw new InvalidOperationException("Use a distinct account for local Teacher application review.");
         using var scope = services.CreateScope();
         var users = scope.ServiceProvider.GetRequiredService<UserManager<IdentityUser<Guid>>>();
         var roles = scope.ServiceProvider.GetRequiredService<RoleManager<IdentityRole<Guid>>>();
@@ -21,6 +24,8 @@ public static class LocalBootstrap
         var admin = await users.FindByEmailAsync(adminEmail) ?? throw new InvalidOperationException("Register the admin account first.");
         var emergencyAdmin = emergencyAdminEmail is null ? null : await users.FindByEmailAsync(emergencyAdminEmail)
             ?? throw new InvalidOperationException("Register the emergency admin account first.");
+        var teacherReviewer = teacherReviewAdminEmail is null ? null : await users.FindByEmailAsync(teacherReviewAdminEmail)
+            ?? throw new InvalidOperationException("Register the local Teacher application reviewer first.");
         await EnsureRole("Creator", [Permissions.Create]);
         await EnsureRole("ContentAdmin", [Permissions.AdminAccess, Permissions.Review, Permissions.Approve, Permissions.Publish]);
         if (!await users.IsInRoleAsync(creator, "Creator")) Check(await users.AddToRoleAsync(creator, "Creator"));
@@ -30,6 +35,12 @@ public static class LocalBootstrap
             await EnsureRole("EmergencyContentAdmin", [Permissions.AdminAccess, Permissions.Unpublish]);
             if (!await users.IsInRoleAsync(emergencyAdmin, "EmergencyContentAdmin"))
                 Check(await users.AddToRoleAsync(emergencyAdmin, "EmergencyContentAdmin"));
+        }
+        if (teacherReviewer is not null)
+        {
+            await EnsureRole("TeacherApplicationReviewer", [Permissions.AdminAccess, Permissions.TeacherApplicationReview]);
+            if (!await users.IsInRoleAsync(teacherReviewer, "TeacherApplicationReviewer"))
+                Check(await users.AddToRoleAsync(teacherReviewer, "TeacherApplicationReviewer"));
         }
         async Task EnsureRole(string name, string[] codes)
         {

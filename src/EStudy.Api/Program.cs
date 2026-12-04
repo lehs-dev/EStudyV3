@@ -77,7 +77,8 @@ if (seedLocalRoles)
     await LocalBootstrap.RunAsync(app.Services,
         builder.Configuration["LocalSeed:CreatorEmail"] ?? throw new InvalidOperationException("Set LocalSeed:CreatorEmail."),
         builder.Configuration["LocalSeed:AdminEmail"] ?? throw new InvalidOperationException("Set LocalSeed:AdminEmail."),
-        builder.Configuration["LocalSeed:EmergencyAdminEmail"]);
+        builder.Configuration["LocalSeed:EmergencyAdminEmail"],
+        builder.Configuration["LocalSeed:TeacherReviewAdminEmail"]);
     return;
 }
 // This starter is local-only until identity recovery, verification, audit and deployment controls ship.
@@ -171,6 +172,27 @@ profile.MapPost("/me", async (HttpContext context, LearningProfileInput input, C
     context.Response.Headers.CacheControl = "no-store";
     return Results.Ok(await useCases.SaveAsync(await GetActor(principal, identity, ct), input, ct));
 });
+var teacherApplications = api.MapGroup("/teacher-applications").RequireAuthorization();
+teacherApplications.AddEndpointFilter(async (context, next) =>
+{
+    context.HttpContext.Response.Headers.CacheControl = "no-store";
+    return await next(context);
+});
+teacherApplications.MapGet("/me", async (ClaimsPrincipal user, IIdentityAccess identity, TeacherApplicationUseCases useCases, CancellationToken ct) =>
+    await useCases.GetAsync(await GetActor(user, identity, ct), ct));
+teacherApplications.MapPost("/me", async (TeacherApplicationInput input, ClaimsPrincipal user, IIdentityAccess identity, TeacherApplicationUseCases useCases, CancellationToken ct) =>
+    await useCases.SubmitAsync(await GetActor(user, identity, ct), input, ct));
+var teacherReview = api.MapGroup("/admin/teacher-applications").RequireAuthorization();
+teacherReview.AddEndpointFilter(async (context, next) =>
+{
+    context.HttpContext.Response.Headers.CacheControl = "no-store";
+    return await next(context);
+});
+teacherReview.MapGet("", async (int? page, ClaimsPrincipal user, IIdentityAccess identity, TeacherApplicationUseCases useCases, CancellationToken ct) =>
+    await useCases.QueueAsync(await GetActor(user, identity, ct), page ?? 1, ct));
+teacherReview.MapGet("/{id:guid}", async (Guid id, ClaimsPrincipal user, IIdentityAccess identity, TeacherApplicationUseCases useCases, CancellationToken ct) =>
+    await useCases.DetailAsync(await GetActor(user, identity, ct), id, ct));
+// No decision routes: MFA proof, linked identity and atomic provisioning gates are not ready.
 var enrollments = api.MapGroup("/enrollments").RequireAuthorization();
 enrollments.MapPost("", async (EnrollInput input, ClaimsPrincipal user, IIdentityAccess identity, EnrollmentUseCases useCases, CancellationToken ct) =>
     Results.Ok(await useCases.EnrollAsync(await GetActor(user, identity, ct), input.CourseVersionId, ct, input.ExpectedAccountId)));

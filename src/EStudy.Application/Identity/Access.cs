@@ -8,9 +8,11 @@ public static class Permissions
     public const string Approve = "content.approve";
     public const string Publish = "content.publish";
     public const string Unpublish = "content.unpublish";
+    // Development read-only review grant; never seeded or used for a decision.
+    public const string TeacherApplicationReview = "teachers.applications.review";
     public const string ManageRoles = "roles.manage";
     public const string AssignRoles = "roles.assign";
-    public static IReadOnlyList<string> All { get; } = Array.AsReadOnly(new[] { AdminAccess, Create, Review, Approve, Publish, Unpublish, ManageRoles, AssignRoles });
+    public static IReadOnlyList<string> All { get; } = Array.AsReadOnly(new[] { AdminAccess, Create, Review, Approve, Publish, Unpublish, ManageRoles, AssignRoles, TeacherApplicationReview });
 }
 public sealed record Actor(Guid Id, IReadOnlySet<string> Permissions)
 {

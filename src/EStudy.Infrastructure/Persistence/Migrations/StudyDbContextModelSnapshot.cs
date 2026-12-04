@@ -776,6 +776,69 @@ namespace EStudy.Infrastructure.Persistence.Migrations
                         });
                 });
 
+            modelBuilder.Entity("EStudy.Domain.Identity.TeacherApplication", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<Guid>("ApplicantLearnerId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<DateTimeOffset?>("DecidedAt")
+                        .HasColumnType("datetimeoffset");
+
+                    b.Property<Guid?>("DecidedBy")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<string>("DecisionReason")
+                        .HasMaxLength(2000)
+                        .HasColumnType("nvarchar(2000)");
+
+                    b.Property<Guid?>("PreviousApplicationId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<Guid>("Rev")
+                        .IsConcurrencyToken()
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<string>("Status")
+                        .IsRequired()
+                        .HasMaxLength(16)
+                        .HasColumnType("nvarchar(16)");
+
+                    b.Property<DateTimeOffset>("SubmittedAt")
+                        .HasColumnType("datetimeoffset");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("ApplicantLearnerId")
+                        .IsUnique()
+                        .HasFilter("[Status] = 'Pending'");
+
+                    b.HasIndex("DecidedBy");
+
+                    b.HasIndex("ApplicantLearnerId", "PreviousApplicationId")
+                        .IsUnique()
+                        .HasFilter("[PreviousApplicationId] IS NOT NULL");
+
+                    b.HasIndex("PreviousApplicationId", "ApplicantLearnerId");
+
+                    b.HasIndex("Status", "SubmittedAt", "Id");
+
+                    b.HasIndex(new[] { "ApplicantLearnerId", "PreviousApplicationId" }, "IX_TeacherApplications_OneRoot")
+                        .IsUnique()
+                        .HasFilter("[PreviousApplicationId] IS NULL");
+
+                    b.ToTable("TeacherApplications", "identity", t =>
+                        {
+                            t.HasCheckConstraint("CK_TeacherApplications_Decision", "[DecidedBy] IS NULL OR ([DecidedBy] <> [ApplicantLearnerId] AND [DecidedAt] >= [SubmittedAt])");
+
+                            t.HasCheckConstraint("CK_TeacherApplications_Lineage", "[PreviousApplicationId] IS NULL OR [PreviousApplicationId] <> [Id]");
+
+                            t.HasCheckConstraint("CK_TeacherApplications_Status", "([Status] = 'Pending' AND [DecidedBy] IS NULL AND [DecidedAt] IS NULL AND [DecisionReason] IS NULL) OR ([Status] = 'Rejected' AND [DecidedBy] IS NOT NULL AND [DecidedAt] IS NOT NULL AND LEN([DecisionReason]) > 0 AND [DecisionReason] IS NOT NULL) OR ([Status] = 'Approved' AND [DecidedBy] IS NOT NULL AND [DecidedAt] IS NOT NULL AND [DecisionReason] IS NULL)");
+                        });
+                });
+
             modelBuilder.Entity("EStudy.Domain.Learning.AnswerSubmission", b =>
                 {
                     b.Property<Guid>("Id")
@@ -2187,6 +2250,72 @@ namespace EStudy.Infrastructure.Persistence.Migrations
                         .WithMany("Intervals")
                         .HasForeignKey("StudyDayId")
                         .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("EStudy.Domain.Identity.TeacherApplication", b =>
+                {
+                    b.HasOne("Microsoft.AspNetCore.Identity.IdentityUser<System.Guid>", null)
+                        .WithMany()
+                        .HasForeignKey("ApplicantLearnerId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("Microsoft.AspNetCore.Identity.IdentityUser<System.Guid>", null)
+                        .WithMany()
+                        .HasForeignKey("DecidedBy")
+                        .OnDelete(DeleteBehavior.Restrict);
+
+                    b.HasOne("EStudy.Domain.Identity.TeacherApplication", null)
+                        .WithMany()
+                        .HasForeignKey("PreviousApplicationId", "ApplicantLearnerId")
+                        .HasPrincipalKey("Id", "ApplicantLearnerId")
+                        .OnDelete(DeleteBehavior.Restrict);
+
+                    b.OwnsOne("EStudy.Domain.Identity.TeacherApplicationForm", "Form", b1 =>
+                        {
+                            b1.Property<Guid>("TeacherApplicationId")
+                                .HasColumnType("uniqueidentifier");
+
+                            b1.Property<string>("Bio")
+                                .IsRequired()
+                                .HasMaxLength(2000)
+                                .HasColumnType("nvarchar(2000)")
+                                .HasColumnName("Bio");
+
+                            b1.Property<string>("FullName")
+                                .IsRequired()
+                                .HasMaxLength(160)
+                                .HasColumnType("nvarchar(160)")
+                                .HasColumnName("FullName");
+
+                            b1.Property<string>("Motivation")
+                                .IsRequired()
+                                .HasMaxLength(2000)
+                                .HasColumnType("nvarchar(2000)")
+                                .HasColumnName("Motivation");
+
+                            b1.Property<string>("QualificationSummary")
+                                .IsRequired()
+                                .HasMaxLength(2000)
+                                .HasColumnType("nvarchar(2000)")
+                                .HasColumnName("QualificationSummary");
+
+                            b1.Property<string>("TeachingExperience")
+                                .IsRequired()
+                                .HasMaxLength(2000)
+                                .HasColumnType("nvarchar(2000)")
+                                .HasColumnName("TeachingExperience");
+
+                            b1.HasKey("TeacherApplicationId");
+
+                            b1.ToTable("TeacherApplications", "identity");
+
+                            b1.WithOwner()
+                                .HasForeignKey("TeacherApplicationId");
+                        });
+
+                    b.Navigation("Form")
                         .IsRequired();
                 });
 

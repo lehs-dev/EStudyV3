@@ -121,3 +121,9 @@ Chạy trên Linux với database EStudyM0 cô lập đã migrate và connection
 ### UC-03 Learning Profile
 
 Sau login hoàn thành sáu bước onboarding trước ghi danh; Settings sửa preferences, Placement Test chưa khả dụng. Áp dụng EF migration theo hướng dẫn hiện tại. Test trên DB cô lập đã migrate: `python3 tests/uc03_profile.py --sql-container "$(docker compose ps -q sqlserver)" --database EStudyM0UC03`. Browser mock: Vite preview loopback port 4173 + Playwright Chromium, `python3 tests/uc03_browser.py`. Xem [UC-03 notes](docs/delivery/uc03-learning-profile.md). Cloud home read-only: cấu hình `DataProtection__KeysPath` private writable theo UC-01.
+
+### Teacher Partnership (TP-02, Development)
+
+After applying migrations, sign in as an active Learner and select **Cài đặt → Đăng ký hợp tác Teacher**. Fill five fields and submit; Settings shows status and supports reapply when a rejected submission exists. The current slice does not open approve/reject until the required Admin security gates and provisioning are implemented.
+
+For the read-only Admin queue, explicitly register/confirm a separate development account and set `LocalSeed__TeacherReviewAdminEmail` to that account before running the existing `--seed-local` command (also supply the existing distinct Creator/Admin emails). This grants only Admin access and Teacher application review to the specified local reviewer; the default role remains unchanged. Log in as that reviewer, choose **Admin · Hồ sơ Teacher**. Do not run the seed on shared or production databases. No activation/recovery or real Teacher account provisioning is enabled.
