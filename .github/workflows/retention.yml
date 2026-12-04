@@ -118,6 +118,16 @@ jobs:
           name: uc15-leaderboard-actual-api
           path: ${{ runner.temp }}/leaderboard/*.png
           if-no-files-found: error
+      - name: E01/E03 engagement SQL services and live HTTP/Chromium
+        run: |
+          export ConnectionStrings__StudyDb="Server=localhost,1433;Database=EStudyM0EngagementCI;User Id=sa;Password=$MSSQL_SA_PASSWORD;Encrypt=True;TrustServerCertificate=True"
+          dotnet ef database update --project src/EStudy.Infrastructure --startup-project src/EStudy.Api --context StudyDbContext --configuration Release --no-build
+          python tests/engagement_moderation.py --sql-container "$(docker compose ps -q sqlserver)" --database EStudyM0EngagementCI --screenshot-dir "$RUNNER_TEMP/engagement"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: engagement-actual-api
+          path: ${{ runner.temp }}/engagement/*.png
+          if-no-files-found: error
       - name: Stop isolated services
         if: always()
         run: docker compose down -v

@@ -21,6 +21,36 @@ public sealed class XpGrantTests
         Assert.Throws<DomainException>(() => XpGrant.LessonCompleted(Guid.Empty));
     }
 
+    [Fact]
+    public void StableSectionHasItsOwnFirstCompletionKey()
+    {
+        var id = Guid.NewGuid();
+        var grant = XpGrant.SectionCompleted(id);
+        Assert.Equal(XpGrantKind.SectionCompleted, grant.Kind);
+        Assert.Equal(50, grant.Delta);
+        Assert.Equal($"section-complete:{id:D}", grant.SourceKey);
+        Assert.NotEqual(XpGrant.LessonCompleted(id).SourceKey, grant.SourceKey);
+        Assert.Throws<DomainException>(() => XpGrant.SectionCompleted(Guid.Empty));
+    }
+
+    [Theory]
+    [InlineData(XpGrantKind.LessonCompleted, 20)]
+    [InlineData(XpGrantKind.LessonPerfect, 10)]
+    [InlineData(XpGrantKind.DueReview, 2)]
+    [InlineData(XpGrantKind.DailyGoal, 15)]
+    [InlineData(XpGrantKind.SectionCompleted, 50)]
+    public void ReversalIsExactAndRequiresOriginalAndReason(XpGrantKind kind, int amount)
+    {
+        var original = Guid.NewGuid(); var actor = Guid.NewGuid(); var key = Guid.NewGuid();
+        var reversal = XpReversal.Create(original, kind, amount, actor, key, " reviewed evidence ");
+        Assert.Equal(-amount, reversal.Delta);
+        Assert.Equal($"xp-reversal:{original:D}", reversal.SourceKey);
+        Assert.Equal("reviewed evidence", reversal.Reason);
+        Assert.Throws<DomainException>(() => XpReversal.Create(original, kind, amount + 1, actor, key, "reason"));
+        Assert.Throws<DomainException>(() => XpReversal.Create(original, kind, amount, actor, key, " "));
+        Assert.Throws<DomainException>(() => XpReversal.Create(original, XpGrantKind.Reversal, -amount, actor, key, "reason"));
+    }
+
     [Theory]
     [InlineData(RecallRating.Again, 0)]
     [InlineData(RecallRating.Hard, 2)]

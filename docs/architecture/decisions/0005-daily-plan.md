@@ -33,3 +33,7 @@
 
 
 Resume lấy phiên Active hoặc Paused qua Enrollment đúng owner. Đọc plan không gọi Session command vì idle guard có thể cập nhật phiên. SRS lấy các mục đã đến hạn theo một UTC cutoff và sắp theo canonical entry ID khi trùng thời điểm. Curriculum dùng đúng composition và resource đã ghim. Teacher Assignment có thể vắng mặt khi module chưa mở.
+
+## Receipt replay
+
+Replay của cùng request fingerprint chỉ đọc projection hiện hành của **plan ID đã ghi nhận**, kể cả sau regeneration. Không khôi phục revision cũ hoặc tạo lại task, không chạy mutation lần hai. Task launch kiểm quyền và window hiện tại.

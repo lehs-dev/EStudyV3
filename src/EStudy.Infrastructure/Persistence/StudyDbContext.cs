@@ -50,6 +50,7 @@ public sealed class StudyDbContext(DbContextOptions<StudyDbContext> options)
         builder.ConfigureStudyDays();
         builder.ConfigureDailyPlans();
         builder.ConfigureXpLedger();
+        builder.ConfigureLeaderboardModeration();
         builder.ConfigureReview();
         builder.ConfigureTeacherApplications();
 

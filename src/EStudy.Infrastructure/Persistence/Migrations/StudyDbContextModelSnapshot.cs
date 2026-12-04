@@ -1710,6 +1710,52 @@ namespace EStudy.Infrastructure.Persistence.Migrations
                         });
                 });
 
+            modelBuilder.Entity("EStudy.Infrastructure.Persistence.LeaderboardModerationEvent", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<Guid>("ActorId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<bool>("Excluded")
+                        .HasColumnType("bit");
+
+                    b.Property<Guid>("LearnerId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<DateTimeOffset>("OccurredAt")
+                        .HasColumnType("datetimeoffset");
+
+                    b.Property<Guid?>("PreviousEventId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<string>("Reason")
+                        .IsRequired()
+                        .HasMaxLength(1000)
+                        .HasColumnType("nvarchar(1000)");
+
+                    b.Property<Guid>("RequestId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("ActorId", "RequestId")
+                        .IsUnique();
+
+                    b.HasIndex("LearnerId", "PreviousEventId")
+                        .IsUnique();
+
+                    b.ToTable("LeaderboardModerationEvents", "engagement", t =>
+                        {
+                            t.HasCheckConstraint("CK_LeaderboardModeration_Predecessor", "([PreviousEventId] IS NULL AND [Excluded]=1) OR ([PreviousEventId] IS NOT NULL AND [PreviousEventId]<>[Id])");
+
+                            t.HasCheckConstraint("CK_LeaderboardModeration_Reason", "LEN(LTRIM(RTRIM([Reason]))) BETWEEN 1 AND 1000");
+
+                            t.HasCheckConstraint("CK_LeaderboardModeration_Utc", "DATEPART(TZOFFSET,[OccurredAt])=0");
+                        });
+                });
+
             modelBuilder.Entity("EStudy.Infrastructure.Persistence.ReviewLog", b =>
                 {
                     b.Property<Guid>("Id")
@@ -1807,7 +1853,26 @@ namespace EStudy.Infrastructure.Persistence.Migrations
                     b.Property<Guid>("LearnerId")
                         .HasColumnType("uniqueidentifier");
 
+                    b.Property<Guid?>("ModeratedBy")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<string>("ModerationReason")
+                        .HasMaxLength(1000)
+                        .HasColumnType("nvarchar(1000)");
+
+                    b.Property<Guid?>("ModerationRequestId")
+                        .HasColumnType("uniqueidentifier");
+
                     b.Property<DateTimeOffset>("OccurredAt")
+                        .HasColumnType("datetimeoffset");
+
+                    b.Property<int?>("OriginalGrantDelta")
+                        .HasColumnType("int");
+
+                    b.Property<Guid?>("OriginalGrantId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<DateTimeOffset?>("RecordedAt")
                         .HasColumnType("datetimeoffset");
 
                     b.Property<Guid?>("ReviewLogId")
@@ -1827,6 +1892,10 @@ namespace EStudy.Infrastructure.Persistence.Migrations
 
                     b.HasKey("Id");
 
+                    b.HasIndex("OriginalGrantId")
+                        .IsUnique()
+                        .HasFilter("[OriginalGrantId] IS NOT NULL");
+
                     b.HasIndex("ReviewLogId");
 
                     b.HasIndex("SessionId");
@@ -1836,11 +1905,17 @@ namespace EStudy.Infrastructure.Persistence.Migrations
 
                     b.HasIndex("LearnerId", "StudyDayId");
 
+                    b.HasIndex("ModeratedBy", "ModerationRequestId")
+                        .IsUnique()
+                        .HasFilter("[ModeratedBy] IS NOT NULL AND [ModerationRequestId] IS NOT NULL");
+
                     b.HasIndex("OccurredAt", "Id");
+
+                    b.HasIndex("OriginalGrantId", "LearnerId", "OriginalGrantDelta", "OccurredAt");
 
                     b.ToTable("XpLedger", "engagement", t =>
                         {
-                            t.HasCheckConstraint("CK_XpLedger_Source", "(([Kind] = 'LessonCompleted' AND [Delta] = 20 OR [Kind] = 'LessonPerfect' AND [Delta] = 10)\n    AND [SessionId] IS NOT NULL AND [ReviewLogId] IS NULL AND [StudyDayId] IS NULL)\nOR ([Kind] = 'DueReview' AND [Delta] = 2 AND [SessionId] IS NULL AND [ReviewLogId] IS NOT NULL AND [StudyDayId] IS NULL)\nOR ([Kind] = 'DailyGoal' AND [Delta] = 15 AND [SessionId] IS NULL AND [ReviewLogId] IS NULL AND [StudyDayId] IS NOT NULL)");
+                            t.HasCheckConstraint("CK_XpLedger_Source", "(\n    (([Kind] = 'LessonCompleted' AND [Delta] = 20 OR [Kind] = 'LessonPerfect' AND [Delta] = 10\n        OR [Kind] = 'SectionCompleted' AND [Delta] = 50)\n        AND [SessionId] IS NOT NULL AND [ReviewLogId] IS NULL AND [StudyDayId] IS NULL)\n    OR ([Kind] = 'DueReview' AND [Delta] = 2 AND [SessionId] IS NULL AND [ReviewLogId] IS NOT NULL AND [StudyDayId] IS NULL)\n    OR ([Kind] = 'DailyGoal' AND [Delta] = 15 AND [SessionId] IS NULL AND [ReviewLogId] IS NULL AND [StudyDayId] IS NOT NULL)\n)\nAND [OriginalGrantId] IS NULL AND [OriginalGrantDelta] IS NULL AND [ModeratedBy] IS NULL\nAND [ModerationRequestId] IS NULL AND [ModerationReason] IS NULL AND [RecordedAt] IS NULL\nOR ([Kind] = 'Reversal' AND [OriginalGrantId] IS NOT NULL AND [OriginalGrantId] <> [Id]\n    AND [OriginalGrantDelta] IS NOT NULL AND [OriginalGrantDelta] > 0 AND [Delta] = -[OriginalGrantDelta]\n    AND [ModeratedBy] IS NOT NULL AND [ModerationRequestId] IS NOT NULL\n    AND [ModerationReason] IS NOT NULL AND LEN(LTRIM(RTRIM([ModerationReason]))) BETWEEN 1 AND 1000\n    AND [RecordedAt] IS NOT NULL AND [RecordedAt] >= [OccurredAt] AND DATEPART(TZOFFSET,[RecordedAt]) = 0\n    AND [SessionId] IS NULL AND [ReviewLogId] IS NULL AND [StudyDayId] IS NULL)");
 
                             t.HasCheckConstraint("CK_XpLedger_Utc", "DATEPART(TZOFFSET, [OccurredAt]) = 0");
                         });
@@ -2585,6 +2660,27 @@ namespace EStudy.Infrastructure.Persistence.Migrations
                         .OnDelete(DeleteBehavior.Restrict);
                 });
 
+            modelBuilder.Entity("EStudy.Infrastructure.Persistence.LeaderboardModerationEvent", b =>
+                {
+                    b.HasOne("Microsoft.AspNetCore.Identity.IdentityUser<System.Guid>", null)
+                        .WithMany()
+                        .HasForeignKey("ActorId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("Microsoft.AspNetCore.Identity.IdentityUser<System.Guid>", null)
+                        .WithMany()
+                        .HasForeignKey("LearnerId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("EStudy.Infrastructure.Persistence.LeaderboardModerationEvent", null)
+                        .WithMany()
+                        .HasForeignKey("LearnerId", "PreviousEventId")
+                        .HasPrincipalKey("LearnerId", "Id")
+                        .OnDelete(DeleteBehavior.Restrict);
+                });
+
             modelBuilder.Entity("EStudy.Infrastructure.Persistence.ReviewLog", b =>
                 {
                     b.HasOne("EStudy.Domain.Retention.LearnerVocabulary", null)
@@ -2602,6 +2698,11 @@ namespace EStudy.Infrastructure.Persistence.Migrations
                         .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired();
 
+                    b.HasOne("Microsoft.AspNetCore.Identity.IdentityUser<System.Guid>", null)
+                        .WithMany()
+                        .HasForeignKey("ModeratedBy")
+                        .OnDelete(DeleteBehavior.Restrict);
+
                     b.HasOne("EStudy.Infrastructure.Persistence.ReviewLog", null)
                         .WithMany()
                         .HasForeignKey("ReviewLogId")
@@ -2616,6 +2717,12 @@ namespace EStudy.Infrastructure.Persistence.Migrations
                         .WithMany()
                         .HasForeignKey("LearnerId", "StudyDayId")
                         .HasPrincipalKey("LearnerId", "Id")
+                        .OnDelete(DeleteBehavior.Restrict);
+
+                    b.HasOne("EStudy.Infrastructure.Persistence.XpLedgerEntry", null)
+                        .WithMany()
+                        .HasForeignKey("OriginalGrantId", "LearnerId", "OriginalGrantDelta", "OccurredAt")
+                        .HasPrincipalKey("Id", "LearnerId", "Delta", "OccurredAt")
                         .OnDelete(DeleteBehavior.Restrict);
                 });
 

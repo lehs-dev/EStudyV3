@@ -28,7 +28,12 @@ internal sealed class SqlLeaderboardQueries(StudyDbContext db, LeaderboardAliase
                 INNER JOIN dbo.AspNetUsers u ON u.Id = t.LearnerId AND u.EmailConfirmed = 1
                 INNER JOIN [identity].LearningProfiles p ON p.UserId = t.LearnerId
                 LEFT JOIN [identity].AccountStates a ON a.UserId = t.LearnerId
-                WHERE a.UserId IS NULL OR (a.AccountKind = N'Learner' AND a.ActivationState = N'Active' AND a.IsSuspended = 0)
+                WHERE (a.UserId IS NULL OR (a.AccountKind = N'Learner' AND a.ActivationState = N'Active' AND a.IsSuspended = 0))
+                  AND NOT EXISTS (
+                      SELECT 1 FROM engagement.LeaderboardModerationEvents m
+                      WHERE m.LearnerId = t.LearnerId AND m.Excluded = 1
+                        AND NOT EXISTS (SELECT 1 FROM engagement.LeaderboardModerationEvents n WHERE n.PreviousEventId = m.Id)
+                  )
             )
             SELECT LearnerId, Score, DisplayName, [Rank], Position
             FROM Ranked

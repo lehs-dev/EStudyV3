@@ -209,15 +209,15 @@ def verify_http(guest, learner, other, course, execute):
 
     failed = attempt(learner, started, course, False, verify_ack=True, before_completion=reject_ledger)
     home = learner.request("/learner-home")
-    assert home["totalXp"] == 20 and home["studyDay"]["qualified"] and home["studyDay"]["streakDays"] == 1
+    assert home["totalXp"] == 70 and home["studyDay"]["qualified"] and home["studyDay"]["streakDays"] == 1
     assert lesson_progress(learner, enrollment, completed=True)["bestScore"] == failed["scorePercent"]
     row, = learner.request("/progress")["items"]
     assert row["completedLessons"] == 1 and row["passedLessons"] == 0
     passed = attempt(learner, start_lesson(learner, enrollment, lesson), course, True)
-    assert learner.request("/learner-home")["totalXp"] == 30
+    assert learner.request("/learner-home")["totalXp"] == 80
     assert lesson_progress(learner, enrollment, completed=True, passed=True)["bestScore"] == 100
     failed_again = attempt(learner, start_lesson(learner, enrollment, lesson), course, False)
-    assert learner.request("/learner-home")["totalXp"] == 30
+    assert learner.request("/learner-home")["totalXp"] == 80
     row = lesson_progress(learner, enrollment, completed=True, passed=True)
     assert row["bestScore"] == 100 and row["lastSessionId"] == failed_again["sessionId"]
     history = learner.request(f"/progress/{enrollment['id']}/activity")["items"]
@@ -314,7 +314,7 @@ def verify_pinning(execute, guest, learner, other, author, reviewer, publisher, 
     assert row["courseVersionId"] == a1["id"] and row["completedLessons"] == row["passedLessons"] == 1
     newer_enrollment = learner.post("/enrollments", {"courseVersionId": successor["id"]})
     attempt(learner, start_lesson(learner, newer_enrollment, successor["lessons"][0]), successor, True)
-    assert learner.request("/learner-home")["totalXp"] == 30
+    assert learner.request("/learner-home")["totalXp"] == 80
     new_pin = contender.post("/enrollments", {"courseVersionId": successor["id"]})
     later = attempt(contender, start_lesson(contender, new_pin, successor["lessons"][0]), successor, True, complete=False)
     ready = Barrier(2, timeout=15)
@@ -330,7 +330,7 @@ def verify_pinning(execute, guest, learner, other, author, reviewer, publisher, 
     with ThreadPoolExecutor(max_workers=2) as workers:
         results = list(workers.map(finalize, (earlier, later)))
     assert all(result["perfect"] for result in results)
-    assert contender.request("/learner-home")["totalXp"] == 30
+    assert contender.request("/learner-home")["totalXp"] == 80
     author_id, reviewer_id, publisher_id = map(UUID, identities)
     contender_id = UUID(contender.request("/auth/me")["id"])
     version_ids = ", ".join(f"'{UUID(version['id'])}'" for version in (a1, a2, successor))
@@ -347,13 +347,15 @@ def verify_pinning(execute, guest, learner, other, author, reviewer, publisher, 
               AND a.AcknowledgedAt IS NOT NULL) <> 3
             THROW 51002, 'Expected one persisted acknowledgment per completed session.', 1;
         IF (SELECT COUNT(*) FROM engagement.XpLedger WHERE SessionId IN
-            (SELECT Id FROM learning.Sessions WHERE EnrollmentId = '{UUID(enrollment["id"])}')) <> 2
+            (SELECT Id FROM learning.Sessions WHERE EnrollmentId = '{UUID(enrollment["id"])}')) <> 3
             OR EXISTS (SELECT 1 FROM engagement.XpLedger WHERE SessionId IN
             (SELECT Id FROM learning.Sessions WHERE EnrollmentId = '{UUID(newer_enrollment["id"])}'))
             THROW 51003, 'Retake or cloned content received duplicate XP.', 1;
-        IF (SELECT COUNT(*) FROM engagement.XpLedger WHERE LearnerId = '{contender_id}') <> 2
-            OR (SELECT SUM(Delta) FROM engagement.XpLedger WHERE LearnerId = '{contender_id}') <> 30
-            THROW 51004, 'Concurrent perfect completions must award one completion and one perfect bonus.', 1;
+        IF (SELECT COUNT(*) FROM engagement.XpLedger WHERE LearnerId = '{contender_id}' AND Kind='SectionCompleted' AND Delta=50) <> 1
+            THROW 51005, 'Expected one stable logical section award across clone race.', 1;
+        IF (SELECT COUNT(*) FROM engagement.XpLedger WHERE LearnerId = '{contender_id}') <> 3
+            OR (SELECT SUM(Delta) FROM engagement.XpLedger WHERE LearnerId = '{contender_id}') <> 80
+            THROW 51004, 'Concurrent perfect completions must award one completion, perfect and stable section bonus.', 1;
     """)
     print("PASS E2E-20 SQL: separate author/reviewer/publisher, persisted ACK and pinned results after supersession", flush=True)
 
@@ -463,7 +465,7 @@ def verify_browser(browser, base, learner, a1, non_grammar, width, screenshots):
         progress.get_by_role("button", name="Xem chi tiết", exact=True).click()
         expect(progress.get_by_text("Điểm tốt nhất: 100%", exact=False)).to_be_visible()
         page.get_by_role("link", name="Trang chủ", exact=True).click()
-        expect(page.get_by_text("30 XP đã ghi nhận", exact=True)).to_be_visible()
+        expect(page.get_by_text("80 XP đã ghi nhận", exact=True)).to_be_visible()
         expect(page.get_by_text("Chuỗi học tập · 1 ngày", exact=True)).to_be_visible()
     finally:
         context.close()
