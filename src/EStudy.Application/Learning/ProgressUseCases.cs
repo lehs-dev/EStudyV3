@@ -12,7 +12,7 @@ public sealed record ProgressEnrollmentDto(
 public sealed record ProgressLessonDto(
     Guid LessonId, string LessonTitle, int SectionPosition, int LessonPosition,
     bool IsCompleted, bool HasPassed, decimal? BestScore, Guid? LastSessionId,
-    DateTimeOffset? FirstCompletedAt);
+    DateTimeOffset? FirstCompletedAt, Guid? OpenSessionId = null);
 
 public sealed record ProgressActivityDto(
     Guid SessionId, Guid CourseVersionId, Guid LessonId, string LessonTitle, string Mode,

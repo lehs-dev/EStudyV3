@@ -13,7 +13,7 @@ export type ProgressEnrollment = {
 export type ProgressLesson = {
   lessonId: string; lessonTitle: string; sectionPosition: number; lessonPosition: number;
   isCompleted: boolean; hasPassed: boolean; bestScore: number | null;
-  lastSessionId: string | null; firstCompletedAt: string | null;
+  lastSessionId: string | null; firstCompletedAt: string | null; openSessionId: string | null;
 };
 export type ProgressActivity = {
   sessionId: string; courseVersionId: string; lessonId: string; lessonTitle: string; mode: string;

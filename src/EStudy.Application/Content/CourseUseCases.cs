@@ -27,7 +27,7 @@ public interface ICourseRepository
 public interface ICourseQueries
 {
     Task<CatalogPage> CatalogAsync(CatalogFilter filter, CancellationToken ct);
-    Task<CoursePreview?> PreviewAsync(Guid id, CancellationToken ct);
+    Task<CoursePreview?> PreviewAsync(Guid id, string? topicSlug, CancellationToken ct);
     Task<IReadOnlyList<CourseDto>> OwnAsync(Guid authorId, CancellationToken ct);
     Task<IReadOnlyList<CourseDto>> PendingAsync(CancellationToken ct);
 }
@@ -48,14 +48,14 @@ public sealed class CourseUseCases(ICourseRepository repository, ICourseQueries 
         var query = string.IsNullOrWhiteSpace(search) ? null : search.Trim();
         if (query is { Length: > 160 })
             throw new UseCaseException(400, "content.invalid_search", "Search must contain 1 to 160 characters.");
-        string? topicSlug = null;
-        if (!string.IsNullOrWhiteSpace(topic))
-        {
-            if (!Topic.TryFromSlug(topic, out var resolved))
-                throw new UseCaseException(400, "content.invalid_topic", "Choose a topic from the predefined list.");
-            topicSlug = resolved.Slug;
-        }
-        return await queries.CatalogAsync(new CatalogFilter(parsedLevel, query, Math.Clamp(page, 1, 1000), topicSlug), ct);
+        return await queries.CatalogAsync(new CatalogFilter(parsedLevel, query, Math.Clamp(page, 1, 1000), NormalizeTopicSlug(topic)), ct);
+    }
+
+    private static string? NormalizeTopicSlug(string? topic)
+    {
+        if (string.IsNullOrWhiteSpace(topic)) return null;
+        if (Topic.TryFromSlug(topic, out var resolved)) return resolved.Slug;
+        throw new UseCaseException(400, "content.invalid_topic", "Choose a topic from the predefined list.");
     }
     // Level must be exactly one of the six CEFR codes (case-insensitive).
     // Enum.TryParse alone also accepts numbers ("0" -> A1) and, for
@@ -72,10 +72,10 @@ public sealed class CourseUseCases(ICourseRepository repository, ICourseQueries 
     // UC-04 preview: Published only. Lesson titles only — no instruction,
     // exercise content or answers. Unpublished/missing ids return 404 so
     // the existence of unpublished content is not leaked.
-    public async Task<CoursePreview> PreviewAsync(Guid id, CancellationToken ct)
+    public async Task<CoursePreview> PreviewAsync(Guid id, CancellationToken ct, string? topic = null)
     {
         if (id == Guid.Empty) throw new UseCaseException(404, "content.not_found", "Course not found.");
-        return await queries.PreviewAsync(id, ct)
+        return await queries.PreviewAsync(id, NormalizeTopicSlug(topic), ct)
             ?? throw new UseCaseException(404, "content.not_found", "Course not found.");
     }
     public Task<IReadOnlyList<CourseDto>> OwnAsync(Actor actor, CancellationToken ct)

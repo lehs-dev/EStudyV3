@@ -165,6 +165,23 @@ public sealed class CourseUseCaseTests
         Assert.Equal("Hello", preview.Lessons[0].Title);
     }
     [Fact]
+    public async Task PreviewNormalizesKnownTopicAndDeniesOtherTopic()
+    {
+        var id = Guid.NewGuid();
+        var store = new Store
+        {
+            Preview = new CoursePreview(id, Guid.NewGuid(), "Agreement", "A1", null, []),
+            PreviewTopic = "grammar"
+        };
+        var service = Service(store);
+
+        Assert.Equal(store.Preview, await service.PreviewAsync(id, default, " Grammar "));
+        var mismatch = await Assert.ThrowsAsync<UseCaseException>(() => service.PreviewAsync(id, default, "speaking"));
+        Assert.Equal((404, "content.not_found"), (mismatch.Status, mismatch.Code));
+        var unknown = await Assert.ThrowsAsync<UseCaseException>(() => service.PreviewAsync(id, default, "custom"));
+        Assert.Equal((400, "content.invalid_topic"), (unknown.Status, unknown.Code));
+    }
+    [Fact]
     public async Task AdminWithoutApprovePermissionCannotApprove()
     { var store = new Store(); var service = Service(store); var ex = await Assert.ThrowsAsync<UseCaseException>(() => service.ApproveAsync(new Actor(Guid.NewGuid(), new HashSet<string> { Permissions.AdminAccess, Permissions.Review }), Guid.NewGuid(), Guid.NewGuid(), default)); Assert.Equal(403, ex.Status); Assert.Equal(0, store.Commits); }
     [Fact]
@@ -403,6 +420,7 @@ public sealed class CourseUseCaseTests
         public CatalogFilter? LastFilter { get; private set; }
         public CatalogPage Page { get; } = new([], 0, 1, 30, 0);
         public CoursePreview? Preview { get; set; }
+        public string? PreviewTopic { get; init; }
         public List<CourseReviewAudit> Reviews { get; } = [];
         public PublicationWindow? Active { get; private set; }
         public void Add(CourseVersion version) => Course = version;
@@ -422,7 +440,8 @@ public sealed class CourseUseCaseTests
         public Task CommitAsync(CancellationToken ct) { Commits++; return Task.CompletedTask; }
         public Task CommitReorderAsync(Guid courseId, CancellationToken ct) { Commits++; return Task.CompletedTask; }
         public Task<CatalogPage> CatalogAsync(CatalogFilter filter, CancellationToken ct) { LastFilter = filter; return Task.FromResult(Page); }
-        public Task<CoursePreview?> PreviewAsync(Guid id, CancellationToken ct) => Task.FromResult(Preview?.Id == id ? Preview : null);
+        public Task<CoursePreview?> PreviewAsync(Guid id, string? topicSlug, CancellationToken ct) =>
+            Task.FromResult(Preview?.Id == id && (topicSlug is null || topicSlug == PreviewTopic) ? Preview : null);
         public Task<IReadOnlyList<CourseDto>> OwnAsync(Guid authorId, CancellationToken ct) => throw new NotSupportedException();
         public Task<IReadOnlyList<CourseDto>> PendingAsync(CancellationToken ct) => throw new NotSupportedException();
     }

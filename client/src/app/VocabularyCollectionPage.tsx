@@ -1,5 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
-import type { FormEvent, ReactNode } from 'react';
+import type { FormEvent } from 'react';
+import { LearningLink } from './LearningLink';
+import type { NavigateLearning } from './LearningLink';
 import { addVocabularyEntry, api, ApiError } from '../shared/api';
 import type {
   CourseTopic, VocabularyCollection, VocabularyCollectionDetail, VocabularyCollectionGroup, VocabularyEntry, VocabularyResultPage,
@@ -14,21 +16,10 @@ const studyModes = [
   { id: 'recall', label: 'Nhập đáp án' },
 ] as const;
 type StudyMode = typeof studyModes[number]['id'];
-type Navigate = (path: string) => void;
 
 export function isVocabularyCollectionsPath(path: string) {
   return path === vocabularyCollectionsPath || path.startsWith(vocabularyCollectionsPath + '/')
     || path.startsWith(vocabularyCollectionsPath + '?');
-}
-
-export function CollectionLink({ href, onNavigate, current, children }: {
-  href: string; onNavigate: Navigate; current?: boolean; children: ReactNode;
-}) {
-  return <a href={href} aria-current={current ? 'location' : undefined} onClick={event => {
-    if (event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
-    event.preventDefault();
-    onNavigate(href);
-  }}>{children}</a>;
 }
 
 type CollectionResult =
@@ -85,7 +76,7 @@ async function loadCollection(route: string, signal: AbortSignal): Promise<Colle
 }
 
 export function VocabularyCollectionPage({ accountId, route, topics, onNavigate, onUnauthorized }: {
-  accountId: string; route: string; topics: CourseTopic[]; onNavigate: Navigate; onUnauthorized: () => void;
+  accountId: string; route: string; topics: CourseTopic[]; onNavigate: NavigateLearning; onUnauthorized: () => void;
 }) {
   const [result, setResult] = useState<CollectionResult | null>(null);
   const [error, setError] = useState('');
@@ -144,10 +135,10 @@ export function VocabularyCollectionPage({ accountId, route, topics, onNavigate,
   return <section className="vocabulary-collections" aria-labelledby="vocabulary-collections-title">
     <nav className="actions" aria-label="Điều hướng bộ từ vựng">
       {route.split('?')[0] !== vocabularyCollectionsPath &&
-        <CollectionLink href={vocabularyCollectionsPath} onNavigate={onNavigate}>Tất cả bộ từ vựng</CollectionLink>}
-      {collection && <CollectionLink href={vocabularyCollectionsPath + '/' + encodeURIComponent(collection.slug)}
-        onNavigate={onNavigate}>{collection.title}</CollectionLink>}
-      <CollectionLink href="/learn/vocabulary" onNavigate={onNavigate}>Kho từ cá nhân</CollectionLink>
+        <LearningLink href={vocabularyCollectionsPath} onNavigate={onNavigate}>Tất cả bộ từ vựng</LearningLink>}
+      {collection && <LearningLink href={vocabularyCollectionsPath + '/' + encodeURIComponent(collection.slug)}
+        onNavigate={onNavigate}>{collection.title}</LearningLink>}
+      <LearningLink href="/learn/vocabulary" onNavigate={onNavigate}>Kho từ cá nhân</LearningLink>
     </nav>
     <h2 id="vocabulary-collections-title" tabIndex={-1} ref={heading}>{title}</h2>
     {route.split('?')[0] === vocabularyCollectionsPath && <form className="panel" onSubmit={filter}>
@@ -162,7 +153,7 @@ export function VocabularyCollectionPage({ accountId, route, topics, onNavigate,
       </select></label>
       <div className="actions">
         <button type="submit">Lọc bộ từ vựng</button>
-        {params.size > 0 && <CollectionLink href={vocabularyCollectionsPath} onNavigate={onNavigate}>Xóa bộ lọc</CollectionLink>}
+        {params.size > 0 && <LearningLink href={vocabularyCollectionsPath} onNavigate={onNavigate}>Xóa bộ lọc</LearningLink>}
       </div>
     </form>}
     {!result && !error && <p role="status">Đang tải bộ từ vựng…</p>}
@@ -171,12 +162,12 @@ export function VocabularyCollectionPage({ accountId, route, topics, onNavigate,
     </div>}
     {result?.kind === 'catalog' && (result.list.items.length > 0 ?
       <ul className="collection-links">{result.list.items.map(item => <li key={item.id}>
-        <CollectionLink href={vocabularyCollectionsPath + '/' + encodeURIComponent(item.slug)} onNavigate={onNavigate}>{item.title}</CollectionLink>
+        <LearningLink href={vocabularyCollectionsPath + '/' + encodeURIComponent(item.slug)} onNavigate={onNavigate}>{item.title}</LearningLink>
       </li>)}</ul> : <p className="empty">Không có bộ từ vựng phù hợp.</p>)}
     {result?.kind === 'collection' && (result.detail.groups.length > 0 ?
       <ul className="collection-links">{result.detail.groups.map(group => <li key={group.id}>
-        <CollectionLink href={vocabularyCollectionsPath + '/' + encodeURIComponent(result.detail.collection.slug) + '/groups/' + encodeURIComponent(group.id)}
-          onNavigate={onNavigate}>{group.title}</CollectionLink>
+        <LearningLink href={vocabularyCollectionsPath + '/' + encodeURIComponent(result.detail.collection.slug) + '/groups/' + encodeURIComponent(group.id)}
+          onNavigate={onNavigate}>{group.title}</LearningLink>
         <span className="muted">{group.level} · {topics.find(topic => topic.slug === group.topicSlug)?.name ?? group.topicSlug}</span>
       </li>)}</ul> : <p className="empty">Bộ này chưa có nhóm từ vựng.</p>)}
     {result?.kind === 'group' && <GroupStudy entries={result.list.items} onUnauthorized={onUnauthorized} accountId={accountId} />}

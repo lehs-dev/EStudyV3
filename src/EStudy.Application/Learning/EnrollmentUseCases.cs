@@ -7,6 +7,7 @@ using EStudy.Domain.Learning;
 namespace EStudy.Application.Learning;
 
 public sealed record EnrollmentDto(Guid Id, Guid CourseVersionId, Guid CourseId, string Title, string Level, string Status, DateTimeOffset EnrolledAt);
+public sealed record EnrollmentView(Guid AccountId, EnrollmentDto? Enrollment);
 
 public interface IEnrollmentRepository
 {
@@ -18,6 +19,7 @@ public interface IEnrollmentRepository
 public interface IEnrollmentQueries
 {
     Task<IReadOnlyList<EnrollmentDto>> ListAsync(Guid userId, CancellationToken ct);
+    Task<EnrollmentDto?> GetForVersionAsync(Guid userId, Guid courseVersionId, CancellationToken ct);
 }
 
 public sealed class EnrollmentUseCases(
@@ -31,9 +33,11 @@ public sealed class EnrollmentUseCases(
 {
     // A new UC-05 enrollment pins the active publication. An existing
     // enrollment still replays after ordinary supersession.
-    public async Task<EnrollmentDto> EnrollAsync(Actor actor, Guid courseVersionId, CancellationToken ct)
+    public async Task<EnrollmentDto> EnrollAsync(Actor actor, Guid courseVersionId, CancellationToken ct, Guid? expectedAccountId = null)
     {
         await onboarding.RequireCompletedAsync(actor, ct);
+        if (expectedAccountId.HasValue && expectedAccountId != actor.Id)
+            throw new UseCaseException(409, "learning.account_changed", "Account changed. Reload before enrolling.");
         var version = courseVersionId == Guid.Empty
             ? null
             : await courses.FindAsync(courseVersionId, ct);
@@ -69,6 +73,15 @@ public sealed class EnrollmentUseCases(
     {
         await onboarding.RequireCompletedAsync(actor, ct);
         return await queries.ListAsync(actor.Id, ct);
+    }
+
+    // Lookup is for the physical version pinned by an existing enrollment.
+    // Supersession changes catalog visibility, independent from this read.
+    public async Task<EnrollmentView> GetForVersionAsync(Actor actor, Guid courseVersionId, CancellationToken ct)
+    {
+        await onboarding.RequireCompletedAsync(actor, ct);
+        var enrollment = courseVersionId == Guid.Empty ? null : await queries.GetForVersionAsync(actor.Id, courseVersionId, ct);
+        return new(actor.Id, enrollment);
     }
 
     private static EnrollmentDto ToDto(Enrollment enrollment, CourseVersion version) => new(

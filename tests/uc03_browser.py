@@ -102,7 +102,7 @@ def verify(browser, base, width):
     expect(page.get_by_text("Preview lesson", exact=True)).to_be_visible()
     page.get_by_role("button", name="Đăng ký học").click()
     expect(page.get_by_text("Đã đăng ký học.", exact=True)).to_be_visible()
-    assert enroll_calls == [{"courseVersionId": "version-one"}]
+    assert enroll_calls == [{"courseVersionId": "version-one", "expectedAccountId": "A"}]
     page.get_by_role("button", name="Cài đặt", exact=True).click()
     expect(page.get_by_role("heading", name="Cài đặt học tập")).to_be_visible()
     expect(page.get_by_label("Số phút mỗi ngày")).to_have_value("60")

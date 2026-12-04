@@ -69,3 +69,8 @@ body:has(.auth-dialog[open]){overflow:hidden}
 @media(min-width:861px){
   .collection-study{grid-template-columns:minmax(0,1fr) minmax(0,1.45fr)}
 }
+
+.grammar a{color:#315e50;text-underline-offset:3px}
+.grammar-level{max-width:220px}
+.grammar-card{margin:12px 0 0}
+.grammar-lesson .actions{margin-top:12px}

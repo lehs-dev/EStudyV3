@@ -37,6 +37,9 @@ internal sealed class ProgressStore(StudyDbContext db) : IProgressQueries
         var enrollment = await OwnedEnrollmentAsync(userId, enrollmentId, ct);
         if (enrollment is null) return null;
         var completed = CompletedSessions.Where(s => s.EnrollmentId == enrollmentId);
+        var open = db.Sessions.AsNoTracking().Where(s => s.EnrollmentId == enrollmentId
+            && s.CourseVersionId == enrollment.CourseVersionId && s.EndedAt == null
+            && (s.Status == SessionStatus.Active || s.Status == SessionStatus.Paused));
         var lessons =
             from lesson in db.Set<Lesson>().AsNoTracking()
             join section in db.Set<Section>().AsNoTracking() on lesson.SectionId equals section.Id
@@ -50,7 +53,8 @@ internal sealed class ProgressStore(StudyDbContext db) : IProgressQueries
             completed.Where(s => s.LessonId == lesson.Id).Max(s => s.Completion!.ScorePercent),
             completed.Where(s => s.LessonId == lesson.Id).OrderByDescending(s => s.CompletedAt).ThenBy(s => s.Id)
                 .Select(s => (Guid?)s.Id).FirstOrDefault(),
-            completed.Where(s => s.LessonId == lesson.Id).Min(s => s.CompletedAt))).ToListAsync(ct);
+            completed.Where(s => s.LessonId == lesson.Id).Min(s => s.CompletedAt),
+            open.Where(s => s.LessonId == lesson.Id).Select(s => (Guid?)s.Id).FirstOrDefault())).ToListAsync(ct);
     }
 
     public async Task<IReadOnlyList<ProgressActivityDto>?> ActivityAsync(Guid userId, Guid enrollmentId, int offset, int take,

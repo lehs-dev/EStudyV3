@@ -17,9 +17,10 @@ Base `/api/v1`. JSON camelCase, GUID ids, UTC ISO timestamps, status strings. Er
 | GET /profile/me | — | eligible own account; 200 {accountId,profile:null or DTO}, no-store |
 | POST /profile/me | expectedAccountId,level,goal,accent?,dailyMinutes,timeZoneId,leaderboardDisplayMode,leaderboardDisplayName?,revision? | own account, CSRF; 200 envelope, 400 invalid, 403 ineligible, 409 stale account/revision/create conflict |
 | GET /catalog?level=&q=&topic=&page=1 | level A1–C2 (invalid → 400), q title search 1–160 chars, topic optional slug, page 1–1000 | public; Published only, 30/page, `{items,total,page,pageSize,totalPages}` |
-| GET /catalog/{id} | — | public; Published only, 404 otherwise; `{id,courseId,title,level,publishedAt,lessons:[{id,title,position}]}` (lesson titles only, no instruction/answers) |
-| POST /enrollments | courseVersionId | authenticated; Published version only, 404 otherwise; retry (sequential or concurrent) returns the same enrollment; `EnrollmentDto` |
+| GET /catalog/{id} | topic? | Public, active publication and optional topic. Nonmatching topic or unavailable version returns 404. Invalid topic returns 400. `{id,courseId,title,level,publishedAt,lessons:[{id,title,position}]}` lists lesson titles. |
+| POST /enrollments | courseVersionId, expectedAccountId? | Learner after onboarding. Active publication for new enrollment, 404 if unavailable. Retry returns the same pinned enrollment. When provided, stale expected account returns `learning.account_changed`. |
 | GET /enrollments | — | authenticated; own enrollments, newest first, max 50; `EnrollmentDto[]` |
+| GET /enrollments/{courseVersionId} | — | Own lookup for the exact physical version, including after supersession. `{accountId,enrollment}` with nullable enrollment. `Cache-Control: no-store`. |
 | POST /sessions | enrollmentId, lessonId, mode (Study/Practice/Test, invalid → 400), requestKey (client UUID, required), forceNew | authenticated, completed profile (403 profile.onboarding_required); enrollment must belong to the learner and lesson must be in the pinned version, 404 otherwise; same requestKey returns the same session (the key is recorded in `learning.SessionStartRequests` for a create and for a resume), same key with a different lesson/mode/restart choice → 409 `learning.conflicting_request`; an open session for the same enrollment+lesson is returned when the mode matches (does not unpause), a different mode → 409 `learning.session_mode_conflict` (P-02: resume the old session or confirm `forceNew`); an open session is returned unless forceNew abandons it (BR-025); concurrent starts return the winner's session; `SessionDto` |
 | GET /sessions/{id} | — | authenticated, completed profile; own session only, 404 otherwise; lazy idle guard (inclusive 120s), no-store; `SessionDto` |
 | POST /sessions/{id}/pause | revision | own open session, CSRF, 409 stale/terminal; manual pause (idle deadline if expired); `SessionDto` |
@@ -65,7 +66,7 @@ UC-03 DTO: level, goal, accent (US/UK/null), dailyMinutes, timeZoneId, leaderboa
 
 `POST /sessions/{id}/instructions/{blockId}/acknowledge` và `POST /sessions/{id}/complete` nhận `revision` và `requestKey`. Complete kiểm tra required ACK và lượt trả lời hợp lệ từ snapshot. Complete và exact replay trả kết quả đã ghi cùng transaction với terminal session và completion fact. `GET /sessions/{id}/result` trả kết quả đã commit, gồm feedback của lượt cuối sau Complete. Unscored completion giữ `scorePercent` và `passed` là null.
 
-`GET /progress`, `GET /progress/{enrollmentId}/lessons` và `GET /progress/{enrollmentId}/activity` nhận `page` và `pageSize`. Dữ liệu giới hạn theo Enrollment của Learner, gồm ever-passed, điểm tốt nhất và lịch sử lần học. Result và Progress dùng `Cache-Control: no-store`. [Hợp đồng learning candidate](../delivery/phase3-learning-candidate.md)
+`GET /progress`, `GET /progress/{enrollmentId}/lessons` và `GET /progress/{enrollmentId}/activity` nhận `page` và `pageSize`. Dữ liệu giới hạn theo Enrollment của Learner, gồm ever-passed, điểm tốt nhất và lịch sử lần học. Lesson trả `openSessionId` nếu có phiên Active hoặc Paused trên đúng lesson và version đã ghim. Result và Progress dùng `Cache-Control: no-store`. [Hợp đồng learning candidate](../delivery/phase3-learning-candidate.md)
 
 ## Phase 2 API gap inventory
 

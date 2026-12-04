@@ -45,3 +45,7 @@ Tích hợp `9903bc1afab325600a1a135475dcd9553e66d17a` (#48/#50/#33). Giữ th�
 **Verified** — `b805e35` đạt 8/8 workflow trên đúng SHA. [UC-24 SQL/Chromium](https://github.com/lehs-dev/EStudyV3/actions/runs/47295472246) · [Issue #49](https://github.com/lehs-dev/EStudyV3/issues/49#issuecomment-7405716488)
 
 **Verified local UC-X04/E2E-19** — 402 xUnit, Release, frontend và EF không drift. Hai bộ EStudy dùng cùng 12 canonical senses. SQL/HTTP và Chromium 390/1280 px kiểm Flashcard/Recall/Recognition, cùng Bank item khi lưu từ nhiều nhóm hoặc Dictionary, duy trì lịch sau ôn. Ranged migration chạy hai lần và seed giữ nguyên bank/review log trên DB có dữ liệu. Demo tiếp tục với Grammar D07 và thiết kế triển khai Curriculum D03. [Contract và lệnh kiểm chứng](ucx04-vocabulary-collections.md)
+
+**Verified** — `5734aba` đạt 8/8 workflow, gồm E2E-19 SQL/HTTP/Chromium. [Retention CI](https://github.com/lehs-dev/EStudyV3/actions/runs/47296775354)
+
+**Verified local D07/E2E-20** — 404 xUnit, Release, frontend, EF không drift, SQL Server/HTTP và Chromium 390/1280 px. Hai khóa A1/A2 tự biên soạn, shared Session/ACK/quiz, bốn trạng thái Progress và v1 pin sau supersession. Tiếp theo triển khai API và UI Curriculum D03, nối cùng Enrollment/Session và Vocabulary Group. [D07](e2e20-basic-grammar.md)

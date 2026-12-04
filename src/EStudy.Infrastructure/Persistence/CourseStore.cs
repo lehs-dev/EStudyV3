@@ -152,10 +152,11 @@ internal sealed class CourseStore(StudyDbContext db) : ICourseRepository, ICours
         var totalPages = (total + pageSize - 1) / pageSize;
         return new CatalogPage(rows.Select(c => new CatalogItem(c.Id, c.Title, c.Level.ToString(), c.PublishedAt)).ToArray(), total, page, pageSize, totalPages);
     }
-    public async Task<CoursePreview?> PreviewAsync(Guid id, CancellationToken ct)
+    public async Task<CoursePreview?> PreviewAsync(Guid id, string? topicSlug, CancellationToken ct)
     {
-        var course = await ActivePublications().Where(c => c.Id == id)
-            .Include(c => c.Sections).ThenInclude(s => s.Lessons).SingleOrDefaultAsync(ct);
+        var query = ActivePublications().Where(c => c.Id == id);
+        if (topicSlug is not null) query = query.Where(c => c.Topics.Any(t => t.Slug == topicSlug));
+        var course = await query.Include(c => c.Sections).ThenInclude(s => s.Lessons).SingleOrDefaultAsync(ct);
         if (course is null) return null;
         // Lesson titles only: block payloads and exercise answers must
         // never leave the server through this preview DTO.

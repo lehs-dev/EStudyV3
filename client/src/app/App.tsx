@@ -9,7 +9,9 @@ import { LearningProfilePage } from './LearningProfilePage';
 import { AdminReviewQueue } from './AdminReviewQueue';
 import { RoleInventoryPage } from './RoleInventoryPage';
 import { VocabularyPage } from './VocabularyPage';
-import { CollectionLink, isVocabularyCollectionsPath, VocabularyCollectionPage, vocabularyCollectionsPath } from './VocabularyCollectionPage';
+import { isVocabularyCollectionsPath, VocabularyCollectionPage, vocabularyCollectionsPath } from './VocabularyCollectionPage';
+import { GrammarPage, grammarPath, grammarVersionPath, isGrammarPath } from './GrammarPage';
+import { LearningLink } from './LearningLink';
 import { DueReviewPage } from './DueReviewPage';
 import type { ProfileView } from './LearningProfilePage';
 import type { LoginInput, ModalMode } from './AuthPage';
@@ -24,7 +26,12 @@ const progressPath = '/learn/progress';
 const vocabularyPath = '/learn/vocabulary';
 const dictionaryPath = '/learn/dictionary';
 const learningLocation = () => window.location.pathname +
-  (isVocabularyCollectionsPath(window.location.pathname) ? window.location.search : '');
+  (isVocabularyCollectionsPath(window.location.pathname) || isGrammarPath(window.location.pathname) ? window.location.search : '');
+function isGrammarVersionLocation(value: unknown, versionId: string): value is string {
+  if (typeof value !== 'string') return false;
+  const path = grammarVersionPath(versionId).toLowerCase();
+  return value.toLowerCase() === path || value.toLowerCase().startsWith(path + '?');
+}
 const statuses: Record<string, string> = { Draft: 'Bản nháp', InReview: 'Chờ duyệt', ChangesRequested: 'Cần chỉnh sửa', Approved: 'Đã duyệt', Published: 'Đã xuất bản' };
 const topics = [
   { slug: 'grammar', name: 'Grammar' },
@@ -186,12 +193,13 @@ function Workspace() {
   const showProgress = space === 'learn' && learnPath === progressPath;
   const showVocabulary = space === 'learn' && !!actor && learnPath === vocabularyPath;
   const showVocabularyCollections = space === 'learn' && !!actor && isVocabularyCollectionsPath(learnPath);
+  const showGrammar = space === 'learn' && isGrammarPath(learnPath);
   const showDictionary = space === 'learn' && !!actor && learnPath === dictionaryPath;
-  const showCatalog = !showProgress && !showVocabulary && !showVocabularyCollections && !showDictionary;
-  const navigateLearning = useCallback((path: string, replace = false) => {
+  const showCatalog = !showProgress && !showVocabulary && !showVocabularyCollections && !showGrammar && !showDictionary;
+  const navigateLearning = useCallback((path: string, replace = false, state: { grammarReturn: string } | null = null) => {
     if (learningLocation() !== path) {
-      if (replace) window.history.replaceState(null, '', path);
-      else window.history.pushState(null, '', path);
+      if (replace) window.history.replaceState(state, '', path);
+      else window.history.pushState(state, '', path);
     }
     setLearnPath(path);
   }, []);
@@ -437,15 +445,28 @@ function Workspace() {
     }
   };
   const openPreview = (id: string) => void run(async () => { setPreview(await api<CoursePreview>(`/catalog/${id}`)); });
-  const enroll = (courseVersionId: string) => {
-    if (!profileReady) { setSettings(true); setNotice(''); return; }
+  const enroll = (courseVersionId: string, onSaved?: () => void) => {
+    if (!profileReady || !actorId) { setSettings(true); setNotice(''); return; }
+    const owner = actorId;
     void run(async () => {
-    const enrollment = await api<Enrollment>('/enrollments', { courseVersionId });
-    // Đánh dấu danh sách đã mới hơn mọi GET đang bay, để GET cũ về sau
-    // không ghi đè kết quả ghi danh thành công.
-    latestEnrollments.current++;
-    setEnrollments(prev => prev.some(e => e.id === enrollment.id) ? prev : [enrollment, ...prev]);
-    setNotice('Đã đăng ký học.');
+      try {
+        const enrollment = await api<Enrollment>('/enrollments',
+          { courseVersionId, expectedAccountId: owner });
+        if (currentActorId.current !== owner) return;
+        if (enrollment.courseVersionId !== courseVersionId) throw new Error('Phản hồi không đúng phiên bản khóa học.');
+        latestEnrollments.current++;
+        setEnrollmentsLoading(false); setEnrollmentsError('');
+        setEnrollments(prev => prev.some(e => e.id === enrollment.id) ? prev : [enrollment, ...prev]);
+        setNotice('Đã đăng ký học.');
+        onSaved?.();
+      } catch (failure) {
+        if (currentActorId.current !== owner) return;
+        if (failure instanceof ApiError && (failure.status === 401 || failure.code === 'learning.account_changed')) {
+          clearSession();
+          return;
+        }
+        throw failure;
+      }
     });
   };
   // UC-06: bắt đầu bài theo mode. Key giữ nguyên khi thử lại cùng thao
@@ -470,7 +491,10 @@ function Workspace() {
       setModeConflict(null);
       sessionOwner.current = owner;
       setSession(started);
-      navigateLearning('/learn/session/' + started.id, learnPath.startsWith('/learn/session/'));
+      const fromSession = learnPath.startsWith('/learn/session/');
+      const returnPath: unknown = fromSession ? window.history.state?.grammarReturn : learnPath;
+      navigateLearning('/learn/session/' + started.id, fromSession,
+        isGrammarVersionLocation(returnPath, started.courseVersionId) ? { grammarReturn: returnPath } : null);
       setNotice(started.status === 'Paused' ? 'Phiên đã tạm dừng. Chọn tiếp tục để học.' : `Đã mở bài học · ${modeLabel(started.mode)}.`);
     } catch (e) {
       if (generation !== sessionGeneration.current || owner !== currentActorId.current) return;
@@ -613,15 +637,18 @@ function Workspace() {
   };
   const openLearningPage = (path: string) => {
     clearLearning(); setModeConflict(null); setSettings(false); setNotice(''); setSpace('learn');
+    if (isGrammarPath(path)) setBrowseAccount(actorId ?? null);
     navigateLearning(path);
   };
+  const returnToGrammar = session && isGrammarVersionLocation(window.history.state?.grammarReturn, session.courseVersionId);
   return <><div className="layout">
     <aside className="sidebar"><div className="brand"><span className="logo">E</span><div>EStudy<small>Learning platform</small></div></div><nav aria-label="Không gian làm việc">
       <button className={space === 'learn' && !showProfile && showCatalog ? 'active' : ''} onClick={() => select('learn')}>Khám phá học liệu</button>
       {profileReady && <button className={showProgress && !showProfile ? 'active' : ''} onClick={() => openLearningPage(progressPath)}>Tiến độ</button>}
       {profileReady && <button className={showVocabulary && !showProfile ? 'active' : ''} onClick={() => openLearningPage(vocabularyPath)}>Từ vựng</button>}
-      {profileReady && <CollectionLink current={showVocabularyCollections && !showProfile}
-        href={vocabularyCollectionsPath} onNavigate={openLearningPage}>Bộ từ vựng</CollectionLink>}
+      {profileReady && <LearningLink current={showVocabularyCollections && !showProfile}
+        href={vocabularyCollectionsPath} onNavigate={openLearningPage}>Bộ từ vựng</LearningLink>}
+      <LearningLink current={showGrammar && !showProfile} href={grammarPath} onNavigate={openLearningPage}>Ngữ pháp</LearningLink>
       {profileReady && <button className={showDictionary && !showProfile ? 'active' : ''} onClick={() => openLearningPage(dictionaryPath)}>Từ điển</button>}
       {actor && <button onClick={() => { select('learn'); setSettings(true); }}>Cài đặt</button>}
       {has('content.create') && <button className={space === 'studio' ? 'active' : ''} onClick={() => select('studio')}>Creator Studio</button>}
@@ -651,9 +678,17 @@ function Workspace() {
       {showVocabularyCollections && profileReady && actorId && !showProfile &&
         <VocabularyCollectionPage key={actorId + ':' + learnPath} accountId={actorId} route={learnPath} topics={topics}
           onNavigate={openLearningPage} onUnauthorized={profileUnauthorized} />}
+      {showGrammar && !showProfile &&
+        <GrammarPage key={actorId + ':' + profileReady + ':' + learnPath} route={learnPath}
+          accountId={profileReady ? actorId : undefined} signedIn={!!actor} busy={busy || sessionBusy}
+          onNavigate={openLearningPage}
+          onEnroll={enroll}
+          onOnboard={() => setSettings(true)}
+          onStartLesson={(enrollmentId, lessonId, mode) => startSession(enrollmentId, lessonId, mode, false)}
+          onUnauthorized={profileUnauthorized} />}
       {showDictionary && profileReady && actorId && !showProfile &&
         <DictionaryPage key={actorId} accountId={actorId} onUnauthorized={profileUnauthorized} />}
-      {space === 'learn' && profileReady && actorId && !showProfile && !showProgress && !showVocabularyCollections && !showDictionary && !learnPath.startsWith('/learn/session/') &&
+      {space === 'learn' && profileReady && actorId && !showProfile && !showProgress && !showVocabularyCollections && !showGrammar && !showDictionary && !learnPath.startsWith('/learn/session/') &&
         <DueReviewPage key={'due:' + actorId} accountId={actorId} onUnauthorized={profileUnauthorized} />}
       {space === 'learn' && actor && profileReady && !showProfile && session && sessionOwner.current === actorId && <section>
         <h2>{session.status === 'Completed' ? 'Kết quả bài học' : 'Bài học đang học'}</h2>
@@ -679,7 +714,8 @@ function Workspace() {
             <button className="secondary" disabled={busy || sessionBusy} onClick={() => {
               if (window.confirm('Học lại từ đầu? Lịch sử học được giữ.')) startSession(session.enrollmentId, session.lessonId, session.mode as SessionMode, true);
             }}>Học lại từ đầu</button>
-            <button className="secondary" disabled={sessionBusy} onClick={closeLearning}>Đóng</button>
+            <button className="secondary" disabled={sessionBusy}
+              onClick={returnToGrammar ? () => window.history.back() : closeLearning}>{returnToGrammar ? 'Về bài ngữ pháp' : 'Đóng'}</button>
           </div>
         </article>
       </section>}

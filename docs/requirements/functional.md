@@ -26,7 +26,7 @@ M = Must, S = Should, C = Could. Partial = starter subset; Planned = no implemen
 | FR-20 | Dynamic role management, suspension và Admin MFA | M | 28 | AUTH-001–012 | Partial trên main. Có DB role grants, local seed và account-state kiểm tra ở login/requests. Role mutation, audit, suspend/reinstate và MFA là release gates |
 | FR-21 | Admin audit, moderation, read-only analytics và versioned policy | M | 28–30 | AUTH-008,051 | Planned |
 | FR-22 | Daily plan recommendation | S | 03,13,14 | 006,027 | Planned |
-| FR-23 | Grammar content + quiz | S | 07,20 | 011,059 | Planned |
+| FR-23 | Grammar content + quiz | S | 07,20 | 011,059 | Candidate có danh mục CEFR, required ACK, quiz và trạng thái từ Progress đã kiểm qua E2E-20. Mastery nhiều bậc là extension. [D07](../delivery/e2e20-basic-grammar.md) |
 | FR-24 | IPA, video, translation, leaderboard | C | 07,15,21 | 017,043–044 | Planned. Leaderboard chờ committed XP ledger, IPA/video chờ quyền nguồn và ưu tiên. |
 
 Starter acceptance: register separate Creator and Admin accounts, grant permissions, create a draft with a text lesson, submit, return or approve, then publish. Public catalog shows only Published courses. The M0 report records checks for missing permissions, foreign ownership, self-review, stale revisions and missing CSRF tokens.

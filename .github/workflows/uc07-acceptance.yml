@@ -51,6 +51,7 @@ jobs:
           }
           run_suite EStudyM0UC07 tests/uc07_submit.py
           run_suite EStudyM0UC07Assistance tests/uc07_assistance.py
+          run_suite EStudyM0GrammarCI tests/e2e20_grammar.py
       - uses: actions/upload-artifact@v4
         with:
           name: uc07-learning-actual-api

@@ -145,7 +145,7 @@ api.MapGet("/auth/me", async (ClaimsPrincipal principal, IIdentityAccess identit
     var actor = await GetActor(principal, identity, ct); return Results.Ok(new { actor.Id, actor.Permissions });
 }).RequireAuthorization();
 api.MapGet("/catalog", (string? level, string? q, string? topic, int? page, CourseUseCases useCases, CancellationToken ct) => useCases.CatalogAsync(level, q, page ?? 1, ct, topic));
-api.MapGet("/catalog/{id:guid}", (Guid id, CourseUseCases useCases, CancellationToken ct) => useCases.PreviewAsync(id, ct));
+api.MapGet("/catalog/{id:guid}", (Guid id, string? topic, CourseUseCases useCases, CancellationToken ct) => useCases.PreviewAsync(id, ct, topic));
 var profile = api.MapGroup("/profile").RequireAuthorization();
 profile.MapGet("/options", async (HttpContext context, ClaimsPrincipal principal, IIdentityAccess identity, LearningProfileUseCases useCases, CancellationToken ct) =>
 {
@@ -164,9 +164,15 @@ profile.MapPost("/me", async (HttpContext context, LearningProfileInput input, C
 });
 var enrollments = api.MapGroup("/enrollments").RequireAuthorization();
 enrollments.MapPost("", async (EnrollInput input, ClaimsPrincipal user, IIdentityAccess identity, EnrollmentUseCases useCases, CancellationToken ct) =>
-    Results.Ok(await useCases.EnrollAsync(await GetActor(user, identity, ct), input.CourseVersionId, ct)));
+    Results.Ok(await useCases.EnrollAsync(await GetActor(user, identity, ct), input.CourseVersionId, ct, input.ExpectedAccountId)));
 enrollments.MapGet("", async (ClaimsPrincipal user, IIdentityAccess identity, EnrollmentUseCases useCases, CancellationToken ct) =>
     await useCases.ListAsync(await GetActor(user, identity, ct), ct));
+enrollments.MapGet("/{courseVersionId:guid}", async (Guid courseVersionId, HttpContext context, ClaimsPrincipal user,
+    IIdentityAccess identity, EnrollmentUseCases useCases, CancellationToken ct) =>
+{
+    context.Response.Headers.CacheControl = "no-store";
+    return await useCases.GetForVersionAsync(await GetActor(user, identity, ct), courseVersionId, ct);
+});
 var sessions = api.MapGroup("/sessions").RequireAuthorization();
 sessions.AddEndpointFilter(async (ctx, next) =>
 {
@@ -345,7 +351,7 @@ static async Task<Actor> GetActor(ClaimsPrincipal principal, IIdentityAccess ide
 }
 record Credentials(string Email, string Password, bool RememberMe = false);
 record ForgotPasswordInput(string? Email);
-record EnrollInput(Guid CourseVersionId);
+record EnrollInput(Guid CourseVersionId, Guid? ExpectedAccountId = null);
 record StartSessionInput(Guid EnrollmentId, Guid LessonId, string Mode, string RequestKey, bool ForceNew);
 record SubmitAnswerInput(Guid ExerciseId, Guid Revision, string RequestKey, JsonElement Answer);
 record LearningCommandInput(Guid Revision, string RequestKey);
