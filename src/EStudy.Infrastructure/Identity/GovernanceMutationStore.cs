@@ -52,7 +52,7 @@ internal sealed class GovernanceMutationStore(StudyDbContext db, IGovernanceProo
         {
             db.RoleClaims.RemoveRange(claims.Legacy);
             db.Set<GovernedRoleGrant>().RemoveRange(claims.Governed.Where(g => !codes.Contains(g.PermissionCode, StringComparer.Ordinal)));
-            AddClaims(roleId, codes);
+            AddClaims(actor, roleId, codes.Where(code => Permissions.IsRuntimeSupported(code) || !oldCodes.Contains(code)));
             await AuthorizationEpochs.AdvanceAsync(db, affected, ct);
         }
         role.Name = name.Trim();
