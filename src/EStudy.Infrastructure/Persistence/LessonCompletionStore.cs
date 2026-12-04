@@ -1,4 +1,5 @@
 using EStudy.Application.Common;
+using EStudy.Application.Content;
 using EStudy.Application.Learning;
 using EStudy.Domain.Content;
 using EStudy.Domain.Engagement;
@@ -7,7 +8,7 @@ using Microsoft.EntityFrameworkCore;
 
 namespace EStudy.Infrastructure.Persistence;
 
-internal sealed class LessonCompletionStore(StudyDbContext db, IUnitOfWork unitOfWork, StudyDayStore studyDays) : ILessonCompletionUnitOfWork
+internal sealed class LessonCompletionStore(StudyDbContext db, IUnitOfWork unitOfWork, StudyDayStore studyDays, CoursePublicationStore publications) : ILessonCompletionUnitOfWork
 {
     public async Task CommitAsync(Guid learnerId, Session completed, ObservedStudyInterval? interval, CancellationToken ct)
     {
@@ -44,6 +45,8 @@ internal sealed class LessonCompletionStore(StudyDbContext db, IUnitOfWork unitO
                                 EF.Property<Guid>(section, "CourseVersionId") == version.Id
                             select new { section.LogicalId, version.CourseId }).SingleOrDefaultAsync(ct);
         if (target?.LogicalId is not Guid sectionId || sectionId == Guid.Empty) return;
+        // Serialize composition eligibility with publication and takedown in the same transaction.
+        await publications.AcquireAsync(target.CourseId, PublicationLock.Shared, ct);
         var versions = db.CourseVersions.AsNoTracking().Where(v => v.CourseId == target.CourseId && v.Status == PublicationStatus.Published);
         // Unknown historical section/lesson provenance could conceal a prior
         // first completion. Fail closed instead of inventing historical awards.
