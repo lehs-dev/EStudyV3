@@ -531,6 +531,7 @@ public sealed class SessionUseCaseTests
         public UseCaseException? CommitFailure { get; set; }
         public int Commits { get; private set; }
 
+        public Task<Guid?> FindLinkedAccountAsync(Guid userId, CancellationToken ct) => throw new NotSupportedException();
         public Task<CourseVersion?> FindAsync(Guid id, CancellationToken ct) =>
             Task.FromResult(Course?.Id == id ? Course : null);
         public Task<int?> FindLatestOwnedVersionNumberAsync(Guid courseId, Guid authorId, CancellationToken ct) => throw new NotSupportedException();
