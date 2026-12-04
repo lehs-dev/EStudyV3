@@ -27,6 +27,7 @@ public sealed class StudyDbContext(DbContextOptions<StudyDbContext> options)
     protected override void OnModelCreating(ModelBuilder builder)
     {
         base.OnModelCreating(builder);
+        builder.ConfigureIdentityGovernance();
         builder.ConfigureVocabulary();
         builder.ConfigureVocabularyCollections();
         builder.ConfigureCurriculum();

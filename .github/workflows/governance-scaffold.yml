@@ -1,0 +1,37 @@
+name: EF governance scaffold (temporary)
+on:
+  push:
+    branches: ['scaffold/governance-gv01-gv04-7fd445a']
+permissions:
+  contents: read
+jobs:
+  scaffold:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '10.0.x'
+      - run: dotnet restore EStudy.slnx
+      - run: dotnet build EStudy.slnx -c Release --no-restore
+      - run: dotnet tool restore
+      - name: Generate migration with EF CLI
+        run: dotnet ef migrations add AddIdentityGovernance --project src/EStudy.Infrastructure --startup-project src/EStudy.Api --context StudyDbContext --configuration Release --no-build --output-dir Persistence/Migrations
+      - name: Export exact generated source
+        run: |
+          python3 - <<'PY'
+          import base64, pathlib, hashlib
+          root = pathlib.Path("src/EStudy.Infrastructure/Persistence/Migrations")
+          for p in sorted([*root.glob("*_AddIdentityGovernance*.cs"), root / "StudyDbContextModelSnapshot.cs"]):
+              data = p.read_bytes()
+              encoded = base64.b64encode(data).decode("ascii")
+              print(f"EFMETA|{p.name}|{len(data)}|{hashlib.sha256(data).hexdigest()}")
+              for i in range(0, len(encoded), 1800):
+                  print(f"EFCHUNK|{p.name}|{i//1800}|{encoded[i:i+1800]}")
+          PY
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ef-governance-generated
+          path: |
+            src/EStudy.Infrastructure/Persistence/Migrations/*_AddIdentityGovernance*.cs
+            src/EStudy.Infrastructure/Persistence/Migrations/StudyDbContextModelSnapshot.cs
