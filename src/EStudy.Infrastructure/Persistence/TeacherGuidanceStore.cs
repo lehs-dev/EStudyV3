@@ -4,6 +4,7 @@ using EStudy.Application.Identity;
 using EStudy.Application.Learning;
 using EStudy.Domain.Common;
 using EStudy.Domain.Content;
+using EStudy.Domain.Engagement;
 using EStudy.Domain.Identity;
 using EStudy.Domain.Learning;
 using EStudy.Infrastructure.Identity;
@@ -198,6 +199,51 @@ internal sealed class TeacherGuidanceStore(StudyDbContext db, MfaSessionContext 
         var view = await RelationPageAsync(ScopedTeacher(actor.Id), page, ct);
         await tx.CommitAsync(ct);
         return view;
+    }
+
+    public async Task<ScopedTeacherProgress> TeacherProgressAsync(Guid id, int page, CancellationToken ct)
+    {
+        await using var tx = await GovernanceSecurityTransaction.BeginAsync(db, ct);
+        var actor = await TeacherAsync(Permissions.ReadScopedTeacherProgress, ct);
+        var relation = await ScopedTeacher(actor.Id).SingleOrDefaultAsync(r => r.Id == id, ct) ?? throw Missing();
+        await studyDays.AcquireAsync(relation.LearnerId, ct);
+        var course = await db.CourseVersions.AsNoTracking().Where(v => v.Id == relation.CourseVersionId)
+            .Select(v => new { v.CourseId, v.Title }).SingleAsync(ct);
+        await publications.AcquireAsync(course.CourseId, PublicationLock.Shared, ct);
+        if (!await ScopedTeacher(actor.Id).AnyAsync(r => r.Id == relation.Id, ct)) throw Missing();
+        var lessons = from lesson in db.Set<Lesson>().AsNoTracking()
+                      join section in db.Sections.AsNoTracking() on lesson.SectionId equals section.Id
+                      where EF.Property<Guid>(lesson, "CourseVersionId") == relation.CourseVersionId
+                      orderby section.Position, lesson.Position, lesson.Id
+                      select new { lesson.Id, lesson.Title };
+        var total = await lessons.CountAsync(ct);
+        var rows = await lessons.Skip((page - 1) * Size).Take(Size).ToArrayAsync(ct);
+        var ids = rows.Select(l => l.Id).ToArray();
+        // Never query unscoped Learner summary, goals, SRS or individual answers.
+        // Resuming an old self-learning session does not bring it into consent.
+        var sessions = db.Sessions.AsNoTracking().Where(s => s.EnrollmentId == relation.EnrollmentId &&
+            s.CourseVersionId == relation.CourseVersionId && s.StartedAt >= relation.ActivatedAt && ids.Contains(s.LessonId));
+        var completion = await sessions.Where(s => s.Status == SessionStatus.Completed && s.Completion != null)
+            .Select(s => new { s.LessonId, s.CompletedAt, s.Completion!.Passed, s.Completion.ScorePercent }).ToArrayAsync(ct);
+        var observations = await (from observation in db.Set<SessionStudyObservation>().AsNoTracking()
+                                  join session in sessions on observation.SessionId equals session.Id
+                                  where observation.StartUtc >= relation.ActivatedAt
+                                  select new { session.LessonId, observation.StartUtc, observation.EndUtc, observation.ObservedAt }).ToArrayAsync(ct);
+        var results = completion.ToLookup(x => x.LessonId);
+        var intervals = observations.ToLookup(x => x.LessonId);
+        var items = rows.Select(row =>
+        {
+            var scores = results[row.Id].ToArray();
+            var times = intervals[row.Id].ToArray();
+            var graded = scores.Where(s => s.Passed.HasValue).ToArray();
+            var last = scores.Select(s => s.CompletedAt).Concat(times.Select(t => (DateTimeOffset?)t.ObservedAt)).Max();
+            return new ScopedLessonProgress(row.Id, row.Title, scores.Length > 0,
+                graded.Length == 0 ? null : graded.Any(s => s.Passed == true),
+                scores.Select(s => s.ScorePercent).Max(), last,
+                ScopedStudyTime.Seconds(times.Select(t => (t.StartUtc, t.EndUtc))));
+        }).ToArray();
+        await tx.CommitAsync(ct);
+        return new(relation.Id, relation.Alias, course.Title, new(items, total, page, Size));
     }
 
     private async Task<GuidedPage<GuidedRelationshipView>> RelationPageAsync(IQueryable<LearningRelationship> query, int page, CancellationToken ct)

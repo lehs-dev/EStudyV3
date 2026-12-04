@@ -714,6 +714,31 @@ namespace EStudy.Infrastructure.Persistence.Migrations
                         });
                 });
 
+            modelBuilder.Entity("EStudy.Domain.Engagement.SessionStudyObservation", b =>
+                {
+                    b.Property<Guid>("SessionId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<Guid>("Revision")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<DateTimeOffset>("EndUtc")
+                        .HasColumnType("datetimeoffset");
+
+                    b.Property<DateTimeOffset>("ObservedAt")
+                        .HasColumnType("datetimeoffset");
+
+                    b.Property<DateTimeOffset>("StartUtc")
+                        .HasColumnType("datetimeoffset");
+
+                    b.HasKey("SessionId", "Revision");
+
+                    b.ToTable("SessionStudyObservations", "engagement", t =>
+                        {
+                            t.HasCheckConstraint("CK_SessionStudyObservations_Range", "[StartUtc] < [EndUtc] AND [EndUtc] <= [ObservedAt] AND [EndUtc] <= DATEADD(second, 120, [StartUtc]) AND DATEPART(TZOFFSET, [StartUtc]) = 0 AND DATEPART(TZOFFSET, [EndUtc]) = 0 AND DATEPART(TZOFFSET, [ObservedAt]) = 0");
+                        });
+                });
+
             modelBuilder.Entity("EStudy.Domain.Engagement.StudyDay", b =>
                 {
                     b.Property<Guid>("Id")
@@ -3089,6 +3114,15 @@ namespace EStudy.Infrastructure.Persistence.Migrations
                     b.HasOne("Microsoft.AspNetCore.Identity.IdentityUser<System.Guid>", null)
                         .WithMany()
                         .HasForeignKey("LearnerId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("EStudy.Domain.Engagement.SessionStudyObservation", b =>
+                {
+                    b.HasOne("EStudy.Domain.Learning.Session", null)
+                        .WithMany()
+                        .HasForeignKey("SessionId")
                         .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired();
                 });

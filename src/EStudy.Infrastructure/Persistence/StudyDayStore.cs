@@ -1,6 +1,7 @@
 using EStudy.Application.Common;
 using EStudy.Application.Engagement;
 using EStudy.Domain.Engagement;
+using EStudy.Domain.Learning;
 using Microsoft.Data.SqlClient;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Storage;
@@ -51,7 +52,7 @@ internal sealed class StudyDayStore(StudyDbContext db, IUnitOfWork unitOfWork)
         }
     }
 
-    public async Task CommitAsync(Guid learnerId, ObservedStudyInterval? interval, DateTimeOffset observedAt, CancellationToken ct)
+    public async Task CommitAsync(Guid learnerId, Session session, ObservedStudyInterval? interval, DateTimeOffset observedAt, CancellationToken ct)
     {
         if (interval is null)
         {
@@ -59,6 +60,7 @@ internal sealed class StudyDayStore(StudyDbContext db, IUnitOfWork unitOfWork)
             return;
         }
         await using var transaction = await BeginAsync(learnerId, ct);
+        StageSessionObservation(session, interval, observedAt);
         await StageIntervalAsync(learnerId, interval, observedAt, ct);
         await unitOfWork.CommitAsync(ct);
         await transaction.CommitAsync(ct);
@@ -72,6 +74,9 @@ internal sealed class StudyDayStore(StudyDbContext db, IUnitOfWork unitOfWork)
         await unitOfWork.CommitAsync(ct);
         await transaction.CommitAsync(ct);
     }
+
+    internal void StageSessionObservation(Session session, ObservedStudyInterval interval, DateTimeOffset observedAt) =>
+        db.Set<SessionStudyObservation>().Add(new(session, interval, observedAt));
 
     public async Task StageIntervalAsync(Guid learnerId, ObservedStudyInterval interval, DateTimeOffset observedAt, CancellationToken ct)
     {

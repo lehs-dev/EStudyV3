@@ -49,7 +49,7 @@ public sealed partial class SessionUseCases
             await SessionIdleGuard.RequireActiveAsync(session, now, unitOfWork, ct);
             var lastActivity = session.LastActivityAt;
             session.AcknowledgeInstruction(blockId, revision, key, Guid.NewGuid(), now);
-            await studyActivity.CommitAsync(actor.Id, ObservedBetween(lastActivity, now), now, ct);
+            await studyActivity.CommitAsync(actor.Id, session, ObservedBetween(lastActivity, now), now, ct);
             return ToDto(session);
         }
         catch (DomainException ex) { throw MapCompletionError(ex); }

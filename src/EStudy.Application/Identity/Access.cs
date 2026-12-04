@@ -35,6 +35,7 @@ public static class Permissions
     public const string ManageOwnTeacherProfile = "teachers.profiles.manage-own";
     public const string ManageOwnTeacherOffering = "teachers.offerings.manage-own";
     public const string ManageOwnTeacherRelationships = "teachers.relationships.manage-own";
+    public const string ReadScopedTeacherProgress = "teachers.progress.read-scoped";
 
     // Legacy runtime allowlist: expanding the catalogue must never activate dormant claims.
     public static IReadOnlyList<string> All { get; } = Array.AsReadOnly(new[] { AdminAccess, Create, Review, Approve, Publish, Unpublish, ManageRoles, AssignRoles, TeacherApplicationReview });
@@ -46,7 +47,7 @@ public static class Permissions
         SuspendUsers, ReinstateUsers, ReadAudit, TeacherApplicationApprove, AssignTeachers, ReturnContent,
         ConfigureScoring, ReverseXp, ExcludeLeaderboard, ReinstateLeaderboard, ReadAnalytics, ReadTeacherAnalytics,
         ReadReports, AssignReports, InvestigateReports, ResolveReports, DismissReports, ConfigureSystem,
-        TeacherActivationReissue, TeacherProfileReview, ManageOwnTeacherProfile, ManageOwnTeacherOffering, ManageOwnTeacherRelationships
+        TeacherActivationReissue, TeacherProfileReview, ManageOwnTeacherProfile, ManageOwnTeacherOffering, ManageOwnTeacherRelationships, ReadScopedTeacherProgress
     }).ToArray());
 
     // Only these non-legacy actions have a wired, scoped governed runtime.

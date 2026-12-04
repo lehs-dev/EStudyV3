@@ -14,6 +14,7 @@ internal static class TeacherGuidanceEndpoints
         teacher.MapPost("/offerings", (OfferingInput input, TeacherGuidanceUseCases service, CancellationToken ct) => service.SaveOfferingAsync(null, input, ct));
         teacher.MapPost("/offerings/{id:guid}", (Guid id, OfferingInput input, TeacherGuidanceUseCases service, CancellationToken ct) => service.SaveOfferingAsync(id, input, ct));
         teacher.MapGet("/relationships", (int? page, TeacherGuidanceUseCases service, CancellationToken ct) => service.TeacherRelationshipsAsync(page ?? 1, ct));
+        teacher.MapGet("/relationships/{id:guid}/progress", (Guid id, int? page, TeacherGuidanceUseCases service, CancellationToken ct) => service.TeacherProgressAsync(id, page ?? 1, ct));
         teacher.MapPost("/relationships/{id:guid}/end", (Guid id, GuidedEndInput input, TeacherGuidanceUseCases service, CancellationToken ct) => service.EndAsync(id, input, true, ct));
         var learner = api.MapGroup("/guided").RequireAuthorization();
         NoStore(learner);

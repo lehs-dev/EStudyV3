@@ -737,7 +737,7 @@ function Workspace() {
         onReload={() => void refreshProfile()} />}
       {space === 'teacher-discovery' && !isTeacher && <TeacherDiscovery key={actorId ?? 'guest'} accountId={actorId && profileReady && !has('admin.access') ? actorId : undefined} onJoined={() => { void refreshEnrollments(); select('learner-guided'); }} />}
       {space === 'teacher-offerings' && isTeacher && actorId && has('teachers.offerings.manage-own') && <TeacherOfferings key={actorId} accountId={actorId} />}
-      {space === 'teacher-roster' && isTeacher && actorId && has('teachers.relationships.manage-own') && <GuidedRelationships key={actorId} accountId={actorId} teacher />}
+      {space === 'teacher-roster' && isTeacher && actorId && has('teachers.relationships.manage-own') && <GuidedRelationships key={actorId} accountId={actorId} teacher showProgress={has('teachers.progress.read-scoped')} />}
       {space === 'learner-guided' && actorId && !isTeacher && profileReady && !has('admin.access') && <GuidedRelationships key={actorId} accountId={actorId} teacher={false} onStart={(enrollment, lesson) => { setSpace('learn'); setSettings(false); startSession(enrollment,lesson,'Study',false); }} />}
       {space === 'teacher-profile' && isTeacher && actorId && has('teachers.profiles.manage-own') && <TeacherProfileEditor key={actorId} accountId={actorId} />}
       {space === 'teacher-profile-review' && actorId && has('admin.access') && has('teachers.profiles.review') && <TeacherProfileReview key={actorId} accountId={actorId} />}

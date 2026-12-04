@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import type { FormEvent } from 'react';
 import { api, ApiError } from '../shared/api';
-import type { Course } from '../shared/api';
+import type { Actor, Course } from '../shared/api';
 
 type Page<T> = { items: T[]; total: number; page: number; pageSize: number };
 type Offering = { id: string; courseId: string; title: string; level: string; revision: string; open: boolean; capacity: number | null; activeRelationships: number; activeVersionId: string | null };
@@ -120,8 +120,54 @@ export function PublicGuidedOfferings({ profileId, accountId, onJoined }: { prof
   </section>;
 }
 
-export function GuidedRelationships({ accountId, teacher, onStart }: { accountId: string; teacher: boolean; onStart?: (enrollment: string, lesson: string) => void }) {
+type ScopedLessonProgress = { lessonId: string; title: string; completed: boolean; passed: boolean | null; bestScorePercent: number | null; lastStudiedAt: string | null; activeSeconds: number };
+type ScopedProgress = { relationshipId: string; alias: string; courseTitle: string; lessons: Page<ScopedLessonProgress> };
+
+function ScopedProgressPanel({ accountId, relationshipId, onClose }: { accountId: string; relationshipId: string; onClose: () => void }) {
+  const [page, setPage] = useState(1);
+  const [data, setData] = useState<ScopedProgress | null>(null);
+  const [error, setError] = useState('');
+  const [refresh, setRefresh] = useState(0);
+  useEffect(() => {
+    const controller = new AbortController();
+    setData(null); setError('');
+    async function load() {
+      try {
+        const result = await api<ScopedProgress>('/teacher/guidance/relationships/' + relationshipId + '/progress?page=' + page, undefined, controller.signal);
+        const actor = await api<Actor>('/auth/me', undefined, controller.signal);
+        if (!controller.signal.aborted && actor.id === accountId && actor.permissions.includes('teachers.progress.read-scoped') &&
+            actor.permissions.includes('teachers.relationships.manage-own') && result.relationshipId === relationshipId) setData(result);
+        else if (!controller.signal.aborted) setError('Tài khoản hoặc quyền đã thay đổi.');
+      } catch (e) { if (!controller.signal.aborted) { setData(null); setError(errorText(e)); } }
+    }
+    void load();
+    return () => controller.abort();
+  }, [accountId, relationshipId, page, refresh]);
+  return <section className="panel" aria-label="Tiến độ trong phạm vi hướng dẫn">
+    <h3>Tiến độ trong phạm vi hướng dẫn</h3>
+    <button className="secondary" onClick={onClose}>Đóng tiến độ</button>
+    <button className="secondary" onClick={() => { setData(null); setRefresh(x => x + 1); }}>Tải lại tiến độ</button>
+    {error && <p role="alert">{error}</p>}
+    {!data && !error && <p role="status">Đang tải...</p>}
+    {data && <>
+      <p>{data.alias} · {data.courseTitle}</p>
+      <p>Chỉ các hoạt động đã ghi nhận của phiên bắt đầu từ lúc đồng ý chia sẻ. Thời gian trước khi có ghi nhận theo phiên không được ước tính.</p>
+      {data.lessons.items.map(lesson => <article key={lesson.lessonId} className="panel">
+        <h4>{lesson.title}</h4>
+        <p>{lesson.completed ? 'Đã hoàn thành' : 'Chưa hoàn thành'} · {lesson.passed === null ? 'Chưa có kết quả chấm điểm' : lesson.passed ? 'Đạt' : 'Chưa đạt'}</p>
+        <p>Điểm cao nhất: {lesson.bestScorePercent === null ? '—' : lesson.bestScorePercent.toLocaleString('vi-VN', { maximumFractionDigits: 2 }) + '%'}</p>
+        <p>Thời gian học ghi nhận: {lesson.activeSeconds} giây</p>
+        <p>Lần học gần nhất: {lesson.lastStudiedAt ? new Date(lesson.lastStudiedAt).toLocaleString('vi-VN') : '—'}</p>
+      </article>)}
+      <button disabled={page <= 1} onClick={() => { setData(null); setPage(x => x - 1); }}>Trang tiến độ trước</button>
+      <button disabled={page * data.lessons.pageSize >= data.lessons.total} onClick={() => { setData(null); setPage(x => x + 1); }}>Trang tiến độ sau</button>
+    </>}
+  </section>;
+}
+
+export function GuidedRelationships({ accountId, teacher, showProgress = false, onStart }: { accountId: string; teacher: boolean; showProgress?: boolean; onStart?: (enrollment: string, lesson: string) => void }) {
   const path = teacher ? '/teacher/guidance/relationships' : '/guided/relationships';
+  const [selectedProgress, setSelectedProgress] = useState<string | null>(null);
   const [data, setData] = useState<Page<Relationship> | null>(null);
   const [page, setPage] = useState(1);
   const [error, setError] = useState('');
@@ -134,12 +180,13 @@ export function GuidedRelationships({ accountId, teacher, onStart }: { accountId
     return () => { active = false; };
   }, [path, accountId, page, refresh]);
   useEffect(() => {
-    const revalidate = () => { setData(null); setRefresh(x => x + 1); };
+    const revalidate = () => { setSelectedProgress(null); setData(null); setRefresh(x => x + 1); };
     window.addEventListener("focus", revalidate);
     return () => window.removeEventListener("focus", revalidate);
   }, [accountId]);
+  useEffect(() => { setSelectedProgress(null); }, [accountId, showProgress, page, refresh]);
   async function end(event: FormEvent<HTMLFormElement>, item: Relationship) {
-    event.preventDefault(); const d = new FormData(event.currentTarget); setBusy(true); setError('');
+    event.preventDefault(); const d = new FormData(event.currentTarget); setSelectedProgress(null); setBusy(true); setError('');
     try {
       await api(path + '/' + item.id + '/end', { expectedAccountId: accountId, expectedRevision: item.revision, reason: d.get('reason') });
       setRefresh(x => x + 1);
@@ -147,13 +194,16 @@ export function GuidedRelationships({ accountId, teacher, onStart }: { accountId
     finally { setBusy(false); }
   }
   return <section className="panel"><h2>{teacher ? 'Học viên hướng dẫn' : 'Khóa học với gia sư'}</h2>
-    <button className="secondary" disabled={busy} onClick={() => setRefresh(x => x + 1)}>Tải lại quan hệ</button>
+    <button className="secondary" disabled={busy} onClick={() => { setSelectedProgress(null); setData(null); setRefresh(x => x + 1); }}>Tải lại quan hệ</button>
     {error && <p role="alert">{error}</p>}{!data && !error && <p role="status">Đang tải...</p>}
     {data && <>{data.items.length === 0 && <p>Chưa có quan hệ trong phạm vi.</p>}
       {data.items.map(item => <article className="panel" key={item.id}><h3>{item.courseTitle}</h3>
         <p>{teacher ? item.alias : item.teacherName} · {item.status}</p><p>Đăng ký: {new Date(item.activatedAt).toLocaleString('vi-VN')}</p>
         {item.endedAt && <p>Kết thúc: {new Date(item.endedAt).toLocaleString('vi-VN')} · {item.endReason}</p>}
         {!teacher && <ul>{item.lessons.map(l => <li key={l.id}>{l.title} <button className="secondary" onClick={() => onStart?.(item.enrollmentId,l.id)}>Học bài</button></li>)}</ul>}
+        {teacher && showProgress && item.status === 'Active' && <button className="secondary" onClick={() => setSelectedProgress(item.id)}>Xem tiến độ</button>}
+        {teacher && showProgress && selectedProgress === item.id && item.status === 'Active' &&
+          <ScopedProgressPanel key={accountId + ':' + item.id} accountId={accountId} relationshipId={item.id} onClose={() => setSelectedProgress(null)} />}
         {item.status === 'Active' && <form onSubmit={e => void end(e,item)}>{teacher && <label>Lý do kết thúc<textarea name="reason" required maxLength={1000} /></label>}
           <button disabled={busy}>Kết thúc hướng dẫn</button></form>}
       </article>)}
