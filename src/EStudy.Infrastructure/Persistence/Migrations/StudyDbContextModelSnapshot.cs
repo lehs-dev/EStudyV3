@@ -63,6 +63,26 @@ namespace EStudy.Infrastructure.Persistence.Migrations
                         });
                 });
 
+            modelBuilder.Entity("EStudy.Domain.Content.CourseContributor", b =>
+                {
+                    b.Property<Guid>("CourseVersionId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<Guid>("UserId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<Guid>("OriginVersionId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.HasKey("CourseVersionId", "UserId");
+
+                    b.HasIndex("OriginVersionId");
+
+                    b.HasIndex("UserId");
+
+                    b.ToTable("CourseContributors", "content");
+                });
+
             modelBuilder.Entity("EStudy.Domain.Content.CourseVersion", b =>
                 {
                     b.Property<Guid>("Id")
@@ -73,6 +93,9 @@ namespace EStudy.Infrastructure.Persistence.Migrations
 
                     b.Property<Guid?>("BasedOnVersionId")
                         .HasColumnType("uniqueidentifier");
+
+                    b.Property<bool>("ContributorProvenanceComplete")
+                        .HasColumnType("bit");
 
                     b.Property<Guid>("CourseId")
                         .HasColumnType("uniqueidentifier");
@@ -778,6 +801,44 @@ namespace EStudy.Infrastructure.Persistence.Migrations
                     b.ToTable("StudyDayIntervals", "engagement", t =>
                         {
                             t.HasCheckConstraint("CK_StudyDayIntervals_Range", "[StartUtc] < [EndUtc] AND DATEPART(TZOFFSET, [StartUtc]) = 0 AND DATEPART(TZOFFSET, [EndUtc]) = 0");
+                        });
+                });
+
+            modelBuilder.Entity("EStudy.Domain.Identity.TeacherAccountLink", b =>
+                {
+                    b.Property<Guid>("LearnerId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("datetimeoffset");
+
+                    b.Property<string>("LearnerKind")
+                        .IsRequired()
+                        .HasMaxLength(16)
+                        .HasColumnType("nvarchar(16)");
+
+                    b.Property<Guid>("TeacherId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<string>("TeacherKind")
+                        .IsRequired()
+                        .HasMaxLength(16)
+                        .HasColumnType("nvarchar(16)");
+
+                    b.HasKey("LearnerId");
+
+                    b.HasIndex("TeacherId")
+                        .IsUnique();
+
+                    b.HasIndex("LearnerId", "LearnerKind");
+
+                    b.HasIndex("TeacherId", "TeacherKind");
+
+                    b.ToTable("TeacherAccountLinks", "identity", t =>
+                        {
+                            t.HasCheckConstraint("CK_TeacherAccountLinks_Kind", "[LearnerId] <> [TeacherId] AND [LearnerKind] = 'Learner' AND [TeacherKind] = 'Teacher'");
+
+                            t.HasCheckConstraint("CK_TeacherAccountLinks_Utc", "DATEPART(TZOFFSET,[CreatedAt]) = 0");
                         });
                 });
 
@@ -2338,6 +2399,27 @@ namespace EStudy.Infrastructure.Persistence.Migrations
                         .IsRequired();
                 });
 
+            modelBuilder.Entity("EStudy.Domain.Content.CourseContributor", b =>
+                {
+                    b.HasOne("EStudy.Domain.Content.CourseVersion", null)
+                        .WithMany("Contributors")
+                        .HasForeignKey("CourseVersionId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("EStudy.Domain.Content.CourseVersion", null)
+                        .WithMany()
+                        .HasForeignKey("OriginVersionId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("Microsoft.AspNetCore.Identity.IdentityUser<System.Guid>", null)
+                        .WithMany()
+                        .HasForeignKey("UserId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+                });
+
             modelBuilder.Entity("EStudy.Domain.Content.CourseVersion", b =>
                 {
                     b.HasOne("EStudy.Domain.Content.CourseVersion", null)
@@ -2525,6 +2607,23 @@ namespace EStudy.Infrastructure.Persistence.Migrations
                         .WithMany("Intervals")
                         .HasForeignKey("StudyDayId")
                         .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("EStudy.Domain.Identity.TeacherAccountLink", b =>
+                {
+                    b.HasOne("EStudy.Infrastructure.Identity.AccountState", null)
+                        .WithMany()
+                        .HasForeignKey("LearnerId", "LearnerKind")
+                        .HasPrincipalKey("UserId", "AccountKind")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("EStudy.Infrastructure.Identity.AccountState", null)
+                        .WithMany()
+                        .HasForeignKey("TeacherId", "TeacherKind")
+                        .HasPrincipalKey("UserId", "AccountKind")
+                        .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired();
                 });
 
@@ -2977,6 +3076,8 @@ namespace EStudy.Infrastructure.Persistence.Migrations
 
             modelBuilder.Entity("EStudy.Domain.Content.CourseVersion", b =>
                 {
+                    b.Navigation("Contributors");
+
                     b.Navigation("Lessons");
 
                     b.Navigation("ReviewRequests");

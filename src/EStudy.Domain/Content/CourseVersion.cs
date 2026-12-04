@@ -12,11 +12,14 @@ public sealed class CourseVersion
     private readonly List<Lesson> _lessons = [];
     private readonly List<Topic> _topics = [];
     private readonly List<ReviewRequest> _reviewRequests = [];
+    private readonly List<CourseContributor> _contributors = [];
     private CourseVersion() { }
     public Guid Id { get; private set; }
     public Guid CourseId { get; private set; }
     public Guid? BasedOnVersionId { get; private set; }
     public Guid AuthorId { get; private set; }
+    public bool ContributorProvenanceComplete { get; private set; }
+    public IReadOnlyList<CourseContributor> Contributors => _contributors.AsReadOnly();
     public int Number { get; private set; }
     public string Title { get; private set; } = null!;
     public ProficiencyLevel Level { get; private set; }
@@ -63,6 +66,7 @@ public sealed class CourseVersion
             Id = versionId,
             CourseId = courseId,
             AuthorId = authorId,
+            ContributorProvenanceComplete = true,
             Number = 1,
             Title = Required(title, 160),
             Level = level,
@@ -72,6 +76,7 @@ public sealed class CourseVersion
             Revision = revision
         };
         version._topics.AddRange(validatedTopics);
+        version.RecordContribution(authorId);
         return version;
     }
 
@@ -119,6 +124,7 @@ public sealed class CourseVersion
             CourseId = CourseId,
             BasedOnVersionId = Id,
             AuthorId = AuthorId,
+            ContributorProvenanceComplete = ContributorProvenanceComplete,
             Number = number,
             Title = Title,
             Level = Level,
@@ -127,6 +133,11 @@ public sealed class CourseVersion
             Status = PublicationStatus.Draft,
             Revision = revision
         };
+
+        // A clone incorporates its source's content; preserve contributor lineage.
+        foreach (var contributor in _contributors)
+            draft._contributors.Add(new CourseContributor(draft.Id, contributor.UserId, contributor.OriginVersionId));
+        draft.RecordContribution(AuthorId);
 
         // Topics are immutable shared catalogue entries.
         draft._topics.AddRange(_topics);
@@ -393,6 +404,7 @@ public sealed class CourseVersion
     {
         if (Status != PublicationStatus.Approved) throw new DomainException("content.invalid_transition", "Approval is required before publication.");
         if (!IsIndependent(publisher)) throw new DomainException("content.self_publish", "Contributors cannot publish this content.");
+        RequireContributorProvenance();
         CheckRevision(revision);
         RequireReviewRequest(ApprovedReviewRequest, requestId);
         Status = PublicationStatus.Published; PublishedAt = now; Revision = revision;
@@ -407,10 +419,28 @@ public sealed class CourseVersion
     {
         if (Status != PublicationStatus.InReview) throw new DomainException("content.invalid_transition", "Version is not under review.");
         if (!IsIndependent(reviewer)) throw new DomainException("content.self_review", "Contributors cannot review this content.");
+        RequireContributorProvenance();
     }
 
-    private bool IsIndependent(Guid actor) => actor != Guid.Empty && actor != AuthorId
+    public bool IsIndependent(Guid actor) => actor != Guid.Empty && actor != AuthorId
+        && !_contributors.Any(c => c.UserId == actor)
         && !_reviewRequests.Any(request => request.SubmittedBy == actor);
+
+    // Application calls only for a successful authorized authoring mutation.
+    // The first evidence remains immutable even after assignment revocation.
+    public void RecordContribution(Guid actor)
+    {
+        if (actor == Guid.Empty || Status is PublicationStatus.Approved or PublicationStatus.Published or PublicationStatus.Archived)
+            throw new DomainException("content.invalid_contributor", "A valid contribution to editable content is required.");
+        if (!_contributors.Any(c => c.UserId == actor))
+            _contributors.Add(new CourseContributor(Id, actor, Id));
+    }
+
+    private void RequireContributorProvenance()
+    {
+        if (!ContributorProvenanceComplete || !_contributors.Any(c => c.UserId == AuthorId))
+            throw new DomainException("content.contributor_provenance_required", "Contributor history requires verified remediation before review or publication.");
+    }
     private void CheckRevision(Guid revision)
     {
         if (revision == Guid.Empty || revision == Revision) throw new DomainException("content.invalid_revision", "A new revision is required.");

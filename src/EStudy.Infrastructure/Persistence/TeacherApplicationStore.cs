@@ -58,6 +58,7 @@ internal sealed class TeacherApplicationStore(StudyDbContext db) : ITeacherAppli
     private IQueryable<TeacherApplication> ReviewScope(Guid reviewerId) =>
         Applications.AsNoTracking().Where(a => a.Status == TeacherApplicationStatus.Pending &&
             a.ApplicantLearnerId != reviewerId &&
+            !db.Set<TeacherAccountLink>().Any(link => link.TeacherId == reviewerId && link.LearnerId == a.ApplicantLearnerId) &&
             db.AccountStates.Any(s => s.UserId == a.ApplicantLearnerId && s.AccountKind == "Learner" &&
                 s.ActivationState == "Active" && !s.IsSuspended));
 

@@ -182,6 +182,75 @@ def verify(url, env, db):
     published = admin.post(review + "/publish", {"revision": approved["revision"]})
     assert_state(db, str(version), published["revision"], "Published", 2, 0)
     print("PASS: concurrent submit exactly one winner, all edit routes locked, return/edit/resubmit and approval", flush=True)
+    verify_contributors(url, env, db, owner, foreign, admin, logins, published)
+
+
+def verify_contributors(url, env, db, owner, foreign, admin, logins, source):
+    owner_id, historical_id, admin_id = [UUID(c.request("/auth/me")["id"]) for c in (owner, foreign, admin)]
+    independent = Session(url)
+    login = credentials()
+    register(independent, login)
+    independent.post("/auth/confirm-email", confirm_registration(independent, login), HTTPStatus.NO_CONTENT)
+    independent.post("/auth/login", login, HTTPStatus.NO_CONTENT)
+    seed_roles(env, logins[0]["email"], logins[1]["email"])
+    seed_roles(env, logins[0]["email"], login["email"])
+    draft = owner.post(f"{STUDIO}/{source['id']}/clone", {"revision": source["revision"]}, HTTPStatus.CREATED)
+    version = UUID(draft["id"])
+    teacher, other_teacher = uuid4(), uuid4()
+    # Isolated fixture only: historical assigned editor evidence and pending Teacher
+    # account, not a claim that Teacher provisioning/assignment is live.
+    db(f"""
+        IF NOT EXISTS (SELECT 1 FROM content.CourseContributors WHERE CourseVersionId='{source['id']}' AND UserId='{owner_id}')
+            OR NOT EXISTS (SELECT 1 FROM content.CourseContributors WHERE CourseVersionId='{version}' AND UserId='{owner_id}' AND OriginVersionId='{source['id']}')
+            THROW 51008, 'Missing inherited author provenance.', 1;
+        INSERT dbo.AspNetUsers (Id,UserName,NormalizedUserName,EmailConfirmed,PhoneNumberConfirmed,TwoFactorEnabled,LockoutEnabled,AccessFailedCount)
+            VALUES ('{teacher}','t_{teacher.hex}','T_{teacher.hex.upper()}',0,0,0,1,0),
+                   ('{other_teacher}','t_{other_teacher.hex}','T_{other_teacher.hex.upper()}',0,0,0,1,0);
+        INSERT [identity].AccountStates (UserId,AccountKind,ActivationState,IsSuspended,Rev,UpdatedAt)
+            VALUES ('{teacher}','Teacher','PendingActivation',0,NEWID(),SYSDATETIMEOFFSET()),
+                   ('{other_teacher}','Teacher','PendingActivation',0,NEWID(),SYSDATETIMEOFFSET());
+        INSERT [identity].TeacherAccountLinks (LearnerId,TeacherId,LearnerKind,TeacherKind,CreatedAt)
+            VALUES ('{admin_id}','{teacher}','Learner','Teacher',SYSUTCDATETIME());
+        INSERT content.CourseContributors (CourseVersionId,UserId,OriginVersionId)
+            VALUES ('{version}','{historical_id}','{version}'), ('{version}','{teacher}','{version}');
+        -- A removed editor has no current authoring permission; its provenance survives.
+        DELETE m FROM dbo.AspNetUserRoles m JOIN dbo.AspNetRoles r ON r.Id=m.RoleId
+            WHERE m.UserId='{historical_id}' AND r.NormalizedName='CREATOR';
+    """)
+    for learner, linked_teacher in ((admin_id, other_teacher), (owner_id, teacher), (teacher, other_teacher)):
+        db(f"""
+            BEGIN TRY
+                INSERT [identity].TeacherAccountLinks (LearnerId,TeacherId,LearnerKind,TeacherKind,CreatedAt)
+                    VALUES ('{learner}','{linked_teacher}','Learner','Teacher',SYSUTCDATETIME());
+                THROW 51009, 'Invalid partnership accepted.', 1;
+            END TRY
+            BEGIN CATCH
+                IF ERROR_NUMBER() NOT IN (547,2601,2627) THROW;
+            END CATCH;
+        """)
+    draft = owner.post(f"{STUDIO}/{version}/submit", {"revision": draft["revision"]})
+    body = {"revision": draft["revision"]}
+    review = f"{ADMIN}/{version}"
+    for client in (foreign, admin):
+        client.post(review + "/approve", body, HTTPStatus.CONFLICT, "content.self_review")
+        client.post(review + "/return", body | {"note": "Conflict"}, HTTPStatus.CONFLICT, "content.self_review")
+    assert_state(db, str(version), draft["revision"], "InReview", 1, 1)
+    db(f"UPDATE content.CourseVersions SET ContributorProvenanceComplete=0 WHERE Id='{version}';")
+    try:
+        independent.post(review + "/approve", body, HTTPStatus.CONFLICT, "content.contributor_provenance_required")
+        independent.post(review + "/return", body | {"note": "Unknown"}, HTTPStatus.CONFLICT, "content.contributor_provenance_required")
+    finally:
+        db(f"UPDATE content.CourseVersions SET ContributorProvenanceComplete=1 WHERE Id='{version}';")
+    approved = independent.post(review + "/approve", body)
+    publish = {"revision": approved["revision"], "expectedActiveVersionId": source["id"]}
+    for client in (foreign, admin):
+        client.post(review + "/publish", publish, HTTPStatus.CONFLICT, "content.self_publish")
+    independent.post(review + "/publish", publish)
+    db(f"""
+        IF (SELECT COUNT(*) FROM content.CourseContributors WHERE CourseVersionId='{version}') <> 3
+            THROW 51010, 'Historical contributor lost during review.', 1;
+    """)
+    print("PASS C03 SQL/HTTP: inherited lineage, historical contributor with removed grant, linked conflict, unique typed links, unknown provenance denied, independent publication", flush=True)
 
 
 def main():
