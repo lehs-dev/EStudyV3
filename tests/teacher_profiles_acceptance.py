@@ -252,7 +252,7 @@ def browser_flow(base, data, username, browser_data):
     with sync_playwright() as p:
         browser = p.chromium.launch()
         for width in (390,1280):
-            context = browser.new_context(viewport={"width": width, "height": 900})
+            context = browser.new_context(base_url=base, viewport={"width": width, "height": 900})
             page = context.new_page()
             page.goto(base)
             page.get_by_role("button", name="Giáo viên trực tuyến", exact=True).click()
@@ -264,7 +264,7 @@ def browser_flow(base, data, username, browser_data):
             context.close()
             print(f"PASS E2E-22 Chromium {width}px guest actual discovery/detail", flush=True)
         # Actual Teacher login + own edit/submit, actual Admin MFA + review.
-        context = browser.new_context(viewport={"width":1280,"height":900})
+        context = browser.new_context(base_url=base, viewport={"width":1280,"height":900})
         page = context.new_page()
         page.goto(base)
         page.get_by_role("button", name="Đăng nhập Teacher", exact=True).click()
@@ -278,7 +278,7 @@ def browser_flow(base, data, username, browser_data):
         page.get_by_role("button", name="Gửi duyệt hồ sơ", exact=True).click()
         expect(page.get_by_text("Trạng thái: Pending", exact=False)).to_be_visible()
         context.close()
-        context = browser.new_context(viewport={"width":390,"height":900})
+        context = browser.new_context(base_url=base, viewport={"width":390,"height":900})
         page = context.new_page()
         page.goto(base)
         browser_login(page, login, uid, expect)
