@@ -170,6 +170,7 @@ public sealed class EnrollmentUseCaseTests
         public void Add(CourseVersion version) => Course = version;
         public Task<CourseVersion?> FindAsync(Guid id, CancellationToken ct) =>
             Task.FromResult(Course?.Id == id ? Course : null);
+        public Task<int?> FindLatestOwnedVersionNumberAsync(Guid courseId, Guid authorId, CancellationToken ct) => throw new NotSupportedException();
         public Task CommitAsync(CancellationToken ct)
         {
             Commits++;

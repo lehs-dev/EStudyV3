@@ -5,7 +5,7 @@ namespace EStudy.Domain.Content;
 public enum PublicationStatus { Draft, InReview, ChangesRequested, Approved, Published, Archived }
 public enum ProficiencyLevel { A1, A2, B1, B2, C1, C2 }
 
-// Initial aggregate: one immutable published version; version branching is a future use case.
+// Course version aggregate; publication switching is a separate consistency boundary.
 public sealed class CourseVersion
 {
     private readonly List<Section> _sections = [];
@@ -15,6 +15,7 @@ public sealed class CourseVersion
     private CourseVersion() { }
     public Guid Id { get; private set; }
     public Guid CourseId { get; private set; }
+    public Guid? BasedOnVersionId { get; private set; }
     public Guid AuthorId { get; private set; }
     public int Number { get; private set; }
     public string Title { get; private set; } = null!;
@@ -74,6 +75,92 @@ public sealed class CourseVersion
         return version;
     }
 
+    // UC-24 / BR-014: build a detached draft using the caller's reserved
+    // version number and new physical identifiers.
+    public CourseVersion CloneAsDraft(int number, Guid revision, IReadOnlyDictionary<Guid, Guid> physicalIds)
+    {
+        if (Status != PublicationStatus.Published)
+            throw new DomainException("content.invalid_transition", "Only a published version can be cloned.");
+        if (number <= Number)
+            throw new DomainException("content.invalid_version", "The new version number must be greater than the source.");
+        CheckRevision(revision);
+
+        ArgumentNullException.ThrowIfNull(physicalIds);
+        var sourceIds = new List<Guid> { Id };
+        var sectionLogicalIds = new HashSet<Guid>();
+        var lessonLogicalIds = new HashSet<Guid>();
+        foreach (var section in _sections)
+        {
+            RequireLogicalId(section.LogicalId, sectionLogicalIds);
+            sourceIds.Add(section.Id);
+            foreach (var lesson in section.Lessons)
+            {
+                RequireLogicalId(lesson.LogicalId, lessonLogicalIds);
+                sourceIds.Add(lesson.Id);
+                foreach (var block in lesson.Blocks)
+                {
+                    sourceIds.Add(block.Id);
+                    if (block.Exercise is { } exercise) sourceIds.Add(exercise.Id);
+                }
+            }
+        }
+
+        var reservedIds = new HashSet<Guid>(sourceIds) { Guid.Empty, CourseId };
+        reservedIds.UnionWith(sectionLogicalIds);
+        reservedIds.UnionWith(lessonLogicalIds);
+        if (physicalIds.Count != sourceIds.Count || sourceIds.Distinct().Count() != sourceIds.Count
+            || sourceIds.Any(id => !physicalIds.ContainsKey(id))
+            || physicalIds.Values.Any(id => !reservedIds.Add(id)))
+            throw new DomainException("content.invalid_id", "Each snapshot entity requires a distinct new physical identifier.");
+
+        var draft = new CourseVersion
+        {
+            Id = physicalIds[Id],
+            CourseId = CourseId,
+            BasedOnVersionId = Id,
+            AuthorId = AuthorId,
+            Number = number,
+            Title = Title,
+            Level = Level,
+            Summary = Summary,
+            Objective = Objective,
+            Status = PublicationStatus.Draft,
+            Revision = revision
+        };
+
+        // Topics are immutable shared catalogue entries.
+        draft._topics.AddRange(_topics);
+        foreach (var section in _sections.OrderBy(s => s.Position))
+        {
+            var newSection = new Section(physicalIds[section.Id], section.Title, section.Objective, section.Position,
+                section.IsDefault, section.LogicalId);
+            draft._sections.Add(newSection);
+            foreach (var lesson in section.Lessons.OrderBy(l => l.Position))
+            {
+                var newLesson = new Lesson(physicalIds[lesson.Id], newSection.Id, lesson.Title, lesson.Position, lesson.LogicalId);
+                newSection.AddLesson(newLesson);
+                draft._lessons.Add(newLesson);
+                foreach (var block in lesson.Blocks.OrderBy(b => b.Position))
+                {
+                    var newBlock = new ContentBlock(physicalIds[block.Id], newLesson.Id, block.Type, block.Position,
+                        block.Payload, block.SchemaVersion, block.RequiresAcknowledgment);
+                    if (block.Exercise is { } exercise)
+                        newBlock.AttachExercise(new Exercise(physicalIds[exercise.Id], newBlock.Id, exercise.EvaluatorVersion,
+                            exercise.AnswerJson, exercise.Feedback, exercise.Required, exercise.MaxPoints, exercise.Hint));
+                    newLesson.AddBlock(newBlock);
+                }
+            }
+        }
+
+        return draft;
+    }
+
+    private static void RequireLogicalId(Guid? logicalId, HashSet<Guid> knownIds)
+    {
+        if (logicalId is not { } id || id == Guid.Empty || !knownIds.Add(id))
+            throw new DomainException("content.logical_identity_required", "Every source section and lesson needs a known, unique logical identifier.");
+    }
+
     private static List<Topic> ValidateTopics(IReadOnlyList<Topic>? topics)
     {
         if (topics is null || topics.Count == 0) return [];
@@ -89,7 +176,7 @@ public sealed class CourseVersion
     public void AddSection(Guid id, string title, string? objective, Guid revision)
     {
         RequireEditable();
-        if (id == Guid.Empty || _sections.Any(s => s.Id == id))
+        if (id == Guid.Empty || _sections.Any(s => s.Id == id || s.LogicalId == id))
             throw new DomainException("content.invalid_section", "Section identifier is invalid or duplicated.");
         var section = new Section(id, Required(title, 160), Optional(objective, 1000), _sections.Count + 1, false);
         CheckRevision(revision);
@@ -116,7 +203,7 @@ public sealed class CourseVersion
     public void AddLesson(Guid id, string title, string instruction, Guid revision, Guid? sectionId, Guid defaultSectionId, Guid instructionBlockId)
     {
         RequireEditable();
-        if (id == Guid.Empty || instructionBlockId == Guid.Empty || _lessons.Any(l => l.Id == id))
+        if (id == Guid.Empty || instructionBlockId == Guid.Empty || _lessons.Any(l => l.Id == id || l.LogicalId == id))
             throw new DomainException("content.invalid_lesson", "Lesson identifier is invalid or duplicated.");
         var validatedTitle = Required(title, 160);
         var validatedInstruction = Required(instruction, 4000);
@@ -239,8 +326,8 @@ public sealed class CourseVersion
     {
         if (sectionId.HasValue) return FindSection(sectionId.Value);
         if (DefaultSection is { } existing) return existing;
-        if (defaultSectionId == Guid.Empty)
-            throw new DomainException("content.invalid_section", "A default section id is required.");
+        if (defaultSectionId == Guid.Empty || _sections.Any(s => s.Id == defaultSectionId || s.LogicalId == defaultSectionId))
+            throw new DomainException("content.invalid_section", "Default section identifier is invalid or duplicated.");
         var created = new Section(defaultSectionId, Section.DefaultTitle, null, _sections.Count + 1, true);
         _sections.Add(created);
         return created;
@@ -348,9 +435,17 @@ public sealed class Section
     public const string DefaultTitle = "Bài học";
     private readonly List<Lesson> _lessons = [];
     private Section() { }
-    internal Section(Guid id, string title, string? objective, int position, bool isDefault)
-    { Id = id; Title = title; Objective = objective; Position = position; IsDefault = isDefault; }
+    internal Section(Guid id, string title, string? objective, int position, bool isDefault, Guid? inheritedLogicalId = null)
+    {
+        Id = id;
+        LogicalId = inheritedLogicalId ?? id;
+        Title = title;
+        Objective = objective;
+        Position = position;
+        IsDefault = isDefault;
+    }
     public Guid Id { get; private set; }
+    public Guid? LogicalId { get; private set; }
     public string Title { get; private set; } = null!;
     public string? Objective { get; private set; }
     public int Position { get; private set; }
@@ -376,9 +471,16 @@ public sealed class Lesson
 {
     private readonly List<ContentBlock> _blocks = [];
     private Lesson() { }
-    internal Lesson(Guid id, Guid sectionId, string title, int position)
-    { Id = id; SectionId = sectionId; Title = title; Position = position; }
+    internal Lesson(Guid id, Guid sectionId, string title, int position, Guid? inheritedLogicalId = null)
+    {
+        Id = id;
+        LogicalId = inheritedLogicalId ?? id;
+        SectionId = sectionId;
+        Title = title;
+        Position = position;
+    }
     public Guid Id { get; private set; }
+    public Guid? LogicalId { get; private set; }
     public Guid SectionId { get; private set; }
     public string Title { get; private set; } = null!;
     public int Position { get; private set; }

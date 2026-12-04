@@ -109,6 +109,8 @@ public sealed class StudyDbContext(DbContextOptions<StudyDbContext> options)
         {
             b.ToTable("CourseVersions", "content"); b.HasKey(c => c.Id);
             b.HasAlternateKey(c => new { c.CourseId, c.Id });
+            b.HasOne<CourseVersion>().WithMany().HasForeignKey(c => new { c.CourseId, c.BasedOnVersionId })
+                .HasPrincipalKey(c => new { c.CourseId, c.Id }).OnDelete(DeleteBehavior.Restrict);
             b.Property(c => c.Id).ValueGeneratedNever();
             b.Property(c => c.Title).IsRequired().HasMaxLength(160);
             b.Property(c => c.Level).HasConversion<string>().HasMaxLength(8);
@@ -219,6 +221,7 @@ public sealed class StudyDbContext(DbContextOptions<StudyDbContext> options)
             b.Property(s => s.Objective).HasMaxLength(1000);
             b.Property(s => s.IsDefault).IsRequired();
             b.HasIndex("CourseVersionId", nameof(Section.Position)).IsUnique();
+            b.HasIndex("CourseVersionId", nameof(Section.LogicalId)).IsUnique().HasFilter("[LogicalId] IS NOT NULL");
             b.HasMany(s => s.Lessons).WithOne().HasForeignKey(l => l.SectionId).IsRequired().OnDelete(DeleteBehavior.Cascade);
             b.Navigation(s => s.Lessons).HasField("_lessons").UsePropertyAccessMode(PropertyAccessMode.Field);
         });
@@ -227,6 +230,7 @@ public sealed class StudyDbContext(DbContextOptions<StudyDbContext> options)
             b.ToTable("Lessons", "content", t => t.HasCheckConstraint("CK_Lessons_Position", "[Position] >= 1")); b.HasKey(l => l.Id); b.Property(l => l.Id).ValueGeneratedNever();
             b.Property(l => l.Title).HasMaxLength(160).IsRequired();
             b.HasIndex(nameof(Lesson.SectionId), nameof(Lesson.Position)).IsUnique();
+            b.HasIndex("CourseVersionId", nameof(Lesson.LogicalId)).IsUnique().HasFilter("[LogicalId] IS NOT NULL");
             // Alternate key so Sessions can reference the (version, lesson)
             // pair the design pins, not just the lesson id.
             b.HasAlternateKey("CourseVersionId", nameof(Lesson.Id));

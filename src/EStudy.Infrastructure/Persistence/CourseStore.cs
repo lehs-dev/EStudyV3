@@ -9,6 +9,10 @@ namespace EStudy.Infrastructure.Persistence;
 internal sealed class CourseStore(StudyDbContext db) : ICourseRepository, ICourseQueries, IUnitOfWork, ICourseReviewAuditWriter
 {
     public Task<CourseVersion?> FindAsync(Guid id, CancellationToken ct) => db.CourseVersions.Include(c => c.Lessons).Include(c => c.Sections).ThenInclude(s => s.Lessons).ThenInclude(l => l.Blocks).ThenInclude(b => b.Exercise).Include(c => c.Topics).Include(c => c.ReviewRequests).SingleOrDefaultAsync(c => c.Id == id, ct);
+    public Task<int?> FindLatestOwnedVersionNumberAsync(Guid courseId, Guid authorId, CancellationToken ct) =>
+        db.CourseVersions.Where(version => version.CourseId == courseId).GroupBy(version => version.CourseId)
+            .Where(versions => versions.All(version => version.AuthorId == authorId))
+            .Select(versions => (int?)versions.Max(version => version.Number)).SingleOrDefaultAsync(ct);
     public void Add(CourseVersion version)
     {
         // Topics are predefined seed rows: attach them as unchanged so EF only
@@ -39,7 +43,8 @@ internal sealed class CourseStore(StudyDbContext db) : ICourseRepository, ICours
             if (profileConflict || IsUniqueViolation(ex, "PK_LearningProfiles"))
                 throw new UseCaseException(409, "profile.concurrent_update", "Reload profile before saving.");
             if (ex is DbUpdateConcurrencyException) throw new UseCaseException(409, "content.concurrent_update", "Refresh the course and retry.");
-            if (IsUniqueViolation(ex, "IX_ReviewRequests_CourseVersionId") || IsUniqueViolation(ex, "IX_ReviewRequests_CourseVersionId_Round"))
+            if (IsUniqueViolation(ex, "IX_ReviewRequests_CourseVersionId") || IsUniqueViolation(ex, "IX_ReviewRequests_CourseVersionId_Round")
+                || IsUniqueViolation(ex, "IX_CourseVersions_CourseId_Number"))
                 throw new UseCaseException(409, "content.concurrent_update", "Refresh the course and retry.");
             if (IsEnrollmentConflict(ex)) throw new UseCaseException(409, "learning.enrollment_exists", "Already enrolled.");
             if (IsOpenSessionConflict(ex)) throw new UseCaseException(409, "learning.session_exists", "A session is already open for this lesson.");

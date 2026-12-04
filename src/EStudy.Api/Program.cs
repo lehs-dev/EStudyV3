@@ -260,6 +260,8 @@ var studio = api.MapGroup("/studio/courses").RequireAuthorization();
 studio.MapGet("", async (ClaimsPrincipal user, IIdentityAccess identity, CourseUseCases useCases, CancellationToken ct) => await useCases.OwnAsync(await GetActor(user, identity, ct), ct));
 studio.MapPost("", async (CreateCourse input, ClaimsPrincipal user, IIdentityAccess identity, CourseUseCases useCases, CancellationToken ct) =>
     Results.Ok(await useCases.CreateAsync(await GetActor(user, identity, ct), input.Title, input.Level, ct, input.Summary, input.Objective, input.Topics)));
+studio.MapPost("/{id:guid}/clone", async (Guid id, RevisionInput input, ClaimsPrincipal user, IIdentityAccess identity, CourseUseCases useCases, CancellationToken ct) =>
+    Results.Json(await useCases.CloneAsync(await GetActor(user, identity, ct), id, input.Revision, ct), statusCode: StatusCodes.Status201Created));
 studio.MapPost("/{id:guid}/lessons", async (Guid id, AddLesson input, ClaimsPrincipal user, IIdentityAccess identity, CourseUseCases useCases, CancellationToken ct) =>
     await useCases.AddLessonAsync(await GetActor(user, identity, ct), id, input.Revision, input.Title, input.Instruction, ct, input.SectionId));
 studio.MapPost("/{id:guid}/sections", async (Guid id, AddSection input, ClaimsPrincipal user, IIdentityAccess identity, CourseUseCases useCases, CancellationToken ct) =>

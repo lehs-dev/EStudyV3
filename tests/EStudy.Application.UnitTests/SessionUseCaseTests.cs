@@ -526,6 +526,7 @@ public sealed class SessionUseCaseTests
 
         public Task<CourseVersion?> FindAsync(Guid id, CancellationToken ct) =>
             Task.FromResult(Course?.Id == id ? Course : null);
+        public Task<int?> FindLatestOwnedVersionNumberAsync(Guid courseId, Guid authorId, CancellationToken ct) => throw new NotSupportedException();
         void ICourseRepository.Add(CourseVersion course) => Course = course;
         Task<Enrollment?> IEnrollmentRepository.FindAsync(Guid userId, Guid courseVersionId, CancellationToken ct) =>
             Task.FromResult(Enrollments.SingleOrDefault(e => e.UserId == userId && e.CourseVersionId == courseVersionId));

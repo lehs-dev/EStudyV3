@@ -46,6 +46,7 @@ def verify_legacy_upgrade(options, env):
     migrate("20261203201826_AddGovernanceAuditLogs")
     checks = options.sql_container, upgrade_db
     author, known_course, known_version, known_revision, unknown_course, unknown_version, unknown_revision = (uuid4() for _ in range(7))
+    original_section, original_lesson, imported_version, imported_section, imported_lesson = (uuid4() for _ in range(5))
     sql(*checks, f"""
         IF OBJECT_ID(N'content.Publications') IS NOT NULL
             THROW 51021, 'Expected the historical publication schema.', 1;
@@ -56,7 +57,15 @@ def verify_legacy_upgrade(options, env):
         VALUES ('{known_version}', '{known_course}', '{author}', 1, N'Known publication time', 'A1', 'Published',
                 '2025-09-01T05:00:00+00:00', '{known_revision}'),
                ('{unknown_version}', '{unknown_course}', '{author}', 1, N'Unknown publication time', 'A1', 'Published',
-                NULL, '{unknown_revision}');
+                NULL, '{unknown_revision}'),
+               ('{imported_version}', '{known_course}', '{author}', 2, N'Imported draft with unknown lineage', 'A1', 'Draft',
+                NULL, NEWID());
+        INSERT content.Sections (Id, CourseVersionId, Title, Position, IsDefault)
+        VALUES ('{original_section}', '{known_version}', N'Old section', 1, 1),
+               ('{imported_section}', '{imported_version}', N'Old section', 1, 1);
+        INSERT content.Lessons (Id, CourseVersionId, SectionId, Title, Position)
+        VALUES ('{original_lesson}', '{known_version}', '{original_section}', N'Old lesson', 1),
+               ('{imported_lesson}', '{imported_version}', '{imported_section}', N'Old lesson', 1);
         INSERT content.LegacyReviewEvidence (CourseVersionId, AuthorId, Status, ReviewerId, ReviewNote, PublishedAt, Revision)
         SELECT Id, AuthorId, Status, ReviewerId, ReviewNote, PublishedAt, Revision FROM content.CourseVersions
         WHERE Id IN ('{known_version}', '{unknown_version}');
@@ -64,7 +73,7 @@ def verify_legacy_upgrade(options, env):
     duplicate = uuid4()
     sql(*checks, f"""
         INSERT content.CourseVersions (Id, CourseId, AuthorId, Number, Title, Level, Status, PublishedAt, Revision)
-        VALUES ('{duplicate}', '{known_course}', '{author}', 2, N'Ambiguous old duplicate', 'A1', 'Published', NULL, NEWID());
+        VALUES ('{duplicate}', '{known_course}', '{author}', 3, N'Ambiguous old duplicate', 'A1', 'Published', NULL, NEWID());
     """)
     migrate(expect_ambiguity=True)
     sql(*checks, f"""
@@ -87,32 +96,37 @@ def verify_legacy_upgrade(options, env):
               AND p.Provenance = 'LegacyStatus' AND p.PublisherId IS NULL AND p.EndedAt IS NULL
               AND v.Status = 'Published' AND p.PublishedAt IS NULL AND v.PublishedAt IS NULL)
             THROW 51023, 'Legacy source timestamp or identity was altered.', 1;
+        IF NOT EXISTS (SELECT 1 FROM content.Sections WHERE Id = '{original_section}' AND LogicalId = Id)
+            OR NOT EXISTS (SELECT 1 FROM content.Lessons WHERE Id = '{original_lesson}' AND LogicalId = Id)
+            OR NOT EXISTS (SELECT 1 FROM content.Sections WHERE Id = '{imported_section}' AND LogicalId IS NULL)
+            OR NOT EXISTS (SELECT 1 FROM content.Lessons WHERE Id = '{imported_lesson}' AND LogicalId IS NULL)
+            OR NOT EXISTS (SELECT 1 FROM content.CourseVersions WHERE Id = '{imported_version}' AND BasedOnVersionId IS NULL)
+            THROW 51034, 'Expected trusted original IDs and unresolved imported lineage.', 1;
     """)
     print("PASS P-07 populated upgrade: ambiguity rolls back, real dates and unknown provenance preserved", flush=True)
 
 
-def prepare_version(db, author, reviewer, name, number, course_id=None):
-    title = f"{name} v{number}"
-    draft = author.post(STUDIO, {"title": title, "level": "A1"})
-    version_id = UUID(draft["id"])
-    edit = f"{STUDIO}/{version_id}"
+def prepare_original(author, reviewer, name):
+    draft = author.post(STUDIO, {"title": name, "level": "A1", "topics": ["grammar"]})
+    edit = f"{STUDIO}/{draft['id']}"
     draft = author.post(edit + "/lessons", {
-        "revision": draft["revision"], "title": f"Pinned lesson {number}", "instruction": f"Instruction for version {number}.",
+        "revision": draft["revision"], "title": "Pinned lesson 1", "instruction": "Instruction for version 1.",
     })
     lesson, = draft["lessons"]
-    draft = author.post(f"{edit}/lessons/{lesson['id']}/exercises", {
-        "revision": draft["revision"], "type": "typing", "prompt": {"prompt": f"Type example {number}."},
-        "answer": {"expected": f"Typed answer version {number}."}, "maxPoints": number, "required": True,
+    draft = author.post(f"{edit}/lessons/{lesson['id']}/instruction-blocks", {
+        "revision": draft["revision"], "text": "Read the rule before typing.", "requiresAcknowledgment": True,
     })
-    if course_id is not None:
-        # A clone API is outside this fixture. Link only the Studio-created
-        # Draft to an existing logical course, keeping distinct physical IDs.
-        assert number in {2, 3, 4}
-        db(f"""
-            UPDATE content.CourseVersions SET CourseId = '{course_id}', Number = {number}
-            WHERE Id = '{version_id}' AND Status = 'Draft' AND Number = 1 AND Revision = '{UUID(draft['revision'])}';
-            IF @@ROWCOUNT <> 1 THROW 51024, 'Expected one unsubmitted version fixture.', 1;
-        """)
+    draft = author.post(f"{edit}/lessons/{lesson['id']}/exercises", {
+        "revision": draft["revision"], "type": "typing", "prompt": {"prompt": "Type example 1."},
+        "answer": {"expected": "Typed answer version 1."}, "maxPoints": 1, "required": True,
+        "hint": "Begin with a capital T.",
+    })
+    return approve_version(author, reviewer, draft)
+
+
+def approve_version(author, reviewer, draft):
+    version_id = UUID(draft["id"])
+    edit = f"{STUDIO}/{version_id}"
     submitted = author.post(edit + "/submit", {"revision": draft["revision"]})
     request_id, round_number = current_round(reviewer, submitted)
     assert round_number == 1
@@ -120,9 +134,49 @@ def prepare_version(db, author, reviewer, name, number, course_id=None):
         "revision": submitted["revision"], "reviewRequestId": str(request_id),
     })
     assert approved["status"] == "Approved" and approved["id"] == draft["id"]
-    if course_id is not None:
-        assert UUID(approved["courseId"]) == course_id
     return approved, request_id
+
+
+def clone_version(author, source):
+    return author.post(f"{STUDIO}/{source['id']}/clone", {"revision": source["revision"]}, H.CREATED)
+
+
+def edit_successor(author, reviewer, draft):
+    number = draft["versionNumber"]
+    lesson, = draft["lessons"]
+    changed = author.post(f"{STUDIO}/{draft['id']}/lessons/{lesson['id']}/edit", {
+        "revision": draft["revision"], "title": f"Pinned lesson {number}",
+        "instruction": f"Edited introduction for version {number}.",
+    })
+    return approve_version(author, reviewer, changed)
+
+
+def verify_lineage(db, source, draft):
+    assert draft["status"] == "Draft" and draft["basedOnVersionId"] == source["id"]
+    assert draft["courseId"] == source["courseId"] and draft["revision"] != source["revision"]
+    assert draft["topics"] == source["topics"] and draft["reviewNote"] is None
+    old_section, = source["sections"]
+    new_section, = draft["sections"]
+    old_lesson, = source["lessons"]
+    new_lesson, = draft["lessons"]
+    assert old_section["id"] != new_section["id"] and old_lesson["id"] != new_lesson["id"]
+    for old, new in zip(old_lesson["blocks"], new_lesson["blocks"], strict=True):
+        assert new["id"] != old["id"]
+        assert {key: value for key, value in old.items() if key not in {"id", "exercise"}} == {
+            key: value for key, value in new.items() if key not in {"id", "exercise"}}
+        if old["exercise"]:
+            assert new["exercise"]["id"] != old["exercise"]["id"]
+            assert old["exercise"] | {"id": new["exercise"]["id"]} == new["exercise"]
+    db(f"""
+        IF NOT EXISTS (SELECT 1 FROM content.Sections parent JOIN content.Sections child ON child.LogicalId = parent.LogicalId
+            WHERE parent.Id = '{UUID(old_section['id'])}' AND child.Id = '{UUID(new_section['id'])}')
+            OR NOT EXISTS (SELECT 1 FROM content.Lessons parent JOIN content.Lessons child ON child.LogicalId = parent.LogicalId
+            WHERE parent.Id = '{UUID(old_lesson['id'])}' AND child.Id = '{UUID(new_lesson['id'])}')
+            OR NOT EXISTS (SELECT 1 FROM content.CourseVersions WHERE Id = '{UUID(draft['id'])}'
+                AND BasedOnVersionId = '{UUID(source['id'])}' AND Status = 'Draft' AND PublishedAt IS NULL)
+            OR EXISTS (SELECT 1 FROM content.ReviewRequests WHERE CourseVersionId = '{UUID(draft['id'])}')
+            THROW 51033, 'Clone lineage, physical IDs or draft state were not persisted.', 1;
+    """)
 
 
 def publish_body(candidate, expected_active=None):
@@ -187,9 +241,13 @@ def start_lesson(learner, enrollment, lesson, mode="Study"):
 
 def complete_lesson(learner, state, response, points):
     target = f"/sessions/{state['id']}"
+    required_instruction, = [activity for activity in state["activities"] if activity["type"] == "Instruction" and activity["required"]]
+    acknowledged = learner.post(f"{target}/instructions/{required_instruction['blockId']}/acknowledge", {
+        "revision": state["revision"], "requestKey": str(uuid4()),
+    })
     exercise, = [activity for activity in state["activities"] if activity["type"] == "Exercise"]
     attempt = learner.post(target + "/answers", {
-        "exerciseId": exercise["exerciseId"], "revision": state["revision"],
+        "exerciseId": exercise["exerciseId"], "revision": acknowledged["revision"],
         "requestKey": str(uuid4()), "answer": {"text": response},
     })
     assert attempt["correct"] is True and attempt["earnedPoints"] == points
@@ -221,6 +279,52 @@ def race_publish(reviewer, candidates, current):
     return outcomes[winner], candidates[winner], candidates[loser]
 
 
+def clone_in_browser(author, source, screenshot_dir):
+    from playwright.sync_api import expect, sync_playwright
+    from uc10_vocabulary import run_vite
+
+    base = "http://localhost:5173"
+    with run_vite(), sync_playwright() as playwright:
+        browser = playwright.chromium.launch()
+        try:
+            context = browser.new_context(viewport={"width": 390, "height": 844})
+            attach_cookies(context, author, base)
+            page = context.new_page()
+            page.goto(base)
+            page.get_by_role("button", name="Creator Studio", exact=True).click()
+            card = page.get_by_role("article").filter(has=page.get_by_role("heading", name=source["title"], exact=True))
+            with page.expect_response(lambda response: request_at(response, "POST", f"{STUDIO}/{source['id']}/clone")) as created:
+                card.get_by_role("button", name="Tạo bản nháp từ phiên bản này", exact=True).click()
+            response = created.value
+            assert response.status == H.CREATED and response.request.post_data_json == {"revision": source["revision"]}
+            draft = response.json()
+            expect(page.get_by_text("Đã tạo bản nháp phiên bản 2.", exact=True)).to_be_visible()
+            cloned = card.filter(has_text="Bản nháp · Phiên bản 2")
+            expect(cloned.get_by_role("button", name="Gửi duyệt", exact=True)).to_be_enabled()
+            expect(cloned.get_by_role("button", name="Tạo bản nháp từ phiên bản này", exact=True)).to_have_count(0)
+            if screenshot_dir:
+                cloned.screenshot(path=screenshot_dir / "uc24-studio-clone-390.png")
+            context.close()
+            return draft
+        finally:
+            browser.close()
+
+
+def clone_contenders(author, source):
+    ready = Barrier(2, timeout=15)
+
+    def send(_):
+        client = Session(author.url)
+        for cookie in author.cookies:
+            client.cookies.set_cookie(copy(cookie))
+        csrf = client.csrf()
+        ready.wait()
+        return client.request(f"{STUDIO}/{source['id']}/clone", H.CREATED, {"revision": source["revision"]}, csrf)
+
+    with ThreadPoolExecutor(max_workers=2) as workers:
+        return sorted(workers.map(send, range(2)), key=lambda draft: draft["versionNumber"])
+
+
 def verify_browser(learner, v1, v2, enrollment, session, screenshot_dir):
     from playwright.sync_api import expect, sync_playwright
     from uc10_vocabulary import run_vite
@@ -238,8 +342,13 @@ def verify_browser(learner, v1, v2, enrollment, session, screenshot_dir):
                 has=page.get_by_role("heading", name="Catalog", exact=True))
             enrolled_courses = page.locator("section").filter(
                 has=page.get_by_role("heading", name="Khóa học của tôi", exact=True))
-            expect(catalog.get_by_role("heading", name=v2["title"], exact=True)).to_be_visible()
-            expect(catalog.get_by_role("heading", name=v1["title"], exact=True)).to_have_count(0)
+            public_card = catalog.get_by_role("article").filter(has=page.get_by_role("heading", name=v2["title"], exact=True))
+            expect(public_card).to_have_count(1)
+            with page.expect_response(lambda response: request_at(response, "GET", f"/catalog/{v2['id']}")) as preview_request:
+                public_card.get_by_role("button", name="Xem trước", exact=True).click()
+            assert preview_request.value.ok
+            expect(catalog.get_by_text(v2["lessons"][0]["title"], exact=True)).to_be_visible()
+            expect(catalog.get_by_text(lesson["title"], exact=True)).to_have_count(0)
             expect(enrolled_courses.get_by_role("heading", name=v1["title"], exact=True)).to_be_visible()
 
             page.goto(base + "/learn/progress")
@@ -277,14 +386,16 @@ def verify_switch(url, env, db, browser=False, screenshot_dir=None):
     reviewer, reviewer_login = account(url)
     old_learner, _ = account(url)
     new_learner, _ = account(url)
+    other_author, other_login = account(url)
     guest = Session(url)
     seed_roles(env, author_login["email"], reviewer_login["email"])
+    seed_roles(env, other_login["email"], reviewer_login["email"])
     publisher = UUID(reviewer.request("/auth/me")["id"])
     complete_profile(old_learner)
     complete_profile(new_learner)
 
     name = "UC24 switch " + uuid4().hex
-    first = prepare_version(db, author, reviewer, name, 1)
+    first = prepare_original(author, reviewer, name)
     v1 = reviewer.post(*publish_body(first))
     assert v1["status"] == "Published"
     course_id = UUID(v1["courseId"])
@@ -300,9 +411,22 @@ def verify_switch(url, env, db, browser=False, screenshot_dir=None):
     original_progress = old_learner.request(original_activity_url)
     assert [item["sessionId"] for item in original_progress["items"]] == [starting["id"]]
 
-    second = prepare_version(db, author, reviewer, name, 2, course_id)
-    contender_a = prepare_version(db, author, reviewer, name, 3, course_id)
-    contender_b = prepare_version(db, author, reviewer, name, 4, course_id)
+    clone_route, clone_body = f"{STUDIO}/{v1['id']}/clone", {"revision": v1["revision"]}
+    old_learner.post(clone_route, clone_body, H.FORBIDDEN, "access.denied")
+    other_author.post(clone_route, clone_body, H.NOT_FOUND, "content.not_found")
+    assert author.request(clone_route, H.BAD_REQUEST, clone_body)["title"] == "Invalid CSRF token."
+    author.post(clone_route, {"revision": str(uuid4())}, H.CONFLICT, "content.stale_revision")
+    draft = clone_in_browser(author, v1, screenshot_dir) if browser else clone_version(author, v1)
+    assert draft["versionNumber"] == 2
+    verify_lineage(db, v1, draft)
+    author.post(f"{STUDIO}/{draft['id']}/clone", {"revision": draft["revision"]}, H.CONFLICT, "content.invalid_transition")
+    contenders = clone_contenders(author, v1)
+    assert [contender["versionNumber"] for contender in contenders] == [3, 4]
+    for contender in contenders:
+        verify_lineage(db, v1, contender)
+    second = edit_successor(author, reviewer, draft)
+    contender_a, contender_b = [edit_successor(author, reviewer, contender) for contender in contenders]
+    print("PASS UC-24 clone: scope, revision, ACK and Hint, physical IDs, stable lineage and concurrent numbering", flush=True)
     v2, _ = second
     v2_lesson, = v2["lessons"]
     assert v2_lesson["id"] != v1_lesson["id"]
@@ -348,7 +472,7 @@ def verify_switch(url, env, db, browser=False, screenshot_dir=None):
     new_enrollment = new_learner.post("/enrollments", {"courseVersionId": v2["id"]})
     assert new_enrollment["courseVersionId"] == v2["id"] and new_enrollment["courseId"] == str(course_id)
     new_session = start_lesson(new_learner, new_enrollment, v2_lesson)
-    complete_lesson(new_learner, new_session, "Typed answer version 2.", 2)
+    complete_lesson(new_learner, new_session, "Typed answer version 1.", 1)
     new_learner.request(original_result_url, H.NOT_FOUND, code="content.not_found")
     assert old_learner.request(original_result_url) == original_result
     assert old_learner.request(original_activity_url) == original_progress

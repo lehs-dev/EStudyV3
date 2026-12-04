@@ -71,6 +71,9 @@ namespace EStudy.Infrastructure.Persistence.Migrations
                     b.Property<Guid>("AuthorId")
                         .HasColumnType("uniqueidentifier");
 
+                    b.Property<Guid?>("BasedOnVersionId")
+                        .HasColumnType("uniqueidentifier");
+
                     b.Property<Guid>("CourseId")
                         .HasColumnType("uniqueidentifier");
 
@@ -117,6 +120,8 @@ namespace EStudy.Infrastructure.Persistence.Migrations
                     b.HasKey("Id");
 
                     b.HasIndex("AuthorId");
+
+                    b.HasIndex("CourseId", "BasedOnVersionId");
 
                     b.HasIndex("CourseId", "Number")
                         .IsUnique();
@@ -207,6 +212,9 @@ namespace EStudy.Infrastructure.Persistence.Migrations
                     b.Property<Guid>("CourseVersionId")
                         .HasColumnType("uniqueidentifier");
 
+                    b.Property<Guid?>("LogicalId")
+                        .HasColumnType("uniqueidentifier");
+
                     b.Property<int>("Position")
                         .HasColumnType("int");
 
@@ -219,6 +227,10 @@ namespace EStudy.Infrastructure.Persistence.Migrations
                         .HasColumnType("nvarchar(160)");
 
                     b.HasKey("Id");
+
+                    b.HasIndex("CourseVersionId", "LogicalId")
+                        .IsUnique()
+                        .HasFilter("[LogicalId] IS NOT NULL");
 
                     b.HasIndex("SectionId", "Position")
                         .IsUnique();
@@ -370,6 +382,9 @@ namespace EStudy.Infrastructure.Persistence.Migrations
                     b.Property<bool>("IsDefault")
                         .HasColumnType("bit");
 
+                    b.Property<Guid?>("LogicalId")
+                        .HasColumnType("uniqueidentifier");
+
                     b.Property<string>("Objective")
                         .HasMaxLength(1000)
                         .HasColumnType("nvarchar(1000)");
@@ -383,6 +398,10 @@ namespace EStudy.Infrastructure.Persistence.Migrations
                         .HasColumnType("nvarchar(160)");
 
                     b.HasKey("Id");
+
+                    b.HasIndex("CourseVersionId", "LogicalId")
+                        .IsUnique()
+                        .HasFilter("[LogicalId] IS NOT NULL");
 
                     b.HasIndex("CourseVersionId", "Position")
                         .IsUnique();
@@ -1543,6 +1562,15 @@ namespace EStudy.Infrastructure.Persistence.Migrations
                         .HasForeignKey("LessonId")
                         .OnDelete(DeleteBehavior.Cascade)
                         .IsRequired();
+                });
+
+            modelBuilder.Entity("EStudy.Domain.Content.CourseVersion", b =>
+                {
+                    b.HasOne("EStudy.Domain.Content.CourseVersion", null)
+                        .WithMany()
+                        .HasForeignKey("CourseId", "BasedOnVersionId")
+                        .HasPrincipalKey("CourseId", "Id")
+                        .OnDelete(DeleteBehavior.Restrict);
                 });
 
             modelBuilder.Entity("EStudy.Domain.Content.Exercise", b =>

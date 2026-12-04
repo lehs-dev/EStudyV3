@@ -37,3 +37,7 @@ Tích hợp `9903bc1afab325600a1a135475dcd9553e66d17a` (#48/#50/#33). Giữ th�
 ## Phiên bản công khai
 
 **Verified local UC-24/P-07** — 381 xUnit, Release, TypeScript/Vite và EF không drift. SQL Server/HTTP kiểm chuyển publication, race hai successor, rollback lỗi audit, provenance trên DB có dữ liệu và từ chối downgrade khi có bản bị thay. Chromium 390 px phân biệt Catalog đang hiển thị v2 với khóa đã ghi danh v1, rồi mở đúng lesson đã ghim từ Tiến độ. UC-03/04/06/09/27 và M0 smoke đạt local. Clone có lineage từ Studio là lát tiếp theo. [Contract và lệnh kiểm chứng](uc24-versioning.md)
+
+**Verified** — `0b6e4c7` đạt 8/8 workflow. Job `publication-switch` chạy actual SQL Server, HTTP và Chromium. [UC23 SQL Server](https://github.com/lehs-dev/EStudyV3/actions/runs/47293947932)
+
+**Verified local UC-24 clone** — 389 xUnit, Release, TypeScript/Vite và EF không drift. Tạo v2 ở Studio 390 px, hai draft cạnh tranh qua HTTP thật, lineage SQL và lịch sử v1 đều đạt. Fixture supersession dùng clone thật. Tiếp theo nối Vocabulary Collection và chế độ học với cùng Bank/SRS. [Contract và lệnh kiểm chứng](uc24-versioning.md)

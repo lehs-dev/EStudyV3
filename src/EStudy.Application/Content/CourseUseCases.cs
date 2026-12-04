@@ -12,7 +12,7 @@ public sealed record ContentBlockDto(Guid Id, string Type, int Position, string 
 public sealed record LessonDto(Guid Id, Guid SectionId, string Title, int Position, IReadOnlyList<ContentBlockDto> Blocks);
 public sealed record SectionDto(Guid Id, string Title, string? Objective, int Position, bool IsDefault, IReadOnlyList<LessonDto> Lessons);
 public sealed record TopicDto(string Slug, string Name);
-public sealed record CourseDto(Guid Id, Guid CourseId, string Title, string Level, string Status, Guid Revision, string? ReviewNote, IReadOnlyList<LessonDto> Lessons, string? Summary = null, string? Objective = null, IReadOnlyList<TopicDto>? Topics = null, IReadOnlyList<SectionDto>? Sections = null);
+public sealed record CourseDto(Guid Id, Guid CourseId, string Title, string Level, string Status, Guid Revision, string? ReviewNote, IReadOnlyList<LessonDto> Lessons, string? Summary = null, string? Objective = null, IReadOnlyList<TopicDto>? Topics = null, IReadOnlyList<SectionDto>? Sections = null, int VersionNumber = 1, Guid? BasedOnVersionId = null);
 public sealed record CatalogItem(Guid Id, string Title, string Level, DateTimeOffset? PublishedAt);
 public sealed record CatalogFilter(ProficiencyLevel? Level, string? Search, int Page, string? TopicSlug = null);
 public sealed record CatalogPage(IReadOnlyList<CatalogItem> Items, int Total, int Page, int PageSize, int TotalPages);
@@ -21,6 +21,7 @@ public sealed record CoursePreview(Guid Id, Guid CourseId, string Title, string 
 public interface ICourseRepository
 {
     Task<CourseVersion?> FindAsync(Guid id, CancellationToken ct);
+    Task<int?> FindLatestOwnedVersionNumberAsync(Guid courseId, Guid authorId, CancellationToken ct);
     void Add(CourseVersion version);
 }
 public interface ICourseQueries
@@ -92,6 +93,47 @@ public sealed class CourseUseCases(ICourseRepository repository, ICourseQueries 
         try { course = CourseVersion.Create(Guid.NewGuid(), Guid.NewGuid(), actor.Id, title, parsed, Guid.NewGuid(), summary, objective, topics); }
         catch (DomainException ex) { throw new UseCaseException(400, ex.Code, ex.Message); }
         repository.Add(course); await unitOfWork.CommitAsync(ct); return ToDto(course);
+    }
+    public async Task<CourseDto> CloneAsync(Actor actor, Guid sourceId, Guid revision, CancellationToken ct)
+    {
+        Require(actor, Permissions.Create);
+        var courseId = await publications.FindCourseIdAsync(sourceId, ct)
+            ?? throw new UseCaseException(404, "content.not_found", "Course not found.");
+        return await publications.InTransactionAsync(courseId, PublicationLock.Exclusive, async () =>
+        {
+            var source = await repository.FindAsync(sourceId, ct);
+            if (source is null || source.AuthorId != actor.Id)
+                throw new UseCaseException(404, "content.not_found", "Course not found.");
+            if (source.Revision != revision)
+                throw new UseCaseException(409, "content.stale_revision", "Refresh the course and retry.");
+
+            var latest = await repository.FindLatestOwnedVersionNumberAsync(courseId, actor.Id, ct)
+                ?? throw new UseCaseException(409, "content.ownership_recovery_required", "The course ownership history requires review.");
+            if (latest == int.MaxValue)
+                throw new UseCaseException(409, "content.version_limit", "No further version numbers are available.");
+
+            var ids = new Dictionary<Guid, Guid> { [source.Id] = Guid.NewGuid() };
+            foreach (var section in source.Sections)
+            {
+                ids.TryAdd(section.Id, Guid.NewGuid());
+                foreach (var lesson in section.Lessons)
+                {
+                    ids.TryAdd(lesson.Id, Guid.NewGuid());
+                    foreach (var block in lesson.Blocks)
+                    {
+                        ids.TryAdd(block.Id, Guid.NewGuid());
+                        if (block.Exercise is { } exercise) ids.TryAdd(exercise.Id, Guid.NewGuid());
+                    }
+                }
+            }
+
+            CourseVersion draft;
+            try { draft = source.CloneAsDraft(latest + 1, Guid.NewGuid(), ids); }
+            catch (DomainException ex) { throw new UseCaseException(409, ex.Code, ex.Message); }
+            repository.Add(draft);
+            await unitOfWork.CommitAsync(ct);
+            return ToDto(draft);
+        }, ct);
     }
     private static IReadOnlyList<Topic> ResolveTopics(IReadOnlyList<string>? topicSlugs)
     {
@@ -267,5 +309,5 @@ public sealed class CourseUseCases(ICourseRepository repository, ICourseQueries 
         c.Sections.OrderBy(s => s.Position).SelectMany(s => s.Lessons.OrderBy(l => l.Position)).Select(ToLessonDto).ToArray(),
         c.Summary, c.Objective, c.Topics.OrderBy(t => t.Slug).Select(t => new TopicDto(t.Slug, t.Name)).ToArray(),
         c.Sections.OrderBy(s => s.Position).Select(s => new SectionDto(s.Id, s.Title, s.Objective, s.Position, s.IsDefault,
-            s.Lessons.OrderBy(l => l.Position).Select(ToLessonDto).ToArray())).ToArray());
+            s.Lessons.OrderBy(l => l.Position).Select(ToLessonDto).ToArray())).ToArray(), c.Number, c.BasedOnVersionId);
 }

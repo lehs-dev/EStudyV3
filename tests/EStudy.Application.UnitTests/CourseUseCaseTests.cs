@@ -347,10 +347,58 @@ public sealed class CourseUseCaseTests
     }
 
     private static Actor Creator() => new(Guid.NewGuid(), new HashSet<string> { Permissions.Create });
+    [Fact]
+    public async Task CloneHonorsSourceOwnershipRevisionAndCurrentGrant()
+    {
+        var store = new Store();
+        var service = Service(store);
+        var owner = Creator();
+        var course = await service.CreateAsync(owner, "Travel", "A1", default);
+        foreach (var (actor, revision, status, code) in new[]
+        {
+            (new Actor(owner.Id, new HashSet<string>()), course.Revision, 403, "access.denied"),
+            (Creator(), course.Revision, 404, "content.not_found"),
+            (owner, Guid.NewGuid(), 409, "content.stale_revision"),
+            (owner, course.Revision, 409, "content.invalid_transition")
+        })
+        {
+            var failure = await Assert.ThrowsAsync<UseCaseException>(() => service.CloneAsync(actor, course.Id, revision, default));
+            Assert.Equal((status, code), (failure.Status, failure.Code));
+        }
+        Assert.Equal(1, store.Commits);
+        Assert.Equal(course.Id, store.Course!.Id);
+    }
+
+    [Fact]
+    public async Task CloneAllocatesVersionAfterExistingSiblingsAndCommitsOneDraft()
+    {
+        var store = new Store { LatestVersionNumber = 7 };
+        var service = Service(store);
+        var owner = Creator();
+        var reviewer = new Actor(Guid.NewGuid(), new HashSet<string> { Permissions.AdminAccess, Permissions.Approve, Permissions.Publish });
+        var course = await service.CreateAsync(owner, "Travel", "A1", default);
+        course = await service.AddLessonAsync(owner, course.Id, course.Revision, "Hello", "Say hello", default);
+        course = await service.SubmitAsync(owner, course.Id, course.Revision, default);
+        course = await service.ApproveAsync(reviewer, course.Id, course.Revision, default);
+        course = await service.PublishAsync(reviewer, course.Id, course.Revision, default);
+        var source = store.Course!;
+        var commits = store.Commits;
+
+        var draft = await service.CloneAsync(owner, course.Id, course.Revision, default);
+
+        Assert.Equal((course.CourseId, 8, (Guid?)course.Id, "Draft"),
+            (draft.CourseId, draft.VersionNumber, draft.BasedOnVersionId, draft.Status));
+        Assert.NotEqual(course.Lessons.Single().Id, draft.Lessons.Single().Id);
+        Assert.Equal(PublicationStatus.Published, source.Status);
+        Assert.Equal(course.Revision, source.Revision);
+        Assert.Empty(store.Course!.ReviewRequests);
+        Assert.Equal(commits + 1, store.Commits);
+    }
     private static CourseUseCases Service(Store store) => new(store, store, store, TimeProvider.System, store, store);
     private sealed class Store : ICourseRepository, ICourseQueries, IUnitOfWork, ICourseReviewAuditWriter, ICoursePublications
     {
         public CourseVersion? Course { get; private set; }
+        public int? LatestVersionNumber { get; init; } = 1;
         public int Commits { get; private set; }
         public CatalogFilter? LastFilter { get; private set; }
         public CatalogPage Page { get; } = new([], 0, 1, 30, 0);
@@ -370,6 +418,7 @@ public sealed class CourseUseCaseTests
             return operation();
         }
         public Task<CourseVersion?> FindAsync(Guid id, CancellationToken ct) => Task.FromResult(Course?.Id == id ? Course : null);
+        public Task<int?> FindLatestOwnedVersionNumberAsync(Guid courseId, Guid authorId, CancellationToken ct) => Task.FromResult(LatestVersionNumber);
         public Task CommitAsync(CancellationToken ct) { Commits++; return Task.CompletedTask; }
         public Task CommitReorderAsync(Guid courseId, CancellationToken ct) { Commits++; return Task.CompletedTask; }
         public Task<CatalogPage> CatalogAsync(CatalogFilter filter, CancellationToken ct) { LastFilter = filter; return Task.FromResult(Page); }

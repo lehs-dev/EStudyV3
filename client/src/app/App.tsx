@@ -243,6 +243,8 @@ function Workspace() {
   const catalogAbort = useRef<AbortController | null>(null);
   const latestRefresh = useRef(0);
   const latestActor = useRef(0);
+  const cloneRequest = useRef<AbortController | null>(null);
+  const [cloning, setCloning] = useState(false);
   // Chủ đề đã chọn thuộc về tài khoản đang đăng nhập: đổi tài khoản thì
   // reset, để tài khoản mới không gửi nhầm chủ đề của tài khoản cũ.
   const actorId = actor?.id;
@@ -265,6 +267,7 @@ function Workspace() {
     setProfile(null); setProfileError(''); setSettings(false); setBrowseAccount(null); setProfileEpoch(v => v + 1);
     latestRefresh.current++;
     latestEnrollments.current++;
+    cloneRequest.current?.abort(); cloneRequest.current = null; setCloning(false);
     closeLearning(); setDraftPreview(null); setModeConflict(null); sessionKeys.current.clear();
     currentActorId.current = undefined;
     setActor(null); setCourses([]); setEnrollments([]); setSelectedTopics([]);
@@ -403,6 +406,32 @@ function Workspace() {
     setLoginError('');
   });
   const mutate = (path: string, body: object) => void run(async () => { await api(path, body); await refresh(); setNotice('Đã lưu thay đổi.'); });
+  const cloneCourse = async (source: Course) => {
+    if (cloneRequest.current || !actorId || !has('content.create')) return;
+    const request = new AbortController();
+    cloneRequest.current = request;
+    setCloning(true); setError(''); setNotice('');
+    try {
+      const draft = await api<Course>(`/studio/courses/${source.id}/clone`, { revision: source.revision }, request.signal);
+      if (currentActorId.current !== actorId || request.signal.aborted) return;
+      setCourses(current => {
+        if (current.some(course => course.id === draft.id)) return current;
+        const sourceIndex = current.findIndex(course => course.id === source.id);
+        return sourceIndex < 0 ? [...current, draft] : [
+          ...current.slice(0, sourceIndex + 1), draft, ...current.slice(sourceIndex + 1),
+        ];
+      });
+      setNotice(`Đã tạo bản nháp phiên bản ${draft.versionNumber}.`);
+    } catch (error) {
+      if (request.signal.aborted || currentActorId.current !== actorId) return;
+      if (error instanceof ApiError && error.status === 401) { clearSession(); return; }
+      if (error instanceof ApiError && error.status === 403) await refreshActor();
+      if (error instanceof ApiError && error.code === 'content.stale_revision') await refresh();
+      if (currentActorId.current === actorId && !request.signal.aborted) setError(message(error));
+    } finally {
+      if (cloneRequest.current === request) { cloneRequest.current = null; setCloning(false); }
+    }
+  };
   const openPreview = (id: string) => void run(async () => { setPreview(await api<CoursePreview>(`/catalog/${id}`)); });
   const enroll = (courseVersionId: string) => {
     if (!profileReady) { setSettings(true); setNotice(''); return; }
@@ -666,7 +695,8 @@ function Workspace() {
         <AdminReviewQueue key={actor.id} accountId={actor.id} permissions={actor.permissions}
           refreshKey={adminRefresh} onDenied={refreshActor} />}
       {space === 'admin' && (!has('admin.access') || !has('content.review')) && <p role="alert">Bạn không có quyền kiểm duyệt.</p>}
-      {actor && space === 'studio' && !draftPreview && courses.map(c => <article className="panel" key={c.id}><span className="tag">{c.level} · {statuses[c.status] ?? c.status}</span><h3>{c.title}</h3>{c.summary && <p className="breakable">{c.summary}</p>}{c.objective && <p className="breakable">Mục tiêu: {c.objective}</p>}{c.topics?.length > 0 && <p>{c.topics.map(t => t.name).join(' · ')}</p>}{c.reviewNote && <p>Lý do trả lại: {c.reviewNote}</p>}<CourseSections course={c} busy={busy} mutate={mutate} onPreview={space === 'studio' && has('content.create') ? setDraftPreview : undefined} />
+      {actor && space === 'studio' && has('content.create') && !draftPreview && courses.map(c => <article className="panel" key={c.id}><span className="tag">{c.level} · {statuses[c.status] ?? c.status}{c.versionNumber ? ` · Phiên bản ${c.versionNumber}` : ''}</span><h3>{c.title}</h3>{c.summary && <p className="breakable">{c.summary}</p>}{c.objective && <p className="breakable">Mục tiêu: {c.objective}</p>}{c.topics?.length > 0 && <p>{c.topics.map(t => t.name).join(' · ')}</p>}{c.reviewNote && <p>Lý do trả lại: {c.reviewNote}</p>}<CourseSections course={c} busy={busy || cloning} mutate={mutate} onPreview={setDraftPreview} />
+        {c.status === 'Published' && <button type="button" className="secondary" disabled={busy || cloning || loading} onClick={() => void cloneCourse(c)}>Tạo bản nháp từ phiên bản này</button>}
         {space === 'studio' && ['Draft','ChangesRequested'].includes(c.status) && <button className="secondary" disabled={busy || !c.lessons.length} onClick={() => mutate(`/studio/courses/${c.id}/submit`, { revision: c.revision })}>Gửi duyệt</button>}
       </article>)}
     </main></div>
