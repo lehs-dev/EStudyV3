@@ -65,6 +65,49 @@ def check_public(guest, profile, expected):
     guest.request(route, H.NOT_FOUND)
 
 
+def assert_committed_approval(db, teacher_id, pending, winner):
+    # Only fixture identifiers and state predicates, no credential or profile text.
+    from uuid import UUID
+    tid = UUID(str(teacher_id))
+    pid = UUID(pending["id"])
+    rev = UUID(winner["revision"])
+    submitted = UUID(pending["revision"])
+    db(f"""
+        SELECT p.Status, p.Revision, p.ApprovedSnapshotId, p.VisibleEpoch,
+               COALESCE(e.AuthorizationEpoch, 0) AS AuthorizationEpoch,
+               s.Id AS SnapshotId, s.ProfileId, s.Outcome, s.SubmittedRevision
+        FROM [identity].TeacherPublicProfiles p
+        LEFT JOIN [identity].AccountGovernanceStates e ON e.UserId=p.TeacherId
+        LEFT JOIN [identity].TeacherProfileSnapshots s
+          ON s.ProfileId=p.Id AND s.SubmittedRevision='{submitted}'
+        WHERE p.Id='{pid}';
+        IF NOT EXISTS (
+            SELECT 1 FROM [identity].TeacherPublicProfiles p
+            LEFT JOIN [identity].AccountGovernanceStates e ON e.UserId=p.TeacherId
+            JOIN [identity].TeacherProfileSnapshots s ON s.ProfileId=p.Id AND s.Id=p.ApprovedSnapshotId
+            WHERE p.Id='{pid}' AND p.TeacherId='{tid}' AND p.Status='Approved'
+              AND p.Revision='{rev}' AND s.Id='{rev}' AND s.SubmittedRevision='{submitted}'
+              AND s.Outcome='Approved' AND p.VisibleEpoch=COALESCE(e.AuthorizationEpoch,0)
+        ) THROW 51000, 'Committed profile decision/snapshot/epoch mismatch',1;
+        IF NOT EXISTS (
+            SELECT 1 FROM [identity].AccountStates a
+            JOIN dbo.AspNetUsers u ON u.Id=a.UserId
+            JOIN [identity].TeacherAccountLinks l ON l.TeacherId=a.UserId
+            JOIN dbo.AspNetUserRoles m ON m.UserId=a.UserId
+            JOIN dbo.AspNetRoles r ON r.Id=m.RoleId
+            JOIN [identity].GovernedRoleGrants g ON g.RoleId=r.Id
+            WHERE a.UserId='{tid}' AND a.AccountKind='Teacher' AND a.ActivationState='Active'
+              AND a.IsSuspended=0 AND a.ActivatedAt IS NOT NULL
+              AND u.PasswordHash IS NOT NULL AND u.SecurityStamp IS NOT NULL
+              AND g.PermissionCode COLLATE Latin1_General_100_BIN2='teachers.profiles.manage-own'
+              AND NOT EXISTS (SELECT 1 FROM [identity].RoleStates rs WHERE rs.RoleId=r.Id AND rs.ArchivedAt IS NOT NULL)
+        ) THROW 51000, 'Committed Teacher eligibility/grant mismatch',1;
+        IF (SELECT COUNT(*) FROM [identity].TeacherProfileSnapshots
+            WHERE ProfileId='{pid}' AND SubmittedRevision='{submitted}')<>1
+          THROW 51000, 'Expected one decision snapshot',1;
+    """)
+
+
 def verify_http(db, data, tid, username):
     learner, login, owner, other, other_login, other_id, old_admin, admin_login, uid, recovery, _ = data
     guest = Session(URL)
@@ -99,8 +142,21 @@ def verify_http(db, data, tid, username):
     with ThreadPoolExecutor(max_workers=2) as pool:
         outcomes = list(pool.map(lambda c: decide(c, uid, pending, status=(H.OK, H.CONFLICT)), (admin, clone(admin))))
     assert sum(x.get("status") == "Approved" for x in outcomes) == 1
+    winner = next(x for x in outcomes if x.get("status") == "Approved")
     approved = teacher.request(OWN)
+    unfiltered = guest.request(PUBLIC)
+    filtered = guest.request(PUBLIC + "?search=Tutor&level=B1")
+    direct = guest.request(PUBLIC + "/" + pending["id"], (H.OK, H.NOT_FOUND))
+    print("TG01 committed decision:",
+          {"ownStatus": approved["status"], "ownRevision": approved["revision"], "visible": approved["visible"],
+           "unfiltered": any(x["id"] == pending["id"] for x in unfiltered["items"]),
+           "filtered": any(x["id"] == pending["id"] for x in filtered["items"]),
+           "direct": direct.get("id") == pending["id"]}, flush=True)
+    assert_committed_approval(db, tid, pending, winner)
+    assert approved == winner and approved["visible"]
+    assert any(x["id"] == pending["id"] for x in unfiltered["items"])
     original = check_public(guest, approved, True)
+    assert direct == original
     assert original["id"] != tid and original["id"] != str(owner)
     assert learner.request(PUBLIC + "/" + approved["id"]) == original
     assert guest.request(PUBLIC + "?level=C2")["total"] == 0
