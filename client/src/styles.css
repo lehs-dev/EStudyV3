@@ -90,3 +90,15 @@ body:has(.auth-dialog[open]){overflow:hidden}
 @media(min-width:861px){
   .curriculum-layout{grid-template-columns:minmax(0,1fr) minmax(0,2fr)}
 }
+
+.learner-home a{color:#315e50;text-underline-offset:3px}
+.home-modules,.home-work{display:grid;gap:12px;grid-template-columns:repeat(auto-fit,minmax(min(100%,11rem),1fr))}
+.home-modules{grid-template-columns:repeat(auto-fit,minmax(min(100%,9rem),1fr));margin-bottom:18px}
+.home-modules a{padding:16px;border-radius:12px;background:#e1e9ed;border:1px solid #cddadf;font-weight:700}
+.home-modules a:nth-child(2){background:#f1e0ce;border-color:#e1cdb6}
+.home-modules a:nth-child(3){background:#e9e1ef;border-color:#dfd1e6}
+.home-modules a:nth-child(4){background:#f0e9ce;border-color:#e6d4ab}
+.home-work h2,.learner-home .panel h2{margin-top:0;font-size:1.1rem}
+.home-work{margin-bottom:16px}
+.home-work .panel{margin:0}
+.learner-home .panel li p{margin:4px 0 12px}

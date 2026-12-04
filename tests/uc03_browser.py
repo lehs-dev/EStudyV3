@@ -46,6 +46,9 @@ def verify(browser, base, width):
         elif path == "/catalog/version-one":
             route.fulfill(json={"id": "version-one", "title": "Discovery course", "level": "A1",
                                 "lessons": [{"id": "lesson-one", "title": "Preview lesson", "position": 1}]})
+        elif path == "/learner-home":
+            route.fulfill(json={"accountId": actor, "openSession": None, "dueVocabularyCount": 0,
+                                "pathSelection": None, "recentEnrollments": []})
         elif path == "/enrollments":
             assert profiles[actor] is not None, "No enrollment API before profile completion"
             if route.request.method == "POST":
@@ -94,6 +97,9 @@ def verify(browser, base, width):
     page.get_by_role("button", name="Tiếp tục").click()
     expect(page.get_by_text("My private goal", exact=True)).to_be_visible()
     page.get_by_role("button", name="Bắt đầu học").click()
+    expect(page.get_by_role("heading", name="Trang chủ học tập", exact=True)).to_be_visible()
+    expect(page.get_by_text("0 từ đến hạn", exact=True)).to_be_visible()
+    page.get_by_role("link", name="Khóa học", exact=True).click()
     expect(page.get_by_role("heading", name="Catalog")).to_be_visible()
     assert writes[0]["revision"] is None and writes[0]["leaderboardDisplayMode"] == "Anonymous"
     assert not enroll_calls, "Completing onboarding must not enroll without a new explicit click"

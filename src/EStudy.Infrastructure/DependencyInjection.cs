@@ -95,8 +95,11 @@ public static class DependencyInjection
         services.AddScoped<ISessionRepository>(s => s.GetRequiredService<SessionStore>());
         services.AddScoped<ISessionQueries>(s => s.GetRequiredService<SessionStore>());
         services.AddScoped<SessionUseCases>();
-        services.AddScoped<IProgressQueries, ProgressStore>();
+        services.AddScoped<ProgressStore>();
+        services.AddScoped<IProgressQueries>(s => s.GetRequiredService<ProgressStore>());
+        services.AddScoped<ILearnerHomeQueries>(s => s.GetRequiredService<ProgressStore>());
         services.AddScoped<ProgressUseCases>();
+        services.AddScoped<LearnerHomeUseCases>();
         services.AddScoped<SqlCurriculumStore>();
         services.AddScoped<ICurriculumQueries>(s => s.GetRequiredService<SqlCurriculumStore>());
         services.AddScoped<ICurriculumSelections>(s => s.GetRequiredService<SqlCurriculumStore>());

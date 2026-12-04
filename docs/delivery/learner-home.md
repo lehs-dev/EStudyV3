@@ -1,0 +1,13 @@
+# Trang chủ Learner
+
+Khi hoàn thành hồ sơ lần đầu từ trang gốc, Learner vào `/learn/home`. Trang cũng mở được từ thanh điều hướng. Chi tiết đã mở bằng link riêng giữ đường dẫn khi hoàn thành hồ sơ. Thẻ khóa học, ngữ pháp, bộ từ vựng và từ điển dẫn đến tuyến đang hoạt động. Mục tiêu số phút và CEFR lấy từ hồ sơ đã lưu.
+
+`GET /api/v1/learner-home` yêu cầu cookie hợp lệ, quyền Learner và onboarding. Query chọn phiên gần đây nhất còn Active hoặc Paused của owner trên phiên bản đã ghim. Nút mở bài dùng link của chính phiên đó. Số từ đến hạn dùng UTC cutoff của SRS. Lộ trình ghim đúng version đã chọn, và ba Enrollment gần đây hiển thị số lesson đã hoàn thành hoặc từng đạt. Refresh chỉ đọc. Khi tài khoản đổi hoặc mất phiên đăng nhập, giao diện bỏ kết quả cũ.
+
+Daily Plan, XP, streak, leaderboard và Teacher-guided chờ các luồng đã duyệt tương ứng. Trang hiện dùng các mục đã có dữ liệu nguồn.
+
+## Kiểm thử
+
+- `tests/uc07_submit.py` qua Mailpit, onboarding, Home và vào Catalog để học.
+- `tests/e2e17_curriculum.py` kiểm Home theo owner, quyền, số từ đến hạn, link đến phiên đang học, lộ trình ghim và số bài hoàn thành trước/sau khi học. Ca Chromium chạy 390 và 1280 px trên API thật.
+- `tests/uc03_browser.py` kiểm onboarding, Home và chuyển tài khoản trên Chromium với API mô phỏng.

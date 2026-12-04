@@ -5,10 +5,21 @@ using Microsoft.EntityFrameworkCore;
 
 namespace EStudy.Infrastructure.Persistence;
 
-internal sealed class ProgressStore(StudyDbContext db) : IProgressQueries
+internal sealed class ProgressStore(StudyDbContext db) : IProgressQueries, ILearnerHomeQueries
 {
     private IQueryable<Session> CompletedSessions =>
         db.Sessions.AsNoTracking().Where(s => s.Status == SessionStatus.Completed && s.Completion != null);
+
+    public Task<OpenLearningSessionDto?> LatestOpenSessionAsync(Guid learnerId, CancellationToken ct) =>
+        (from session in db.Sessions.AsNoTracking()
+         join enrollment in db.Enrollments.AsNoTracking() on session.EnrollmentId equals enrollment.Id
+         join version in db.CourseVersions.AsNoTracking() on session.CourseVersionId equals version.Id
+         where enrollment.UserId == learnerId && enrollment.CourseVersionId == session.CourseVersionId
+             && enrollment.Status != EnrollmentStatus.Withdrawn && version.Status == PublicationStatus.Published
+             && session.EndedAt == null && (session.Status == SessionStatus.Active || session.Status == SessionStatus.Paused)
+         orderby session.LastActivityAt descending, session.Id
+         select new OpenLearningSessionDto(session.Id, session.LessonTitle, session.Status.ToString()))
+        .FirstOrDefaultAsync(ct);
 
     public async Task<IReadOnlyList<ProgressEnrollmentDto>> EnrollmentsAsync(Guid userId, int offset, int take, CancellationToken ct)
     {

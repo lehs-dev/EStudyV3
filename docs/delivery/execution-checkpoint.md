@@ -53,3 +53,7 @@ Tích hợp `9903bc1afab325600a1a135475dcd9553e66d17a` (#48/#50/#33). Giữ th�
 **Verified** — `8782f9d` sửa thứ tự sort trong truy vấn Enrollment của Grammar để EF dịch được trên SQL Server. UC-03 và UC-07 rerun local đạt. 8/8 workflow xanh trên đúng SHA, gồm E2E-20. [Verify](https://github.com/lehs-dev/EStudyV3/actions/runs/47358336517) · [SQL/Chromium](https://github.com/lehs-dev/EStudyV3/actions/runs/47358336857)
 
 **Verified local D03/E2E-17** — 415 xUnit, Release, frontend và EF không drift. SQL Server/HTTP/Chromium 390/1280 px kiểm ghim phiên bản, chọn và đổi lộ trình, shared Enrollment/Session/Progress, nguồn từ vựng và seed Development. Delta populated giữ dữ liệu cũ, downgrade guard giữ selection. Tiếp theo đưa dữ liệu thật lên Learner Home. Daily Plan còn review duration rule, fallback và fact completion. [UC-X01](ucx01-curriculum.md)
+
+**Verified** — `b7f8bd2` đạt 8/8 workflow trên đúng SHA. [Curriculum CI](https://github.com/lehs-dev/EStudyV3/actions/runs/47360235706) · [Issue #49](https://github.com/lehs-dev/EStudyV3/issues/49#issuecomment-7415372080)
+
+**Verified local Learner Home** — SQL Server/HTTP và Chromium 390/1280 px xác nhận vào Home từ onboarding, mở lại đúng phiên, từ đến hạn, tiến độ cập nhật sau complete và isolation giữa hai account. UC-03 mock ở 320/768/1280 px, E2E-17, UC-07, 415 xUnit, build và EF không drift đạt. `dotnet format --verify-no-changes` còn lỗi định dạng trên baseline. [Trang chủ Learner](learner-home.md)

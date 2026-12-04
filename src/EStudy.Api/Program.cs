@@ -226,6 +226,12 @@ progress.MapGet("/{id:guid}/lessons", async (Guid id, ClaimsPrincipal user, IIde
 progress.MapGet("/{id:guid}/activity", async (Guid id, ClaimsPrincipal user, IIdentityAccess identity,
     ProgressUseCases useCases, CancellationToken ct, int page = 1, int pageSize = ProgressUseCases.DefaultPageSize) =>
     await useCases.ActivityAsync(await GetActor(user, identity, ct), id, page, pageSize, ct));
+api.MapGet("/learner-home", async (HttpContext context, ClaimsPrincipal user, IIdentityAccess identity,
+    LearnerHomeUseCases useCases, CancellationToken ct) =>
+{
+    context.Response.Headers.CacheControl = "no-store";
+    return await useCases.GetAsync(await GetActor(user, identity, ct), ct);
+}).RequireAuthorization();
 var curricula = api.MapGroup("/curricula").RequireAuthorization();
 curricula.AddEndpointFilter(async (context, next) =>
 {

@@ -236,6 +236,13 @@ def verify_launches(learner, other, fixture, account_id):
         path_session = start_lesson(learner, enrollment, lesson)
         direct_session = start_lesson(learner, enrollment, module_lesson)
         assert path_session["id"] == direct_session["id"]
+        home = learner.request("/learner-home")
+        assert home["accountId"] == account_id and home["pathSelection"] == selected
+        assert home["openSession"]["sessionId"] == path_session["id"]
+        assert other.request("/learner-home") == {
+            "accountId": other.request("/auth/me")["id"], "openSession": None,
+            "dueVocabularyCount": 0, "pathSelection": None, "recentEnrollments": [],
+        }
         assert not item_map(learner.request(detail(first)))[ids[item]]["isCompleted"]
         if item == "grammar":
             result = attempt(learner, path_session, course, True)
@@ -375,7 +382,8 @@ def verify_storage(execute, fixture, account_id):
             OR (SELECT COUNT(*) FROM learning.SessionCompletions c JOIN learning.Sessions s ON c.SessionId = s.Id
                 JOIN learning.Enrollments e ON s.EnrollmentId = e.Id WHERE e.UserId = {sql_id(account_id)}) <> 2
             THROW 51002, 'The mixed composition must reuse exactly two enrollments, sessions and completions.', 1;
-        IF EXISTS (SELECT 1 FROM retention.LearnerVocabulary) OR EXISTS (SELECT 1 FROM retention.ReviewLogs)
+        IF EXISTS (SELECT 1 FROM retention.LearnerVocabulary WHERE UserId = {sql_id(account_id)})
+            OR EXISTS (SELECT 1 FROM retention.ReviewLogs)
             THROW 51003, 'Resolving a vocabulary group created unexpected retention facts.', 1;
     """)
     grammar = fixture["grammar_course"]
@@ -426,7 +434,7 @@ def verify_access(guest, learner, other, fixture):
     first = fixture["v1"]
     user_id = learner.request("/auth/me")["id"]
     other_id = other.request("/auth/me")["id"]
-    for route in ("/curricula", detail(first), launch(first, first["chapters"]["first"], first["items"]["sentence"])):
+    for route in ("/learner-home", "/curricula", detail(first), launch(first, first["chapters"]["first"], first["items"]["sentence"])):
         guest.request(route, H.UNAUTHORIZED)
         learner.request(route, H.FORBIDDEN, code="profile.onboarding_required")
     guest.post("/curriculum-enrollments", selection_body(first, user_id), H.UNAUTHORIZED)

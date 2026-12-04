@@ -278,6 +278,9 @@ def browser_completion(chromium, api_url, title, expect, screenshot_dir):
     page.get_by_role("radio", name="Ẩn danh", exact=True).check()
     next_step.click()
     page.get_by_role("button", name="Bắt đầu học", exact=True).click()
+    expect(page.get_by_role("heading", name="Trang chủ học tập", exact=True)).to_be_visible()
+    expect(page.get_by_text("Chưa có phiên học đang mở.", exact=True)).to_be_visible()
+    page.get_by_role("link", name="Khóa học", exact=True).click()
     expect(page.get_by_role("heading", name="Catalog")).to_be_visible()
 
     page.get_by_role("article").filter(has=page.get_by_role("heading",name=title,exact=True)).get_by_role("button",name="Xem trước",exact=True).click()

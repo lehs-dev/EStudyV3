@@ -12,7 +12,7 @@ from m0_workflow import complete_profile
 from uc07_submit import account
 from uc10_vocabulary import run_vite
 from uc12_dictionary_live import attach_cookies, request_at
-from ucx04_collections import TRAVEL
+from ucx04_collections import TICKET, TRAVEL
 
 
 PATHS = "/learn/paths"
@@ -122,6 +122,23 @@ def verify_first_version(page, learner, base, fixture, width, screenshot_dir):
     assert state["enrollmentId"] == enrollment["id"] and state["courseVersionId"] == course["id"]
     assert state["lessonId"] == course["lessons"][0]["id"] and state["mode"] == "Study"
 
+    learner.post(f"/vocabulary/{TICKET}/add", {"expectedAccountId": account_id})
+    wrote_before_home = writes[:]
+    page.get_by_role("link", name="Trang chủ", exact=True).click()
+    expect(page.get_by_role("heading", name="Trang chủ học tập", exact=True)).to_be_visible()
+    expect(page.get_by_text("1 từ đến hạn", exact=True)).to_be_visible()
+    expect(page.get_by_role("link", name="Mở lộ trình đang học", exact=True)).to_have_attribute("href", f"{PATHS}/{version['id']}")
+    expect(page.get_by_text("0/1 bài hoàn thành · Đã từng đạt 0 bài", exact=True)).to_be_visible()
+    check_layout(page, screenshot_dir, "learner-home", width)
+    page.get_by_role("link", name="Mở phiên học", exact=True).click()
+    expect(page.get_by_role("heading", name=SENTENCE_LESSON, exact=True)).to_be_visible()
+    assert urlsplit(page.url).path == f"/learn/session/{state['id']}"
+    assert writes == wrote_before_home, "Opening Learner Home or its resume link must not create facts."
+    page.go_back()
+    expect(page.get_by_role("heading", name="Trang chủ học tập", exact=True)).to_be_visible()
+    page.go_back()
+    expect(page.get_by_role("button", name="Về lộ trình", exact=True)).to_be_visible()
+
     session = f"/sessions/{state['id']}"
     block, = [item for item in state["activities"] if item["type"] == "Instruction" and item["required"]]
     with page.expect_response(lambda response: request_at(
@@ -148,6 +165,10 @@ def verify_first_version(page, learner, base, fixture, width, screenshot_dir):
     assert owned["selection"] == selection and owned["selectedChapterId"] == first
     assert [row["id"] for row in learner.request("/enrollments")] == [enrollment["id"]]
     assert len(learner.request(f"/progress/{enrollment['id']}/activity")["items"]) == 1
+
+    page.get_by_role("link", name="Trang chủ", exact=True).click()
+    expect(page.get_by_text("1/1 bài hoàn thành · Đã từng đạt 1 bài", exact=True)).to_be_visible()
+    expect(page.get_by_role("link", name="Mở phiên học", exact=True)).to_have_count(0)
 
     page.goto(base + chapter_path(version, alternate["chapters"]["first"]))
     expect(page.get_by_role("alert").filter(has_text="Chương này không thuộc phiên bản lộ trình.")).to_be_visible()
