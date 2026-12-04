@@ -68,3 +68,7 @@ Teacher active login bằng username/password riêng, session/workspace riêng. 
 ### Permission catalogue
 
 **GV08 — Approved.** Chấp thuận toàn bộ technical identifiers trong 27-code catalogue hiện có; thêm `teachers.activation.reissue` và `teachers.profiles.review`. Exact ordinal. Runtime activation theo A01, không dùng `admin.access` thay action grant. Catalogue approval không tự mở runtime feature.
+
+### TG-01 — bounded public profile capabilities
+
+`teachers.profiles.manage-own` is an explicit non-legacy, non-ordinary-delegable managed Teacher template capability; it does not confer offering, progress or assignment scope. `teachers.profiles.review` is explicitly activated for scoped Admin MFA review. New initial provisioning includes only the additional review capability; new Teacher provisioning includes own-profile capability. Existing Development databases require operator command `--upgrade-governance` with `GovernanceUpgrade__Database` exactly matching local connection database, `GovernanceUpgrade__Version=tg01/v1`, and `GovernanceUpgrade__Reason`. No automatic migration of grants. The transaction verifies known managed-role provenance, advances affected epochs, records an audit, and is repeatable without changes. It cannot create a Super Admin, restore membership or reactivate accounts. A prior visibility epoch never revives; fresh profile review is required after security epoch changes.

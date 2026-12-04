@@ -36,10 +36,18 @@ public sealed class PermissionCatalogueTests
     [InlineData("system.configure")]
     [InlineData("teachers.activation.reissue")]
     [InlineData("teachers.profiles.review")]
+    [InlineData("teachers.profiles.manage-own")]
     public void NewCatalogueCodeIsNotAnEffectiveRuntimeGrant(string code)
     {
         Assert.True(Permissions.IsCatalogueMember(code));
         Assert.False(Permissions.IsRuntimeSupported(code));
+    }
+
+    [Fact]
+    public void ProfileReviewIsDelegableButOwnProfileTemplateIsNot()
+    {
+        Assert.True(Permissions.IsGovernedDelegationEnabled(Permissions.TeacherProfileReview));
+        Assert.False(Permissions.IsGovernedDelegationEnabled(Permissions.ManageOwnTeacherProfile));
     }
 
     [Theory]

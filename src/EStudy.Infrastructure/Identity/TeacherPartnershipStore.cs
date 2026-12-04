@@ -47,7 +47,7 @@ internal sealed class TeacherPartnershipStore(StudyDbContext db, MfaSessionConte
             {
                 if (await db.Set<TeacherAccountLink>().AnyAsync(x => x.LearnerId == learnerId, ct)) throw Conflict();
                 application.Approve(actor.UserId, input.ExpectedRevision, revision, now);
-                var role = await TeacherRoleAsync(ct);
+                var role = await TeacherRoleAsync(actor.UserId, ct);
                 teacherId = Guid.NewGuid();
                 var username = "t_" + Guid.NewGuid().ToString("N");
                 db.Users.Add(new IdentityUser<Guid>
@@ -225,7 +225,7 @@ internal sealed class TeacherPartnershipStore(StudyDbContext db, MfaSessionConte
             throw Missing();
     }
 
-    private async Task<IdentityRole<Guid>> TeacherRoleAsync(CancellationToken ct)
+    private async Task<IdentityRole<Guid>> TeacherRoleAsync(Guid grantedBy, CancellationToken ct)
     {
         var normalized = users.NormalizeName(TeacherRole);
         var role = await db.Roles.SingleOrDefaultAsync(x => x.NormalizedName == normalized, ct);
@@ -235,12 +235,14 @@ internal sealed class TeacherPartnershipStore(StudyDbContext db, MfaSessionConte
             db.Roles.Add(role);
             db.Set<RoleGovernanceState>().Add(new(role.Id));
             db.RoleClaims.Add(new IdentityRoleClaim<Guid> { RoleId = role.Id, ClaimType = "permission", ClaimValue = Permissions.Create });
+            db.Set<GovernedRoleGrant>().Add(new(role.Id, Permissions.ManageOwnTeacherProfile, grantedBy, clock.GetUtcNow()));
             return role;
         }
         var claims = await db.RoleClaims.Where(x => x.RoleId == role.Id).ToArrayAsync(ct);
         if (claims.Length != 1 || claims[0].ClaimType != "permission" || claims[0].ClaimValue != Permissions.Create ||
             !await db.Set<RoleGovernanceState>().AnyAsync(x => x.RoleId == role.Id && x.ArchivedAt == null, ct) ||
-            await db.Set<GovernedRoleGrant>().AnyAsync(x => x.RoleId == role.Id, ct) ||
+            !await db.Set<GovernedRoleGrant>().AnyAsync(x => x.RoleId == role.Id && x.PermissionCode == Permissions.ManageOwnTeacherProfile, ct) ||
+            await db.Set<GovernedRoleGrant>().AnyAsync(x => x.RoleId == role.Id && x.PermissionCode != Permissions.ManageOwnTeacherProfile, ct) ||
             await db.UserRoles.AnyAsync(x => x.RoleId == role.Id && !db.AccountStates.Any(s => s.UserId == x.UserId && s.AccountKind == "Teacher"), ct))
             throw Conflict();
         return role;

@@ -12,6 +12,7 @@ import { GovernancePage } from './GovernancePage';
 import { EngagementModerationPage } from './EngagementModerationPage';
 import { AdminTakedownPage } from './AdminTakedownPage';
 import { RoleInventoryPage } from './RoleInventoryPage';
+import { TeacherDiscovery, TeacherProfileEditor, TeacherProfileReview } from './TeacherProfilesPage';
 import { TeacherWorkspacePage, TeacherRecoveryConfirmPage } from './TeacherPartnershipPage';
 import { TeacherApplicationSettings, TeacherApplicationQueue } from './TeacherApplicationPage';
 import { VocabularyPage } from './VocabularyPage';
@@ -30,7 +31,7 @@ import type { ActivityAnswer } from '../shared/ActivityRenderer';
 import { DraftPreview } from './DraftPreview';
 import type { PreviewTarget } from './DraftPreview';
 import type { Actor, AnswerResult, AssistanceResult, Course, CourseBlock, CourseLesson, CourseSection, CatalogItem, CatalogPage, CoursePreview, Enrollment, Session, SessionActivity, SessionMode } from '../shared/api';
-type Space = 'learn' | 'studio' | 'admin' | 'roles' | 'takedown' | 'teacher-applications' | 'mfa' | 'governance' | 'moderation' | 'teacher';
+type Space = 'learn' | 'studio' | 'admin' | 'roles' | 'takedown' | 'teacher-applications' | 'mfa' | 'governance' | 'moderation' | 'teacher' | 'teacher-profile' | 'teacher-discovery' | 'teacher-profile-review';
 const progressPath = '/learn/progress';
 const vocabularyPath = '/learn/vocabulary';
 const dictionaryPath = '/learn/dictionary';
@@ -664,7 +665,7 @@ function Workspace() {
   const applySearch = (event: FormEvent<HTMLFormElement>) => { event.preventDefault(); setCatalogPage(1); setSearch(searchInput.trim()); };
   const create = (event: FormEvent<HTMLFormElement>) => { event.preventDefault(); const form = new FormData(event.currentTarget); mutate('/studio/courses', { title: form.get('title'), level: form.get('level'), summary: form.get('summary') || null, objective: form.get('objective') || null, topics: selectedTopics }); };
   const select = (s: Space) => {
-    if (isTeacher && s !== 'teacher' && s !== 'studio') return;
+    if (isTeacher && s !== 'teacher' && s !== 'studio' && s !== 'teacher-profile') return;
     if (!showCatalog && s === 'learn') navigateLearning('/');
     setDraftPreview(null); setSpace(s); setSettings(false); setNotice('');
     if (s === 'learn') setBrowseAccount(actorId ?? null);
@@ -679,7 +680,9 @@ function Workspace() {
   return <><div className="layout">
     <aside className="sidebar"><div className="brand"><span className="logo">E</span><div>EStudy<small>Learning platform</small></div></div><nav aria-label="Không gian làm việc">
       {isTeacher && <button className={space === 'teacher' ? 'active' : ''} onClick={() => select('teacher')}>Workspace Teacher</button>}
+      {isTeacher && has('teachers.profiles.manage-own') && <button onClick={() => select('teacher-profile')}>Hồ sơ gia sư</button>}
       {!isTeacher && <>
+      <button onClick={() => select('teacher-discovery')}>Giáo viên trực tuyến</button>
       {profileReady && <LearningLink current={showHome && !showProfile} href={learnerHomePath} onNavigate={openLearningPage}>Trang chủ</LearningLink>}
       <button className={space === 'learn' && !showProfile && showCatalog ? 'active' : ''} onClick={() => select('learn')}>Khám phá học liệu</button>
       {profileReady && <button className={showProgress && !showProfile ? 'active' : ''} onClick={() => openLearningPage(progressPath)}>Tiến độ</button>}
@@ -699,6 +702,7 @@ function Workspace() {
       {has('admin.access') && <button className={space === 'mfa' ? 'active' : ''} onClick={() => select('mfa')}>Admin · Bảo mật MFA</button>}
       {has('admin.access') && has('content.review') && <button className={space === 'admin' ? 'active' : ''} onClick={() => select('admin')}>Admin · Kiểm duyệt</button>}
       {has('admin.access') && has('content.unpublish') && <button className={space === 'takedown' ? 'active' : ''} onClick={() => select('takedown')}>Admin · Gỡ phiên bản</button>}
+      {has('admin.access') && has('teachers.profiles.review') && <button onClick={() => select('teacher-profile-review')}>Admin · Duyệt hồ sơ công khai</button>}
       {has('admin.access') && has('teachers.applications.review') && <button className={space === 'teacher-applications' ? 'active' : ''} onClick={() => select('teacher-applications')}>Admin · Hồ sơ Teacher</button>}
       {has('admin.access') && has('roles.manage') && <button className={space === 'roles' ? 'active' : ''} onClick={() => select('roles')}>Admin · Role và quyền</button>}
     </nav><div className="sidefoot">Foundation / v0.1<br />Môi trường phát triển</div></aside>
@@ -724,6 +728,9 @@ function Workspace() {
         }}
         onUnauthorized={profileUnauthorized}
         onReload={() => void refreshProfile()} />}
+      {space === 'teacher-discovery' && !isTeacher && <TeacherDiscovery key={actorId ?? 'guest'} />}
+      {space === 'teacher-profile' && isTeacher && actorId && has('teachers.profiles.manage-own') && <TeacherProfileEditor key={actorId} accountId={actorId} />}
+      {space === 'teacher-profile-review' && actorId && has('admin.access') && has('teachers.profiles.review') && <TeacherProfileReview key={actorId} accountId={actorId} />}
       {space === 'teacher' && isTeacher && actorId && <TeacherWorkspacePage key={actorId} accountId={actorId} />}
       {space === 'learn' && settings && actorId && !isTeacher && !has('admin.access') && <TeacherApplicationSettings key={actorId} accountId={actorId} onDenied={refreshActor} />}
       {space === 'learn' && actor && profileReady && !showProfile && sessionError && <p role="alert" className="error">{sessionError}</p>}

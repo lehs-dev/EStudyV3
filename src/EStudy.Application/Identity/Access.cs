@@ -32,6 +32,7 @@ public static class Permissions
     public const string ConfigureSystem = "system.configure";
     public const string TeacherActivationReissue = "teachers.activation.reissue";
     public const string TeacherProfileReview = "teachers.profiles.review";
+    public const string ManageOwnTeacherProfile = "teachers.profiles.manage-own";
 
     // Legacy runtime allowlist: expanding the catalogue must never activate dormant claims.
     public static IReadOnlyList<string> All { get; } = Array.AsReadOnly(new[] { AdminAccess, Create, Review, Approve, Publish, Unpublish, ManageRoles, AssignRoles, TeacherApplicationReview });
@@ -43,13 +44,13 @@ public static class Permissions
         SuspendUsers, ReinstateUsers, ReadAudit, TeacherApplicationApprove, AssignTeachers, ReturnContent,
         ConfigureScoring, ReverseXp, ExcludeLeaderboard, ReinstateLeaderboard, ReadAnalytics, ReadTeacherAnalytics,
         ReadReports, AssignReports, InvestigateReports, ResolveReports, DismissReports, ConfigureSystem,
-        TeacherActivationReissue, TeacherProfileReview
+        TeacherActivationReissue, TeacherProfileReview, ManageOwnTeacherProfile
     }).ToArray());
 
     // Only these non-legacy actions have a wired, scoped governed runtime.
     // This list does not itself confer any grant or activate dormant claims.
     public static bool IsGovernedDelegationEnabled(string? code) => IsRuntimeSupported(code) ||
-        code is ReturnContent or ReverseXp or ExcludeLeaderboard or ReinstateLeaderboard or TeacherApplicationApprove or TeacherActivationReissue;
+        code is ReturnContent or ReverseXp or ExcludeLeaderboard or ReinstateLeaderboard or TeacherApplicationApprove or TeacherActivationReissue or TeacherProfileReview;
 
     public static bool IsRuntimeSupported(string? code) => code is not null && All.Contains(code, StringComparer.Ordinal);
     public static bool IsCatalogueMember(string? code) => code is not null && Catalogue.Contains(code, StringComparer.Ordinal);

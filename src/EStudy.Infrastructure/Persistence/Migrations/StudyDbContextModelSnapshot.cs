@@ -905,6 +905,143 @@ namespace EStudy.Infrastructure.Persistence.Migrations
                         });
                 });
 
+            modelBuilder.Entity("EStudy.Domain.Identity.TeacherProfileSnapshot", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<DateTimeOffset>("DecidedAt")
+                        .HasColumnType("datetimeoffset");
+
+                    b.Property<string>("DisplayName")
+                        .IsRequired()
+                        .HasMaxLength(160)
+                        .HasColumnType("nvarchar(160)");
+
+                    b.Property<string>("Experience")
+                        .IsRequired()
+                        .HasMaxLength(2000)
+                        .HasColumnType("nvarchar(2000)");
+
+                    b.Property<string>("Introduction")
+                        .IsRequired()
+                        .HasMaxLength(2000)
+                        .HasColumnType("nvarchar(2000)");
+
+                    b.Property<string>("Levels")
+                        .IsRequired()
+                        .HasMaxLength(19)
+                        .HasColumnType("nvarchar(19)");
+
+                    b.Property<string>("Outcome")
+                        .IsRequired()
+                        .HasMaxLength(16)
+                        .HasColumnType("nvarchar(16)");
+
+                    b.Property<Guid>("ProfileId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<string>("Reason")
+                        .IsRequired()
+                        .HasMaxLength(1000)
+                        .HasColumnType("nvarchar(1000)");
+
+                    b.Property<Guid>("ReviewerId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<string>("Specialties")
+                        .IsRequired()
+                        .HasMaxLength(500)
+                        .HasColumnType("nvarchar(500)");
+
+                    b.Property<Guid>("SubmittedRevision")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("ReviewerId");
+
+                    b.HasIndex("ProfileId", "SubmittedRevision")
+                        .IsUnique();
+
+                    b.ToTable("TeacherProfileSnapshots", "identity", t =>
+                        {
+                            t.HasCheckConstraint("CK_TeacherProfileSnapshots_Outcome", "[Outcome] IN ('Approved','Rejected','Returned')");
+                        });
+                });
+
+            modelBuilder.Entity("EStudy.Domain.Identity.TeacherPublicProfile", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<Guid?>("ApprovedSnapshotId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<string>("DisplayName")
+                        .IsRequired()
+                        .HasMaxLength(160)
+                        .HasColumnType("nvarchar(160)");
+
+                    b.Property<string>("Experience")
+                        .IsRequired()
+                        .HasMaxLength(2000)
+                        .HasColumnType("nvarchar(2000)");
+
+                    b.Property<string>("Introduction")
+                        .IsRequired()
+                        .HasMaxLength(2000)
+                        .HasColumnType("nvarchar(2000)");
+
+                    b.Property<string>("Levels")
+                        .IsRequired()
+                        .HasMaxLength(19)
+                        .HasColumnType("nvarchar(19)");
+
+                    b.Property<string>("ReviewReason")
+                        .HasMaxLength(1000)
+                        .HasColumnType("nvarchar(1000)");
+
+                    b.Property<Guid>("Revision")
+                        .IsConcurrencyToken()
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<string>("Specialties")
+                        .IsRequired()
+                        .HasMaxLength(500)
+                        .HasColumnType("nvarchar(500)");
+
+                    b.Property<string>("Status")
+                        .IsRequired()
+                        .HasMaxLength(16)
+                        .HasColumnType("nvarchar(16)");
+
+                    b.Property<DateTimeOffset?>("SubmittedAt")
+                        .HasColumnType("datetimeoffset");
+
+                    b.Property<Guid>("TeacherId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<long?>("VisibleEpoch")
+                        .HasColumnType("bigint");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("TeacherId")
+                        .IsUnique();
+
+                    b.HasIndex("Id", "ApprovedSnapshotId");
+
+                    b.HasIndex("Status", "SubmittedAt", "Id");
+
+                    b.ToTable("TeacherPublicProfiles", "identity", t =>
+                        {
+                            t.HasCheckConstraint("CK_TeacherPublicProfiles_Status", "[Status] IN ('Draft','Pending','Approved','Rejected','Returned')");
+
+                            t.HasCheckConstraint("CK_TeacherPublicProfiles_Visible", "[VisibleEpoch] IS NULL OR ([VisibleEpoch]>=0 AND [ApprovedSnapshotId] IS NOT NULL)");
+                        });
+                });
+
             modelBuilder.Entity("EStudy.Domain.Learning.AnswerSubmission", b =>
                 {
                     b.Property<Guid>("Id")
@@ -2928,6 +3065,37 @@ namespace EStudy.Infrastructure.Persistence.Migrations
 
                     b.Navigation("Form")
                         .IsRequired();
+                });
+
+            modelBuilder.Entity("EStudy.Domain.Identity.TeacherProfileSnapshot", b =>
+                {
+                    b.HasOne("EStudy.Domain.Identity.TeacherPublicProfile", null)
+                        .WithMany()
+                        .HasForeignKey("ProfileId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("Microsoft.AspNetCore.Identity.IdentityUser<System.Guid>", null)
+                        .WithMany()
+                        .HasForeignKey("ReviewerId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("EStudy.Domain.Identity.TeacherPublicProfile", b =>
+                {
+                    b.HasOne("EStudy.Domain.Identity.TeacherAccountLink", null)
+                        .WithMany()
+                        .HasForeignKey("TeacherId")
+                        .HasPrincipalKey("TeacherId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("EStudy.Domain.Identity.TeacherProfileSnapshot", null)
+                        .WithMany()
+                        .HasForeignKey("Id", "ApprovedSnapshotId")
+                        .HasPrincipalKey("ProfileId", "Id")
+                        .OnDelete(DeleteBehavior.Restrict);
                 });
 
             modelBuilder.Entity("EStudy.Domain.Learning.AnswerSubmission", b =>
