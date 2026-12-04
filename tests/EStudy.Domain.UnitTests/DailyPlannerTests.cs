@@ -25,6 +25,7 @@ public sealed class DailyPlannerTests
     public void MissingEstimateAndBudgetDoNotPreventLaterEligibleTask()
     {
         Assert.Null(PlanDurationV1.Activity("unsupported/1"));
+        Assert.Null(PlanDurationV1.Activity("unsupported/1", 60));
         Assert.Null(PlanDurationV1.Lesson([60, null, 30]));
         Assert.Null(PlanDurationV1.Lesson([]));
         Assert.Equal(195, PlanDurationV1.Lesson([60, 30, 45, 60]));
