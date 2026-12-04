@@ -9,6 +9,7 @@ internal sealed class RoleInventory(StudyDbContext db) : IRoleInventory
     public async Task<RoleInventoryPage> ListAsync(int page, int pageSize, CancellationToken ct)
     {
         var roles = await db.Roles.AsNoTracking()
+            .Where(r => !db.Set<RoleGovernanceState>().Any(s => s.RoleId == r.Id && s.ArchivedAt != null))
             .OrderBy(r => r.NormalizedName).ThenBy(r => r.Id)
             .Skip((page - 1) * pageSize).Take(pageSize + 1)
             .Select(r => new { r.Id, r.Name }).ToListAsync(ct);

@@ -55,6 +55,8 @@ internal sealed class PasswordRecoveryAccess(UserManager<IdentityUser<Guid>> use
         // reset fails rather than overwriting the winning password.
         var result = await users.ResetPasswordAsync(user, decoded, password);
         if (!result.Succeeded) return null;
+        await AuthorizationEpochs.AdvanceAsync(db, [user.Id], ct);
+        await db.SaveChangesAsync(ct);
         await tx.CommitAsync(ct);
         return user.Email;
     }
