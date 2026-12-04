@@ -432,7 +432,9 @@ def prepare_database(execute, env):
     seeded = seed(env)
     if seeded.returncode != 0:
         # Only expose allowlisted guard diagnostics; provider exceptions may contain connection details.
-        known = ("Demo vocabulary requires Development.", "Demo seed requires", "Demo database", "EStudyM0Demo")
+        known = ("Demo vocabulary requires Development.", "Use a dedicated EStudyM0Demo database on local SQL Server.",
+                 "A demo vocabulary ID already identifies a different sense.",
+                 "A demo vocabulary sense already has another identity.")
         diagnostic = next((message for message in known if message in seeded.stderr), None)
         raise AssertionError(f"Development vocabulary seed failed (exit {seeded.returncode}; "
                              f"{diagnostic or 'unclassified failure; inspect local seed stderr securely'}).")

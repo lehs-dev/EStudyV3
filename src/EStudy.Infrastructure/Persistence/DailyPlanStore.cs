@@ -50,7 +50,11 @@ internal sealed class DailyPlanStore(StudyDbContext db, StudyDayStore studyDays,
             if (replay.Date != input.ExpectedDate || replay.ExpectedRevision != input.ExpectedRevision)
                 throw new UseCaseException(409, "plan.request_conflict", "Request ID was already used.");
             var recorded = await Plans.AsNoTracking().SingleAsync(p => p.Id == replay.PlanId && p.LearnerId == learnerId, ct);
-            return new(learnerId, recorded.Date, await ViewAsync(recorded, now, ct));
+            // Receipt replay is a read-through of the original plan identity, not a new command.
+            // Return the current revision/projection, never overwrite later regeneration.
+            var replayView = await ViewAsync(recorded, now, ct);
+            await tx.CommitAsync(ct);
+            return new(learnerId, recorded.Date, replayView);
         }
         var day = await studyDays.StageDayAsync(learnerId, now, ct);
         if (day.Date != input.ExpectedDate)
@@ -131,67 +135,96 @@ internal sealed class DailyPlanStore(StudyDbContext db, StudyDayStore studyDays,
             row.PlannerVersion, row.DurationVersion, state, seconds, safe, Read(row).Skipped);
     }
 
+    // Batch projections use only the pinned targets and owned facts within the plan window.
+    // Chunk the target IDs to keep SQL parameters bounded even after many regenerations.
     private async Task<PlanTask[]> ProjectAsync(DailyPlanRow row, DateTimeOffset now, CancellationToken ct)
     {
         var output = new List<PlanTask>();
-        foreach (var task in Read(row).Tasks)
+        foreach (var batch in Read(row).Tasks.Chunk(128))
         {
-            if (task.Status is "Completed" or "Unavailable") { output.Add(task); continue; }
-            var target = task.Target;
-            Guid? fact;
-            if (target.Kind == PlanTaskKind.DueReview)
-                fact = await db.Set<ReviewLog>().AsNoTracking().Where(l => l.LearnerVocabularyId == target.TargetId &&
-                    l.PreviousRevision == target.CycleRevision && l.ReviewedAt >= task.AddedAt && l.ReviewedAt < row.EndUtc &&
-                    Bank(row.LearnerId).Any(v => v.Id == l.LearnerVocabularyId)).Select(l => (Guid?)l.Id).SingleOrDefaultAsync(ct);
-            else if (target.Kind == PlanTaskKind.NewVocabulary)
-                fact = await Bank(row.LearnerId).Where(v => v.EntryId == target.TargetId && v.AddedAt >= task.AddedAt &&
-                    v.AddedAt < row.EndUtc).Select(v => (Guid?)v.Id).SingleOrDefaultAsync(ct);
-            else
-                fact = await OwnedSessions(row.LearnerId).Where(s => s.CourseVersionId == target.CourseVersionId &&
-                    s.LessonId == target.LessonId && s.Status == SessionStatus.Completed && s.Completion != null &&
-                    s.CompletedAt >= task.AddedAt && s.CompletedAt < row.EndUtc &&
-                    (target.Kind != PlanTaskKind.Resume || s.Id == target.TargetId))
-                    .OrderBy(s => s.CompletedAt).ThenBy(s => s.Id).Select(s => (Guid?)s.Id).FirstOrDefaultAsync(ct);
-            if (fact is not null) { output.Add(task with { Status = "Completed", CompletionFactId = fact, Reason = null }); continue; }
-            if (!await AvailableAsync(row.LearnerId, target, now, ct))
+            var pending = batch.Where(t => t.Status is not ("Completed" or "Unavailable")).ToArray();
+            var reviewIds = pending.Where(t => t.Target.Kind == PlanTaskKind.DueReview).Select(t => t.Target.TargetId).Distinct().ToArray();
+            var entryIds = pending.Where(t => t.Target.Kind == PlanTaskKind.NewVocabulary).Select(t => t.Target.TargetId).Distinct().ToArray();
+            var lessonIds = pending.Where(t => t.Target.LessonId.HasValue).Select(t => t.Target.LessonId!.Value).Distinct().ToArray();
+            var versionIds = pending.Where(t => t.Target.CourseVersionId.HasValue).Select(t => t.Target.CourseVersionId!.Value).Distinct().ToArray();
+            var itemIds = pending.Where(t => t.Target.CurriculumItemId.HasValue).Select(t => t.Target.CurriculumItemId!.Value).Distinct().ToArray();
+
+            var reviews = await db.Set<ReviewLog>().AsNoTracking().Where(l => reviewIds.Contains(l.LearnerVocabularyId) &&
+                l.ReviewedAt >= row.StartUtc && l.ReviewedAt < row.EndUtc &&
+                Bank(row.LearnerId).Any(v => v.Id == l.LearnerVocabularyId))
+                .Select(l => new { l.Id, l.LearnerVocabularyId, l.PreviousRevision, l.ReviewedAt }).ToListAsync(ct);
+            var due = await Bank(row.LearnerId).Where(v => reviewIds.Contains(v.Id) && !v.IsSuspended && v.DueAt <= now &&
+                db.Set<VocabularyEntry>().Any(e => e.Id == v.EntryId && e.RetiredAt == null))
+                .Select(v => new { v.Id, v.Revision }).ToListAsync(ct);
+            var added = await Bank(row.LearnerId).Where(v => entryIds.Contains(v.EntryId))
+                .Select(v => new { v.Id, v.EntryId, v.AddedAt }).ToListAsync(ct);
+            var complete = await OwnedSessions(row.LearnerId).Where(s => lessonIds.Contains(s.LessonId) &&
+                versionIds.Contains(s.CourseVersionId) && s.Status == SessionStatus.Completed && s.Completion != null &&
+                s.CompletedAt >= row.StartUtc && s.CompletedAt < row.EndUtc)
+                .OrderBy(s => s.CompletedAt).ThenBy(s => s.Id)
+                .Select(s => new { s.Id, s.CourseVersionId, s.LessonId, s.CompletedAt }).ToListAsync(ct);
+            var open = await OpenSessions(row.LearnerId).Where(s => lessonIds.Contains(s.LessonId) && versionIds.Contains(s.CourseVersionId))
+                .Select(s => new { s.Id, s.CourseVersionId, s.LessonId, s.EnrollmentId }).ToListAsync(ct);
+            var selected = await SelectedItems(row.LearnerId, now).Where(i => itemIds.Contains(i.Id)).ToListAsync(ct);
+            var available = await (from lesson in db.Set<Lesson>().AsNoTracking()
+                                   join version in AvailableVersions on EF.Property<Guid>(lesson, "CourseVersionId") equals version.Id
+                                   where lessonIds.Contains(lesson.Id) && versionIds.Contains(version.Id)
+                                   select new { LessonId = lesson.Id, VersionId = version.Id,
+                                       Grammar = version.Topics.Any(t => t.Slug == "grammar"),
+                                       Current = db.Set<PublicationWindow>().Any(w => w.CourseVersionId == version.Id && w.EndedAt == null) })
+                                   .ToListAsync(ct);
+            var enrollments = await Owned(row.LearnerId).Where(e => versionIds.Contains(e.CourseVersionId)).ToListAsync(ct);
+            var availableEntries = await (from item in SelectedItems(row.LearnerId, now)
+                                          join vg in db.Set<VocabularyGroupRow>() on item.VocabularyGroupId equals (Guid?)vg.Id
+                                          join collection in db.Set<VocabularyCollectionRow>() on vg.CollectionId equals collection.Id
+                                          join membership in db.Set<VocabularyGroupEntryRow>() on vg.Id equals membership.GroupId
+                                          join entry in AuthoredVocabulary.Active(db) on membership.EntryId equals entry.Id
+                                          where itemIds.Contains(item.Id) && entryIds.Contains(entry.Id) &&
+                                              item.VocabularyCollectionId == collection.Id && collection.IsPublished &&
+                                              entry.LanguageCode == "en"
+                                          select new { ItemId = item.Id, EntryId = entry.Id }).ToListAsync(ct);
+            foreach (var task in batch)
             {
-                output.Add(task with { Status = "Unavailable", Reason = "resource_unavailable" });
-                continue;
+                if (task.Status is "Completed" or "Unavailable") { output.Add(task); continue; }
+                var t = task.Target;
+                Guid? fact = t.Kind switch
+                {
+                    PlanTaskKind.DueReview => reviews.Where(l => l.LearnerVocabularyId == t.TargetId &&
+                        l.PreviousRevision == t.CycleRevision && l.ReviewedAt >= task.AddedAt).Select(l => (Guid?)l.Id).SingleOrDefault(),
+                    PlanTaskKind.NewVocabulary => added.Where(v => v.EntryId == t.TargetId && v.AddedAt >= task.AddedAt &&
+                        v.AddedAt < row.EndUtc).Select(v => (Guid?)v.Id).SingleOrDefault(),
+                    _ => complete.Where(s => s.CourseVersionId == t.CourseVersionId && s.LessonId == t.LessonId &&
+                        s.CompletedAt >= task.AddedAt && (t.Kind != PlanTaskKind.Resume || s.Id == t.TargetId))
+                        .Select(s => (Guid?)s.Id).FirstOrDefault()
+                };
+                if (fact.HasValue) { output.Add(task with { Status = "Completed", CompletionFactId = fact, Reason = null }); continue; }
+
+                var curriculum = selected.SingleOrDefault(i => i.Id == t.CurriculumItemId &&
+                    i.CurriculumVersionId == t.CurriculumVersionId && i.ChapterId == t.ChapterId);
+                var lesson = available.SingleOrDefault(l => l.VersionId == t.CourseVersionId && l.LessonId == t.LessonId);
+                var enrollment = enrollments.SingleOrDefault(e => e.CourseVersionId == t.CourseVersionId);
+                var inProgress = open.Any(s => s.CourseVersionId == t.CourseVersionId && s.LessonId == t.LessonId &&
+                    (t.Kind != PlanTaskKind.Resume || s.Id == t.TargetId && s.EnrollmentId == t.EnrollmentId));
+                var allowed = t.Kind switch
+                {
+                    PlanTaskKind.DueReview => due.Any(v => v.Id == t.TargetId && v.Revision == t.CycleRevision),
+                    PlanTaskKind.NewVocabulary => curriculum is not null && availableEntries.Any(e =>
+                        e.ItemId == curriculum.Id && e.EntryId == t.TargetId) && !added.Any(v => v.EntryId == t.TargetId),
+                    PlanTaskKind.Resume => inProgress,
+                    PlanTaskKind.CurriculumLesson or PlanTaskKind.EnrollmentLesson => lesson is not null &&
+                        (!t.CurriculumItemId.HasValue || curriculum is not null &&
+                         curriculum.CourseVersionId == t.CourseVersionId && curriculum.LessonId == t.LessonId &&
+                         (curriculum.Kind != CurriculumResourceKind.GrammarLesson || lesson.Grammar)) &&
+                        (enrollment is not null ? enrollment.Status != EnrollmentStatus.Withdrawn &&
+                         (!t.EnrollmentId.HasValue || t.EnrollmentId == enrollment.Id) :
+                         t.Kind == PlanTaskKind.CurriculumLesson && lesson.Current),
+                    _ => false
+                };
+                output.Add(allowed ? task with { Status = inProgress ? "InProgress" : "Pending", Reason = null }
+                    : task with { Status = "Unavailable", Reason = "resource_unavailable" });
             }
-            var inProgress = target.LessonId.HasValue && await OpenSessions(row.LearnerId).AnyAsync(s =>
-                s.CourseVersionId == target.CourseVersionId && s.LessonId == target.LessonId &&
-                (target.Kind != PlanTaskKind.Resume || s.Id == target.TargetId), ct);
-            output.Add(task with { Status = inProgress ? "InProgress" : "Pending", Reason = null });
         }
         return output.ToArray();
-    }
-
-    private async Task<bool> AvailableAsync(Guid learnerId, PlanCandidate t, DateTimeOffset now, CancellationToken ct)
-    {
-        if (t.Kind == PlanTaskKind.DueReview)
-            return await Bank(learnerId).AnyAsync(v => v.Id == t.TargetId && v.Revision == t.CycleRevision &&
-                !v.IsSuspended && v.DueAt <= now && db.Set<VocabularyEntry>().Any(e => e.Id == v.EntryId && e.RetiredAt == null), ct);
-        if (t.CurriculumItemId.HasValue && !await SelectedItems(learnerId, now).AnyAsync(i => i.Id == t.CurriculumItemId &&
-            i.CurriculumVersionId == t.CurriculumVersionId && i.ChapterId == t.ChapterId, ct)) return false;
-        if (t.Kind == PlanTaskKind.NewVocabulary)
-            return await (from item in SelectedItems(learnerId, now)
-                          join vocabGroup in db.Set<VocabularyGroupRow>() on item.VocabularyGroupId equals (Guid?)vocabGroup.Id
-                          join collection in db.Set<VocabularyCollectionRow>() on vocabGroup.CollectionId equals collection.Id
-                          join membership in db.Set<VocabularyGroupEntryRow>() on vocabGroup.Id equals membership.GroupId
-                          join entry in AuthoredVocabulary.Active(db) on membership.EntryId equals entry.Id
-                          where item.Id == t.CurriculumItemId && item.VocabularyCollectionId == collection.Id &&
-                              collection.IsPublished && entry.LanguageCode == "en" && entry.Id == t.TargetId &&
-                              !Bank(learnerId).Any(v => v.EntryId == entry.Id)
-                          select entry.Id).AnyAsync(ct);
-        if (!await AvailableVersions.AnyAsync(v => v.Id == t.CourseVersionId && v.Lessons.Any(l => l.Id == t.LessonId), ct))
-            return false;
-        if (t.Kind == PlanTaskKind.Resume)
-            return await OpenSessions(learnerId).AnyAsync(s => s.Id == t.TargetId && s.CourseVersionId == t.CourseVersionId &&
-                s.LessonId == t.LessonId && s.EnrollmentId == t.EnrollmentId, ct);
-        var owned = await Owned(learnerId).Where(e => e.CourseVersionId == t.CourseVersionId).SingleOrDefaultAsync(ct);
-        if (owned is not null) return owned.Status != EnrollmentStatus.Withdrawn && (!t.EnrollmentId.HasValue || t.EnrollmentId == owned.Id);
-        return t.Kind == PlanTaskKind.CurriculumLesson && await db.Set<PublicationWindow>().AnyAsync(w =>
-            w.CourseVersionId == t.CourseVersionId && w.EndedAt == null, ct);
     }
 
     private static string LessonScope(Guid version, Guid lesson) => $"lesson:{version:D}:{lesson:D}";
@@ -222,7 +255,8 @@ internal sealed class DailyPlanStore(StudyDbContext db, StudyDayStore studyDays,
                          join entry in db.Set<VocabularyEntry>().AsNoTracking() on item.EntryId equals entry.Id
                          where !item.IsSuspended && item.DueAt <= now && entry.RetiredAt == null
                          orderby item.DueAt, entry.Id, item.Id
-                         select new { item.Id, item.Revision, entry.DisplayTerm }).ToListAsync(ct);
+                         select new { item.Id, item.Revision, entry.DisplayTerm }).Take(361).ToListAsync(ct);
+        // At most 360 30-second reviews fit the maximum 180-minute goal; retain one overflow reason.
         foreach (var item in due)
             result.Add(new(PlanTaskKind.DueReview, $"review:{item.Id:D}:{item.Revision:D}", item.DisplayTerm,
                 PlanDurationV1.DueReviewSeconds, item.Id, CycleRevision: item.Revision));

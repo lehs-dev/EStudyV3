@@ -112,7 +112,9 @@ def verify_http(execute, learner, other, moderator, fixture):
     completed = learner.request(ROUTE)["plan"]
     assert target(completed, "DueReview")["status"] == "Completed"
     assert target(completed, "DueReview")["completionFactId"] == recorded["id"]
-    assert learner.request("/learner-home")["totalXp"] == before["totalXp"]
+    review_home = learner.request("/learner-home")
+    assert review_home["totalXp"] == before["totalXp"]
+    assert not review_home["studyDay"]["qualified"] and review_home["studyDay"]["streakDays"] == 0
     execute(f"IF NOT EXISTS (SELECT 1 FROM retention.ReviewLogs WHERE Id='{recorded['id']}' AND PreviousRevision='{rows[0]['revision']}') THROW 51000, 'Missing cycle provenance', 1;")
     result = attempt(learner, state, course, True)
     after = learner.request(ROUTE)["plan"]
@@ -120,19 +122,32 @@ def verify_http(execute, learner, other, moderator, fixture):
     assert target(after, "Resume")["completionFactId"] == result["sessionId"]
     learner.request(task_route(after, resume), H.NOT_FOUND, code="plan.task_not_found")
     learner.post("/profile/me", profile_input(learner, revision=profile["revision"], dailyMinutes=30, timeZoneId="Asia/Ho_Chi_Minh"))
-    regenerated = learner.post(ROUTE + "/regenerate", command(learner, initial, plan["revision"]))["plan"]
+    regen_body = command(learner, initial, plan["revision"])
+    regenerated = learner.post(ROUTE + "/regenerate", regen_body)["plan"]
     assert regenerated["revision"] != plan["revision"]
     for key in ("id", "date", "timeZoneId", "goalMinutes", "startUtc", "endUtc"):
         assert regenerated[key] == plan[key], key
     assert [t["id"] for t in regenerated["tasks"] if t["status"] == "Completed"] == [resume["id"], review["id"]]
     learner.post(ROUTE + "/regenerate", command(learner, initial, plan["revision"]), H.CONFLICT, "plan.revision_changed")
     assert learner.request(ROUTE + "?date=" + initial["date"])["plan"] == regenerated
+    # Replay of either receipt returns the current projection of the pinned plan, without a mutation.
+    assert learner.post(ROUTE + "/materialize", body)["plan"] == regenerated
+    assert learner.post(ROUTE + "/regenerate", regen_body)["plan"] == regenerated
+    execute(f"""
+        IF (SELECT COUNT(*) FROM engagement.DailyPlans WHERE LearnerId='{account_id}') <> 1
+            OR (SELECT COUNT(*) FROM engagement.DailyPlanReceipts WHERE LearnerId='{account_id}') <> 2
+            THROW 51000, 'Replay after regeneration mutated plan or receipt count', 1;
+    """)
 
-    # Other Learner has no selected path: actual existing-enrollment fallback.
+    # Other Learner has no selected path: materialize an actual empty plan, then use existing-enrollment fallback.
+    empty_view = other.request(ROUTE)
+    empty = other.post(ROUTE + "/materialize", command(other, empty_view))["plan"]
+    assert empty["state"] == "Empty" and empty["tasks"] == [] and empty["estimatedSeconds"] == 0
     other.post("/enrollments", {"courseVersionId": course["id"]})
     other.post("/enrollments", {"courseVersionId": fixture["sentence_course"]["id"]})
     other_initial = other.request(ROUTE)
-    fallback = other.post(ROUTE + "/materialize", command(other, other_initial))["plan"]
+    fallback = other.post(ROUTE + "/regenerate", command(other, other_initial, empty["revision"]))["plan"]
+    assert fallback["id"] == empty["id"]
     assert fallback["tasks"][0]["target"]["courseVersionId"] == fixture["sentence_course"]["id"]
     pending = next(t for t in fallback["tasks"] if t["target"]["courseVersionId"] == course["id"])
     assert pending["target"]["kind"] == "EnrollmentLesson"
@@ -145,6 +160,55 @@ def verify_http(execute, learner, other, moderator, fixture):
     assert next(t for t in revised["tasks"] if t["id"] == pending["id"])["status"] == "Unavailable"
     assert target(learner.request(ROUTE)["plan"], "Resume")["status"] == "Completed"
     print("PASS E2E-16 SQL/HTTP: race/replay, owner isolation, budget, priorities, stable IDs, committed lesson/Again, provenance, pinned settings, takedown", flush=True)
+
+
+def verify_cycles_and_history(client, fixture, execute):
+    from uc07_assistance import intent
+    account_id = identity(client)
+    profile = client.post("/profile/me", profile_input(client, dailyMinutes=15, timeZoneId="UTC"))["profile"]
+    selected = select(client, fixture["v1"], account_id)["selection"]
+    course = fixture["sentence_course"]
+    enrolled = client.post("/enrollments", {"courseVersionId": course["id"]})
+    state = start_lesson(client, enrolled, course["lessons"][0])
+    exercise = next(a for a in state["activities"] if a["type"] == "Exercise")
+    answer = client.post(f"/sessions/{state['id']}/answers", intent(state) | {
+        "exerciseId": exercise["exerciseId"], "answer": {"text": "I carry a notebook to class."}
+    })
+    assert answer["correct"]
+    row, = seed_due(client, fixture, execute, 1)
+    initial = client.request(ROUTE)
+    first = client.post(ROUTE + "/materialize", command(client, initial))["plan"]
+    resume = target(first, "Resume")
+    assert resume["target"]["seconds"] == 120, resume
+    assert len([t for t in first["tasks"] if t["target"]["lessonId"] == course["lessons"][0]["id"]]) == 1
+    review = target(first, "DueReview")
+    body = {"rating": "Again", "requestKey": str(uuid4()), "expectedRevision": row["revision"]}
+    result = client.post(f"/vocabulary/{row['id']}/review", body)
+    assert not result["dueXpEligible"]
+    current = client.post(ROUTE + "/regenerate", command(client, initial, first["revision"]))["plan"]
+    assert [t["id"] for t in current["tasks"] if t["target"]["kind"] == "DueReview"] == [review["id"]]
+    assert next(t for t in current["tasks"] if t["id"] == resume["id"])["status"] == "InProgress"
+    # Advance only the due instant in this isolated fixture: a new scheduled revision already exists.
+    execute(f"UPDATE retention.LearnerVocabulary SET DueAt=SYSUTCDATETIME() WHERE Id='{row['id']}';")
+    next_plan = client.post(ROUTE + "/regenerate", command(client, initial, current["revision"]))["plan"]
+    cycles = [t for t in next_plan["tasks"] if t["target"]["kind"] == "DueReview"]
+    assert len(cycles) == 2 and cycles[0]["id"] == review["id"] and cycles[0]["completionFactId"] == result["id"]
+    second = next(t for t in cycles if t["status"] == "Pending")
+    assert second["id"] != review["id"] and second["target"]["cycleRevision"] == result["revision"]
+    assert client.post(f"/vocabulary/{row['id']}/review", body) == result
+    assert next(t for t in client.request(ROUTE)["plan"]["tasks"] if t["id"] == second["id"])["status"] == "Pending"
+    # Selection switch makes old curriculum-only tasks unavailable; independent resume is preserved.
+    select(client, fixture["alternate"], account_id, selected["id"])
+    switched = client.post(ROUTE + "/regenerate", command(client, initial, next_plan["revision"]))["plan"]
+    assert next(t for t in switched["tasks"] if t["id"] == resume["id"])["status"] == "InProgress"
+    assert not any(t["status"] in ("Pending", "InProgress") and t["target"]["curriculumVersionId"] == fixture["v1"]["id"] for t in switched["tasks"])
+    # Expire the plan window in the isolated DB, retaining stored identity and dates.
+    # No learning facts are inserted or changed.
+    execute(f"UPDATE engagement.DailyPlans SET StartUtc=DATEADD(day,-1,StartUtc), EndUtc=DATEADD(day,-1,EndUtc) WHERE Id='{switched['id']}';")
+    historic = client.request(ROUTE + "?date=" + initial["date"])["plan"]
+    assert historic["id"] == switched["id"] and historic["revision"] == switched["revision"]
+    client.request(task_route(switched, resume), H.NOT_FOUND, code="plan.task_not_found")
+    print("PASS E2E-16 cycle/history: partial resume estimate, dedup, regeneration, new scheduled cycle, replay, selection switch and expired launch", flush=True)
 
 
 def verify_browser(browser, base, client, fixture, execute, width, screenshots):
@@ -215,6 +279,8 @@ def main():
             other, _ = account(args.api_url)
             complete_profile(other)
             fixture = seed_fixture(execute, author, reviewer, publisher, other)
+            cycles, _ = account(args.api_url)
+            verify_cycles_and_history(cycles, fixture, execute)
             verify_http(execute, learner, other, moderator, fixture)
             if not args.http_only:
                 from playwright.sync_api import sync_playwright

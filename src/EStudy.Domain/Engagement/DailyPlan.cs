@@ -16,12 +16,15 @@ public sealed record PlanSelection(IReadOnlyList<PlanTask> Tasks, IReadOnlyList<
 public static class PlanDurationV1
 {
     public const string Version = "duration/1";
-    public static int? Activity(string schema, int? authoredSeconds = null) => authoredSeconds is > 0
-        ? authoredSeconds : schema switch
+    public static int? Activity(string schema, int? authoredSeconds = null)
+    {
+        int? fallback = schema switch
         {
             "instruction/1" => 60, "mcq/1" => 30, "fill-blank/1" => 45, "typing/1" => 60,
             _ => null
         };
+        return fallback is null ? null : authoredSeconds is > 0 ? authoredSeconds : fallback;
+    }
     public static int? Lesson(IEnumerable<int?> activities)
     {
         long total = 0;
