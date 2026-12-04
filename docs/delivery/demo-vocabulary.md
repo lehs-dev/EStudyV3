@@ -2,13 +2,12 @@
 
 Mười hai nghĩa và câu ví dụ trong `LocalDemoVocabulary.cs` được viết cho demo EStudy V3. Mã `EStudy-Authored-Development-Demo` ghi phạm vi sử dụng nội bộ của bộ mẫu. Dữ liệu lưu riêng thông tin nguồn, attribution và tham chiếu nội bộ tới nội dung trong repo. Không sử dụng bộ từ, bản dịch, ảnh hay âm thanh từ nguồn khảo sát. Bộ mẫu chỉ gồm văn bản.
 
-Nhóm dưới đây hướng dẫn chọn nội dung theo trình độ. Trình độ và chủ đề là nhãn biên tập trong tài liệu, vì mô hình canonical sense hiện chưa lưu collection hoặc group.
+Hai bộ mẫu trong `LocalDemoVocabularyCollections.cs` xếp 12 nghĩa theo trình độ và chủ đề. Từ có thể xuất hiện ở nhiều nhóm với cùng canonical ID.
 
-| Trình độ | Chủ đề gợi ý | Mục từ |
+| Bộ từ | Nhóm | Nội dung |
 |---|---|---|
-| A1 | Đi lại và đời sống | station, ticket, book (sách), quiet |
-| A2 | Di chuyển và dịch vụ | book (đặt trước), platform, receipt, on time |
-| B1 | Sắp xếp lịch và di chuyển | confirm, reschedule, refund, transfer |
+| Đi lại hằng ngày | Nhà ga và vé · A1, Đặt chỗ · A2, Đổi lịch trình · B1 | Nhà ga, dịch vụ đặt chỗ, hoàn tiền và chuyển tuyến. `ticket` dùng chung ở A1 và A2. |
+| Học tập và lịch hẹn | Trong lớp học · A1, Xác nhận cuộc hẹn · B1 | `book` (sách), không gian học và cách xác nhận lịch. |
 
 ## Chạy trên máy phát triển
 
@@ -18,7 +17,7 @@ Trỏ `ConnectionStrings__StudyDb` tới SQL Server loopback và một database 
 dotnet run --project src/EStudy.Api -c Release --no-build --launch-profile http -- --seed-demo-vocabulary
 ```
 
-Đăng ký hoặc đăng nhập Learner đã hoàn thành hồ sơ, mở **Từ vựng**, tìm `book` và chọn đúng nghĩa để thêm vào kho. Sau khi thêm, mục từ hiện trong **Ôn từ đến hạn** ở stage 0. Chạy lệnh lại giữ nguyên nội dung đã tồn tại, canonical ID và lịch ôn của Learner. Hai invocation đồng thời được tuần tự hóa trong SQL Server. Command chỉ thêm các nghĩa còn thiếu, không tạo tài khoản, thay đổi role hoặc ghi dữ liệu học.
+Đăng ký hoặc đăng nhập Learner đã hoàn thành hồ sơ, mở **Bộ từ vựng** để chọn nhóm hoặc tìm `book` trong **Từ điển** để chọn đúng nghĩa. Sau khi chủ động thêm, mục từ hiện trong **Ôn từ đến hạn** ở stage 0. Chạy lệnh lại giữ nội dung, canonical IDs, nhóm và lịch ôn hiện có. Hai invocation đồng thời được tuần tự hóa trong SQL Server. Command tạo dữ liệu catalogue trên database Development riêng.
 
 ## Kiểm chứng
 

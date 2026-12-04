@@ -1337,6 +1337,96 @@ namespace EStudy.Infrastructure.Persistence.Migrations
                         });
                 });
 
+            modelBuilder.Entity("EStudy.Infrastructure.Retention.VocabularyCollectionRow", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<bool>("IsPublished")
+                        .HasColumnType("bit");
+
+                    b.Property<string>("Slug")
+                        .IsRequired()
+                        .HasMaxLength(80)
+                        .HasColumnType("nvarchar(80)")
+                        .UseCollation("Latin1_General_100_BIN2");
+
+                    b.Property<string>("Title")
+                        .IsRequired()
+                        .HasMaxLength(160)
+                        .HasColumnType("nvarchar(160)");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("Slug")
+                        .IsUnique();
+
+                    b.ToTable("VocabularyCollections", "retention");
+                });
+
+            modelBuilder.Entity("EStudy.Infrastructure.Retention.VocabularyGroupEntryRow", b =>
+                {
+                    b.Property<Guid>("GroupId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<Guid>("EntryId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<int>("Position")
+                        .HasColumnType("int");
+
+                    b.HasKey("GroupId", "EntryId");
+
+                    b.HasIndex("EntryId");
+
+                    b.HasIndex("GroupId", "Position")
+                        .IsUnique();
+
+                    b.ToTable("VocabularyGroupEntries", "retention", t =>
+                        {
+                            t.HasCheckConstraint("CK_VocabularyGroupEntries_Position", "[Position] >= 1");
+                        });
+                });
+
+            modelBuilder.Entity("EStudy.Infrastructure.Retention.VocabularyGroupRow", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<Guid>("CollectionId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<string>("Level")
+                        .IsRequired()
+                        .HasMaxLength(2)
+                        .HasColumnType("nvarchar(2)");
+
+                    b.Property<int>("Position")
+                        .HasColumnType("int");
+
+                    b.Property<string>("Title")
+                        .IsRequired()
+                        .HasMaxLength(160)
+                        .HasColumnType("nvarchar(160)");
+
+                    b.Property<Guid>("TopicId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("TopicId");
+
+                    b.HasIndex("CollectionId", "Position")
+                        .IsUnique();
+
+                    b.ToTable("VocabularyGroups", "retention", t =>
+                        {
+                            t.HasCheckConstraint("CK_VocabularyGroups_Level", "[Level] IN ('A1', 'A2', 'B1', 'B2', 'C1', 'C2')");
+
+                            t.HasCheckConstraint("CK_VocabularyGroups_Position", "[Position] >= 1");
+                        });
+                });
+
             modelBuilder.Entity("Microsoft.AspNetCore.Identity.IdentityRole<System.Guid>", b =>
                 {
                     b.Property<Guid>("Id")
@@ -1811,6 +1901,36 @@ namespace EStudy.Infrastructure.Persistence.Migrations
                     b.HasOne("EStudy.Domain.Retention.LearnerVocabulary", null)
                         .WithMany()
                         .HasForeignKey("LearnerVocabularyId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("EStudy.Infrastructure.Retention.VocabularyGroupEntryRow", b =>
+                {
+                    b.HasOne("EStudy.Domain.Retention.VocabularyEntry", null)
+                        .WithMany()
+                        .HasForeignKey("EntryId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("EStudy.Infrastructure.Retention.VocabularyGroupRow", null)
+                        .WithMany()
+                        .HasForeignKey("GroupId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("EStudy.Infrastructure.Retention.VocabularyGroupRow", b =>
+                {
+                    b.HasOne("EStudy.Infrastructure.Retention.VocabularyCollectionRow", null)
+                        .WithMany()
+                        .HasForeignKey("CollectionId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("EStudy.Domain.Content.Topic", null)
+                        .WithMany()
+                        .HasForeignKey("TopicId")
                         .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired();
                 });

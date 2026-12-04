@@ -244,6 +244,25 @@ vocabulary.MapPost("/{id:guid}/review", async (HttpContext context, Guid id, Rev
     context.Response.Headers.CacheControl = "no-store";
     return Results.Ok(await useCases.ReviewAsync(await GetActor(user, identity, ct), id, input, ct));
 });
+var vocabularyCollections = vocabulary.MapGroup("/collections");
+vocabularyCollections.MapGet("", async (HttpContext context, string? level, string? topic, string? q, int? page,
+    ClaimsPrincipal user, IIdentityAccess identity, VocabularyCollectionUseCases useCases, CancellationToken ct) =>
+{
+    context.Response.Headers.CacheControl = "no-store";
+    return await useCases.ListAsync(await GetActor(user, identity, ct), level, topic, q, page ?? 1, ct);
+});
+vocabularyCollections.MapGet("/{slug}", async (HttpContext context, string slug, ClaimsPrincipal user,
+    IIdentityAccess identity, VocabularyCollectionUseCases useCases, CancellationToken ct) =>
+{
+    context.Response.Headers.CacheControl = "no-store";
+    return await useCases.DetailAsync(await GetActor(user, identity, ct), slug, ct);
+});
+vocabularyCollections.MapGet("/{slug}/groups/{groupId:guid}", async (HttpContext context, string slug, Guid groupId,
+    int? page, ClaimsPrincipal user, IIdentityAccess identity, VocabularyCollectionUseCases useCases, CancellationToken ct) =>
+{
+    context.Response.Headers.CacheControl = "no-store";
+    return await useCases.GroupAsync(await GetActor(user, identity, ct), slug, groupId, page ?? 1, ct);
+});
 var dictionary = api.MapGroup("/dictionary").RequireAuthorization();
 dictionary.MapGet("", async (HttpContext context, string? q, int? limit, ClaimsPrincipal user, IIdentityAccess identity, DictionaryUseCases useCases, CancellationToken ct) =>
 {

@@ -62,6 +62,7 @@ public static class LocalDemoVocabulary
                 throw new InvalidOperationException("A demo vocabulary sense already has another identity.");
             catalogue.Add(entry);
         }
+        await LocalDemoVocabularyCollections.StageAsync(db, entries, ct);
         await db.SaveChangesAsync(ct);
         await transaction.CommitAsync(ct);
     }

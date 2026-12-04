@@ -28,6 +28,7 @@ public sealed class StudyDbContext(DbContextOptions<StudyDbContext> options)
     {
         base.OnModelCreating(builder);
         builder.ConfigureVocabulary();
+        builder.ConfigureVocabularyCollections();
         builder.ConfigureReview();
 
         builder.Entity<IdentityUser<Guid>>()

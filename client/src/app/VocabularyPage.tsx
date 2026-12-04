@@ -1,17 +1,9 @@
 import { useEffect, useRef, useState } from 'react';
 import type { FormEvent } from 'react';
-import { api, ApiError } from '../shared/api';
+import { addVocabularyEntry, api, ApiError } from '../shared/api';
+import type { LearnerVocabularyItem as Item, VocabularyEntry as Entry, VocabularyResultPage as Page } from '../shared/api';
 
-type Entry = {
-  id: string; displayTerm: string; languageCode: string; senseKey: string; meaning: string;
-  partOfSpeech: string | null; ipa: string | null; example: string | null;
-  source: string; licenseCode: string; attribution: string;
-  audioUrl: string | null; audioAccent: string | null; audioSource: string | null;
-  audioLicenseCode: string | null; audioAttribution: string | null;
-};
-type Item = { id: string; entryId: string; stage: number; dueAt: string; addedAt: string; policyVersion: string; isSuspended: boolean; revision: string };
 type BankItem = { item: Item; entry: Entry | null };
-type Page<T> = { accountId: string; items: T[]; hasMore: boolean };
 
 export function VocabularyPage({ accountId, onUnauthorized }: { accountId: string; onUnauthorized: () => void }) {
   const [query, setQuery] = useState('');
@@ -59,9 +51,8 @@ export function VocabularyPage({ accountId, onUnauthorized }: { accountId: strin
     if (!selected || savingRef.current) return;
     savingRef.current = true; setSaving(true); setError(''); setNotice('');
     try {
-      const item = await api<Item>('/vocabulary/' + selected.id + '/add', { expectedAccountId: accountId });
+      await addVocabularyEntry(selected.id, accountId);
       if (!active.current) return;
-      if (item.entryId !== selected.id) throw new Error('Phản hồi không đúng mục từ.');
       setNotice('Đã lưu đúng nghĩa này vào kho cá nhân.');
       setBankPage(1); setReload(x => x + 1);
     } catch (e) { if (active.current) fail(e); }

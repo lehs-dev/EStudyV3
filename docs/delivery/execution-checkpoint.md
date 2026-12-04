@@ -41,3 +41,7 @@ Tích hợp `9903bc1afab325600a1a135475dcd9553e66d17a` (#48/#50/#33). Giữ th�
 **Verified** — `0b6e4c7` đạt 8/8 workflow. Job `publication-switch` chạy actual SQL Server, HTTP và Chromium. [UC23 SQL Server](https://github.com/lehs-dev/EStudyV3/actions/runs/47293947932)
 
 **Verified local UC-24 clone** — 389 xUnit, Release, TypeScript/Vite và EF không drift. Tạo v2 ở Studio 390 px, hai draft cạnh tranh qua HTTP thật, lineage SQL và lịch sử v1 đều đạt. Fixture supersession dùng clone thật. Tiếp theo nối Vocabulary Collection và chế độ học với cùng Bank/SRS. [Contract và lệnh kiểm chứng](uc24-versioning.md)
+
+**Verified** — `b805e35` đạt 8/8 workflow trên đúng SHA. [UC-24 SQL/Chromium](https://github.com/lehs-dev/EStudyV3/actions/runs/47295472246) · [Issue #49](https://github.com/lehs-dev/EStudyV3/issues/49#issuecomment-7405716488)
+
+**Verified local UC-X04/E2E-19** — 402 xUnit, Release, frontend và EF không drift. Hai bộ EStudy dùng cùng 12 canonical senses. SQL/HTTP và Chromium 390/1280 px kiểm Flashcard/Recall/Recognition, cùng Bank item khi lưu từ nhiều nhóm hoặc Dictionary, duy trì lịch sau ôn. Ranged migration chạy hai lần và seed giữ nguyên bank/review log trên DB có dữ liệu. Demo tiếp tục với Grammar D07 và thiết kế triển khai Curriculum D03. [Contract và lệnh kiểm chứng](ucx04-vocabulary-collections.md)

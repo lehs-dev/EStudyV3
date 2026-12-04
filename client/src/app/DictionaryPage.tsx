@@ -1,12 +1,11 @@
 import { useEffect, useRef, useState } from 'react';
 import type { FormEvent } from 'react';
-import { api, ApiError } from '../shared/api';
+import { addVocabularyEntry, api, ApiError } from '../shared/api';
 import type { Actor } from '../shared/api';
 
-// Mirrors UC-10 VocabularyEntryDto and LearnerVocabularyDto. Do not own a second bank.
+// The dictionary projection omits the normalized term used in collection recall.
 type Sense = { id: string; displayTerm: string; languageCode: string; senseKey: string; meaning: string; partOfSpeech: string | null; ipa: string | null; example: string | null; source: string; licenseCode: string; attribution: string; audioUrl: string | null; audioAccent: string | null; audioSource: string | null; audioLicenseCode: string | null; audioAttribution: string | null };
 type SearchPage = { accountId: string; items: Sense[]; hasMore: boolean };
-type SavedItem = { id: string; entryId: string; stage: number; dueAt: string; addedAt: string; policyVersion: string; isSuspended: boolean; revision: string };
 
 export function DictionaryPage({ accountId, onUnauthorized }: { accountId: string; onUnauthorized: () => void }) {
   const [query, setQuery] = useState('');
@@ -117,11 +116,7 @@ export function DictionaryPage({ accountId, onUnauthorized }: { accountId: strin
     const id = detail.id;
     writing.current = true;
     try {
-      // Exact UC-10 command: expectedAccountId is a stale-tab precondition,
-      // not authority over the bank. Server owns idempotency and the transaction.
-      await load(signal => api<SavedItem>('/vocabulary/' + encodeURIComponent(id) + '/add',
-        { expectedAccountId: accountId }, signal), item => {
-        if (item.entryId !== id) throw new Error('Phản hồi không đúng mục từ.');
+      await load(signal => addVocabularyEntry(id, accountId, signal), () => {
         setNotice('Đã lưu đúng nghĩa này vào kho cá nhân.');
       });
     } finally {

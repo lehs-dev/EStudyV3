@@ -53,3 +53,19 @@ body:has(.auth-dialog[open]){overflow:hidden}
 @media(min-width:861px){
   .dictionary-layout:has(.dictionary-results+.dictionary-detail){grid-template-columns:minmax(0,1fr) minmax(0,1.45fr)}
 }
+
+.sidebar nav a{border-radius:9px;color:#263730;padding:.6rem 1rem;font-weight:650;text-decoration:none}
+.sidebar nav a[aria-current]{background:#d0dfcf}
+.vocabulary-collections a{color:#315e50;text-underline-offset:3px}
+.collection-links,.collection-terms{display:grid;gap:8px;list-style:none;padding:0}
+.collection-links li{background:#fffdf8;border:1px solid #d9d6ca;border-radius:12px;overflow-wrap:anywhere}
+.collection-links a{display:block;padding:10px 14px;font-weight:650}
+.collection-links .muted{display:block;padding:0 14px 10px}
+.collection-study{display:grid;gap:16px;align-items:start}
+.collection-study > *{min-width:0;overflow-wrap:anywhere}
+.collection-terms button{display:block;text-align:left;width:100%;overflow-wrap:anywhere}
+.collection-study button[aria-pressed="true"]{background:#e0eadb;border-color:#315e50}
+.collection-exercise audio{width:100%;max-width:340px}
+@media(min-width:861px){
+  .collection-study{grid-template-columns:minmax(0,1fr) minmax(0,1.45fr)}
+}

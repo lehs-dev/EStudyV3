@@ -9,6 +9,7 @@ import { LearningProfilePage } from './LearningProfilePage';
 import { AdminReviewQueue } from './AdminReviewQueue';
 import { RoleInventoryPage } from './RoleInventoryPage';
 import { VocabularyPage } from './VocabularyPage';
+import { CollectionLink, isVocabularyCollectionsPath, VocabularyCollectionPage, vocabularyCollectionsPath } from './VocabularyCollectionPage';
 import { DueReviewPage } from './DueReviewPage';
 import type { ProfileView } from './LearningProfilePage';
 import type { LoginInput, ModalMode } from './AuthPage';
@@ -22,6 +23,8 @@ type Space = 'learn' | 'studio' | 'admin' | 'roles';
 const progressPath = '/learn/progress';
 const vocabularyPath = '/learn/vocabulary';
 const dictionaryPath = '/learn/dictionary';
+const learningLocation = () => window.location.pathname +
+  (isVocabularyCollectionsPath(window.location.pathname) ? window.location.search : '');
 const statuses: Record<string, string> = { Draft: 'Bản nháp', InReview: 'Chờ duyệt', ChangesRequested: 'Cần chỉnh sửa', Approved: 'Đã duyệt', Published: 'Đã xuất bản' };
 const topics = [
   { slug: 'grammar', name: 'Grammar' },
@@ -179,13 +182,14 @@ function Workspace() {
   const [searchInput, setSearchInput] = useState('');
   const [search, setSearch] = useState('');
   const [preview, setPreview] = useState<CoursePreview | null>(null);
-  const [learnPath, setLearnPath] = useState(window.location.pathname);
+  const [learnPath, setLearnPath] = useState(learningLocation);
   const showProgress = space === 'learn' && learnPath === progressPath;
   const showVocabulary = space === 'learn' && !!actor && learnPath === vocabularyPath;
+  const showVocabularyCollections = space === 'learn' && !!actor && isVocabularyCollectionsPath(learnPath);
   const showDictionary = space === 'learn' && !!actor && learnPath === dictionaryPath;
-  const showCatalog = !showProgress && !showVocabulary && !showDictionary;
+  const showCatalog = !showProgress && !showVocabulary && !showVocabularyCollections && !showDictionary;
   const navigateLearning = useCallback((path: string, replace = false) => {
-    if (window.location.pathname !== path) {
+    if (learningLocation() !== path) {
       if (replace) window.history.replaceState(null, '', path);
       else window.history.pushState(null, '', path);
     }
@@ -214,7 +218,7 @@ function Workspace() {
   useEffect(() => {
     const onPop = () => {
       clearLearning();
-      setLearnPath(window.location.pathname);
+      setLearnPath(learningLocation());
       setSpace('learn'); setSettings(false); setDraftPreview(null); setModeConflict(null);
     };
     window.addEventListener('popstate', onPop);
@@ -616,6 +620,8 @@ function Workspace() {
       <button className={space === 'learn' && !showProfile && showCatalog ? 'active' : ''} onClick={() => select('learn')}>Khám phá học liệu</button>
       {profileReady && <button className={showProgress && !showProfile ? 'active' : ''} onClick={() => openLearningPage(progressPath)}>Tiến độ</button>}
       {profileReady && <button className={showVocabulary && !showProfile ? 'active' : ''} onClick={() => openLearningPage(vocabularyPath)}>Từ vựng</button>}
+      {profileReady && <CollectionLink current={showVocabularyCollections && !showProfile}
+        href={vocabularyCollectionsPath} onNavigate={openLearningPage}>Bộ từ vựng</CollectionLink>}
       {profileReady && <button className={showDictionary && !showProfile ? 'active' : ''} onClick={() => openLearningPage(dictionaryPath)}>Từ điển</button>}
       {actor && <button onClick={() => { select('learn'); setSettings(true); }}>Cài đặt</button>}
       {has('content.create') && <button className={space === 'studio' ? 'active' : ''} onClick={() => select('studio')}>Creator Studio</button>}
@@ -642,9 +648,12 @@ function Workspace() {
         <ProgressPageView accountId={actorId} onStartLesson={(enrollmentId, lessonId, mode) => startSession(enrollmentId, lessonId, mode, false)} />}
       {showVocabulary && profileReady && actorId && !showProfile &&
         <VocabularyPage key={'bank:' + actorId} accountId={actorId} onUnauthorized={profileUnauthorized} />}
+      {showVocabularyCollections && profileReady && actorId && !showProfile &&
+        <VocabularyCollectionPage key={actorId + ':' + learnPath} accountId={actorId} route={learnPath} topics={topics}
+          onNavigate={openLearningPage} onUnauthorized={profileUnauthorized} />}
       {showDictionary && profileReady && actorId && !showProfile &&
         <DictionaryPage key={actorId} accountId={actorId} onUnauthorized={profileUnauthorized} />}
-      {space === 'learn' && profileReady && actorId && !showProfile && !showProgress && !showDictionary && !learnPath.startsWith('/learn/session/') &&
+      {space === 'learn' && profileReady && actorId && !showProfile && !showProgress && !showVocabularyCollections && !showDictionary && !learnPath.startsWith('/learn/session/') &&
         <DueReviewPage key={'due:' + actorId} accountId={actorId} onUnauthorized={profileUnauthorized} />}
       {space === 'learn' && actor && profileReady && !showProfile && session && sessionOwner.current === actorId && <section>
         <h2>{session.status === 'Completed' ? 'Kết quả bài học' : 'Bài học đang học'}</h2>

@@ -15,6 +15,23 @@ export type SessionActivity = { blockId: string | null; exerciseId: string | nul
 export type AnswerResult = { submissionId: string; exerciseId: string; attemptNumber: number; revision: string; occurredAt: string; evaluatorVersion: string; correct: boolean | null; earnedPoints: number | null; maxPoints: number; feedback: string | null };
 export type AssistanceResult = { exerciseId: string; kind: 'Hint' | 'Reveal'; revision: string; occurredAt: string; content: string[] };
 export type Session = { id: string; enrollmentId: string; courseVersionId: string; lessonId: string; lessonTitle: string; lessonInstruction: string; mode: string; status: string; cursor: number; effectivePassThreshold: number; thresholdSource: string; startedAt: string; lastActivityAt: string; revision: string; pausedAt?: string | null; activities?: SessionActivity[]; latestAttempts?: AnswerResult[]; snapshotVersion?: number | null; activityCount?: number; currentActivity?: SessionActivity | null; modeSettings?: { idleTimeoutSeconds: number; attemptSelection: string } | null };
+export type VocabularyEntry = {
+  id: string; displayTerm: string; normalizedTerm: string; languageCode: string; senseKey: string; meaning: string;
+  partOfSpeech: string | null; ipa: string | null; example: string | null;
+  source: string; licenseCode: string; attribution: string;
+  audioUrl: string | null; audioAccent: string | null; audioSource: string | null;
+  audioLicenseCode: string | null; audioAttribution: string | null;
+};
+export type LearnerVocabularyItem = {
+  id: string; entryId: string; stage: number; dueAt: string; addedAt: string;
+  policyVersion: string; isSuspended: boolean; revision: string;
+};
+export type VocabularyResultPage<T> = { accountId: string; items: T[]; hasMore: boolean };
+export type VocabularyCollection = { id: string; slug: string; title: string };
+export type VocabularyCollectionGroup = { id: string; title: string; level: string; topicSlug: string; position: number };
+export type VocabularyCollectionDetail = {
+  accountId: string; collection: VocabularyCollection; groups: VocabularyCollectionGroup[];
+};
 export class ApiError extends Error { constructor(public status: number, message: string, public code: string | null = null, public existingMode: string | null = null) { super(message); } }
 export async function api<T>(path: string, body?: object, signal?: AbortSignal): Promise<T> {
   const headers: Record<string, string> = { Accept: 'application/json' };
@@ -30,4 +47,11 @@ export async function api<T>(path: string, body?: object, signal?: AbortSignal):
     throw new ApiError(response.status, error.title ?? error.message ?? `Yêu cầu thất bại (${response.status}).`, error.code ?? null, error.existingMode ?? null);
   }
   return (response.status === 204 ? undefined : await response.json()) as T;
+}
+
+export async function addVocabularyEntry(entryId: string, accountId: string, signal?: AbortSignal) {
+  const item = await api<LearnerVocabularyItem>('/vocabulary/' + encodeURIComponent(entryId) + '/add',
+    { expectedAccountId: accountId }, signal);
+  if (item.entryId !== entryId) throw new Error('Phản hồi không đúng mục từ.');
+  return item;
 }

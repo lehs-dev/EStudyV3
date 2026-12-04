@@ -7,15 +7,10 @@ namespace EStudy.Infrastructure.Retention;
 
 internal sealed class SqlDictionaryCatalogue(StudyDbContext db) : IDictionaryCatalogue
 {
-    private IQueryable<VocabularyEntry> AuthoredEntries() => db.Set<VocabularyEntry>().AsNoTracking()
-        .Where(entry => entry.RetiredAt == null
-            && EF.Functions.Collate(entry.Source, "Latin1_General_100_BIN2") == LocalDemoVocabulary.Source
-            && EF.Functions.Collate(entry.LicenseCode, "Latin1_General_100_BIN2") == LocalDemoVocabulary.LicenseCode);
-
     public async Task<IReadOnlyList<DictionarySense>> SearchAsync(string languageCode, string normalizedPrefix,
         int take, CancellationToken ct)
     {
-        var entries = await AuthoredEntries()
+        var entries = await AuthoredVocabulary.Active(db)
             .Where(entry => entry.LanguageCode == languageCode && entry.NormalizedTerm.StartsWith(normalizedPrefix))
             .OrderBy(entry => entry.NormalizedTerm).ThenBy(entry => entry.SenseKey).ThenBy(entry => entry.Id)
             .Take(take).ToListAsync(ct);
@@ -24,7 +19,7 @@ internal sealed class SqlDictionaryCatalogue(StudyDbContext db) : IDictionaryCat
 
     public async Task<DictionarySense?> FindAsync(Guid entryId, CancellationToken ct)
     {
-        var entry = await AuthoredEntries()
+        var entry = await AuthoredVocabulary.Active(db)
             .SingleOrDefaultAsync(item => item.Id == entryId && item.LanguageCode == "en", ct);
         return entry is null ? null : ToSense(entry);
     }

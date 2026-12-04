@@ -88,6 +88,16 @@ jobs:
           name: uc12-dictionary-actual-api
           path: ${{ runner.temp }}/uc12/*.png
           if-no-files-found: error
+      - name: Vocabulary collections with real SQL Server and Chromium
+        run: |
+          export ConnectionStrings__StudyDb="Server=localhost,1433;Database=EStudyM0DemoCollectionsCI;User Id=sa;Password=$MSSQL_SA_PASSWORD;Encrypt=True;TrustServerCertificate=True"
+          dotnet ef database update --project src/EStudy.Infrastructure --startup-project src/EStudy.Api --context StudyDbContext --configuration Release --no-build
+          python tests/ucx04_collections.py --sql-container "$(docker compose ps -q sqlserver)" --database EStudyM0DemoCollectionsCI --screenshot-dir "$RUNNER_TEMP/e2e19"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: e2e19-collections-actual-api
+          path: ${{ runner.temp }}/e2e19/*.png
+          if-no-files-found: error
       - name: Stop isolated services
         if: always()
         run: docker compose down -v

@@ -102,6 +102,8 @@ public static class DependencyInjection
         services.AddScoped<IVocabularyQueries>(s => s.GetRequiredService<VocabularyStore>());
         services.AddScoped<IVocabularyUnitOfWork>(s => s.GetRequiredService<VocabularyStore>());
         services.AddScoped<VocabularyUseCases>();
+        services.AddScoped<IVocabularyCollectionQueries, SqlVocabularyCollections>();
+        services.AddScoped<VocabularyCollectionUseCases>();
         services.AddScoped<ReviewStore>();
         services.AddScoped<IReviewStore>(s => s.GetRequiredService<ReviewStore>());
         services.AddScoped<IReviewQueries>(s => s.GetRequiredService<ReviewStore>());
