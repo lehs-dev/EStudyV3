@@ -481,6 +481,7 @@ api.MapGet("/admin/roles", async (int? page, HttpContext context, ClaimsPrincipa
 }).RequireAuthorization();
 GovernanceEndpoints.Map(api);
 TeacherProfileEndpoints.Map(api);
+TeacherGuidanceEndpoints.Map(api);
 var admin = api.MapGroup("/admin/courses").RequireAuthorization();
 admin.MapGet("/published", async (int? page, HttpContext http, ClaimsPrincipal user, IIdentityAccess identity, CourseTakedownUseCases useCases, IGovernedAdminRead read, CancellationToken ct) =>
 {

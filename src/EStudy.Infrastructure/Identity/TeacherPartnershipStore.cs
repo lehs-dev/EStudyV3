@@ -235,14 +235,14 @@ internal sealed class TeacherPartnershipStore(StudyDbContext db, MfaSessionConte
             db.Roles.Add(role);
             db.Set<RoleGovernanceState>().Add(new(role.Id));
             db.RoleClaims.Add(new IdentityRoleClaim<Guid> { RoleId = role.Id, ClaimType = "permission", ClaimValue = Permissions.Create });
-            db.Set<GovernedRoleGrant>().Add(new(role.Id, Permissions.ManageOwnTeacherProfile, grantedBy, clock.GetUtcNow()));
+            foreach (var code in TeacherGuidanceGrants.Template)
+                db.Set<GovernedRoleGrant>().Add(new(role.Id, code, grantedBy, clock.GetUtcNow()));
             return role;
         }
         var claims = await db.RoleClaims.Where(x => x.RoleId == role.Id).ToArrayAsync(ct);
         if (claims.Length != 1 || claims[0].ClaimType != "permission" || claims[0].ClaimValue != Permissions.Create ||
             !await db.Set<RoleGovernanceState>().AnyAsync(x => x.RoleId == role.Id && x.ArchivedAt == null, ct) ||
-            !await db.Set<GovernedRoleGrant>().AnyAsync(x => x.RoleId == role.Id && x.PermissionCode == Permissions.ManageOwnTeacherProfile, ct) ||
-            await db.Set<GovernedRoleGrant>().AnyAsync(x => x.RoleId == role.Id && x.PermissionCode != Permissions.ManageOwnTeacherProfile, ct) ||
+            !TeacherGuidanceGrants.Template.ToHashSet(StringComparer.Ordinal).SetEquals(await db.Set<GovernedRoleGrant>().Where(x => x.RoleId == role.Id).Select(x => x.PermissionCode).ToArrayAsync(ct)) ||
             await db.UserRoles.AnyAsync(x => x.RoleId == role.Id && !db.AccountStates.Any(s => s.UserId == x.UserId && s.AccountKind == "Teacher"), ct))
             throw Conflict();
         return role;

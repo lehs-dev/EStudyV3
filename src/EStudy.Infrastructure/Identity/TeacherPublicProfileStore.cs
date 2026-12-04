@@ -16,31 +16,8 @@ internal sealed class TeacherPublicProfileStore(StudyDbContext db, MfaSessionCon
     private DbSet<TeacherProfileSnapshot> Snapshots => db.Set<TeacherProfileSnapshot>();
 
     // Exact governed grant only; no dormant role claim or content.create fallback.
-    private IQueryable<Guid> EligibleTeachers =>
-        from state in db.AccountStates.AsNoTracking()
-        join user in db.Users.AsNoTracking() on state.UserId equals user.Id
-        where state.AccountKind == "Teacher" && state.ActivationState == "Active" && !state.IsSuspended &&
-            state.ActivatedAt != null && user.PasswordHash != null && user.SecurityStamp != null &&
-            db.Set<TeacherAccountLink>().Any(l => l.TeacherId == state.UserId) &&
-            (from m in db.UserRoles
-             join g in db.Set<GovernedRoleGrant>() on m.RoleId equals g.RoleId
-             where m.UserId == state.UserId && g.PermissionCode == Permissions.ManageOwnTeacherProfile &&
-                 !db.Set<RoleGovernanceState>().Any(s => s.RoleId == m.RoleId && s.ArchivedAt != null)
-             select g.RoleId).Any() &&
-            !(from m in db.UserRoles
-              join claim in db.RoleClaims on m.RoleId equals claim.RoleId
-              where m.UserId == state.UserId && EF.Functions.Collate(claim.ClaimType!, "Latin1_General_100_BIN2") == "permission" &&
-                  EF.Functions.Collate(claim.ClaimValue!, "Latin1_General_100_BIN2") == Permissions.AdminAccess &&
-                  !db.Set<RoleGovernanceState>().Any(s => s.RoleId == m.RoleId && s.ArchivedAt != null)
-              select m.RoleId).Any()
-        select state.UserId;
-
-    private IQueryable<TeacherPublicProfile> Visible =>
-        from profile in Profiles.AsNoTracking()
-        join epoch in db.Set<AccountGovernanceState>().AsNoTracking() on profile.TeacherId equals epoch.UserId
-        where EligibleTeachers.Contains(profile.TeacherId) && profile.VisibleEpoch == epoch.AuthorizationEpoch &&
-            profile.ApprovedSnapshotId != null
-        select profile;
+    private IQueryable<Guid> EligibleTeachers => TeacherAccessQuery.EligibleTeachers(db, Permissions.ManageOwnTeacherProfile);
+    private IQueryable<TeacherPublicProfile> Visible => TeacherAccessQuery.VisibleProfiles(db);
 
     private IQueryable<TeacherProfileSnapshot> PublicSnapshots =>
         from profile in Visible
