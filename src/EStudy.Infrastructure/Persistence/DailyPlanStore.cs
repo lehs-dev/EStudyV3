@@ -175,9 +175,9 @@ internal sealed class DailyPlanStore(StudyDbContext db, StudyDayStore studyDays,
             i.CurriculumVersionId == t.CurriculumVersionId && i.ChapterId == t.ChapterId, ct)) return false;
         if (t.Kind == PlanTaskKind.NewVocabulary)
             return await (from item in SelectedItems(learnerId, now)
-                          join group in db.Set<VocabularyGroupRow>() on item.VocabularyGroupId equals (Guid?)group.Id
-                          join collection in db.Set<VocabularyCollectionRow>() on group.CollectionId equals collection.Id
-                          join membership in db.Set<VocabularyGroupEntryRow>() on group.Id equals membership.GroupId
+                          join vocabGroup in db.Set<VocabularyGroupRow>() on item.VocabularyGroupId equals (Guid?)vocabGroup.Id
+                          join collection in db.Set<VocabularyCollectionRow>() on vocabGroup.CollectionId equals collection.Id
+                          join membership in db.Set<VocabularyGroupEntryRow>() on vocabGroup.Id equals membership.GroupId
                           join entry in AuthoredVocabulary.Active(db) on membership.EntryId equals entry.Id
                           where item.Id == t.CurriculumItemId && item.VocabularyCollectionId == collection.Id &&
                               collection.IsPublished && entry.LanguageCode == "en" && entry.Id == t.TargetId &&
@@ -238,11 +238,11 @@ internal sealed class DailyPlanStore(StudyDbContext db, StudyDayStore studyDays,
         {
             if (item.Kind == CurriculumResourceKind.VocabularyGroup)
             {
-                var entries = await (from group in db.Set<VocabularyGroupRow>().AsNoTracking()
-                                     join collection in db.Set<VocabularyCollectionRow>().AsNoTracking() on group.CollectionId equals collection.Id
-                                     join membership in db.Set<VocabularyGroupEntryRow>().AsNoTracking() on group.Id equals membership.GroupId
+                var entries = await (from vocabGroup in db.Set<VocabularyGroupRow>().AsNoTracking()
+                                     join collection in db.Set<VocabularyCollectionRow>().AsNoTracking() on vocabGroup.CollectionId equals collection.Id
+                                     join membership in db.Set<VocabularyGroupEntryRow>().AsNoTracking() on vocabGroup.Id equals membership.GroupId
                                      join entry in AuthoredVocabulary.Active(db) on membership.EntryId equals entry.Id
-                                     where group.Id == item.VocabularyGroupId && collection.Id == item.VocabularyCollectionId &&
+                                     where vocabGroup.Id == item.VocabularyGroupId && collection.Id == item.VocabularyCollectionId &&
                                          collection.IsPublished && entry.LanguageCode == "en" &&
                                          !Bank(learnerId).Any(v => v.EntryId == entry.Id)
                                      orderby membership.Position, entry.Id
