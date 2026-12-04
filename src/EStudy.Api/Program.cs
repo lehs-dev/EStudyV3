@@ -3,6 +3,7 @@ using System.Text.Json;
 using System.Threading.RateLimiting;
 using EStudy.Application.Common;
 using EStudy.Application.Content;
+using EStudy.Application.Engagement;
 using EStudy.Application.Identity;
 using EStudy.Application.Learning;
 using EStudy.Application.Retention;
@@ -227,6 +228,13 @@ progress.MapGet("/{id:guid}/lessons", async (Guid id, ClaimsPrincipal user, IIde
 progress.MapGet("/{id:guid}/activity", async (Guid id, ClaimsPrincipal user, IIdentityAccess identity,
     ProgressUseCases useCases, CancellationToken ct, int page = 1, int pageSize = ProgressUseCases.DefaultPageSize) =>
     await useCases.ActivityAsync(await GetActor(user, identity, ct), id, page, pageSize, ct));
+api.MapGet("/leaderboard", async (string? period, int? page, HttpContext http, ClaimsPrincipal user, IIdentityAccess identity,
+    LeaderboardUseCases useCases, CancellationToken ct) =>
+{
+    http.Response.Headers.CacheControl = "no-store";
+    return await useCases.GetAsync(await GetActor(user, identity, ct), period, page ?? 1, ct);
+}).RequireAuthorization();
+
 api.MapGet("/learner-home", async (HttpContext context, ClaimsPrincipal user, IIdentityAccess identity,
     LearnerHomeUseCases useCases, CancellationToken ct) =>
 {

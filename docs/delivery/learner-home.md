@@ -4,7 +4,7 @@ Khi hoàn thành hồ sơ lần đầu từ trang gốc, Learner vào `/learn/ho
 
 `GET /api/v1/learner-home` yêu cầu cookie hợp lệ, quyền Learner và onboarding. Query chọn phiên gần đây nhất còn Active hoặc Paused của owner trên phiên bản đã ghim. Nút mở bài dùng link của chính phiên đó. Số từ đến hạn dùng UTC cutoff của SRS. Lộ trình ghim đúng version đã chọn, và ba Enrollment gần đây hiển thị số lesson đã hoàn thành hoặc từng đạt. Refresh chỉ đọc. Khi tài khoản đổi hoặc mất phiên đăng nhập, giao diện bỏ kết quả cũ.
 
-Tổng XP đọc committed ledger của Learner. Active time, Daily Goal và streak đọc từ committed study days. Daily Plan, leaderboard và Teacher-guided chờ các luồng tương ứng. [XP ledger](uc15-xp-ledger.md) · [Study day](uc14-study-day.md)
+Tổng XP đọc committed ledger của Learner. Active time, Daily Goal và streak đọc từ committed study days. Thanh điều hướng mở bảng xếp hạng từ XP đã commit. Daily Plan và Teacher-guided còn mở. [Leaderboard](uc15-leaderboard.md) [XP ledger](uc15-xp-ledger.md) · [Study day](uc14-study-day.md)
 
 ## Kiểm thử
 

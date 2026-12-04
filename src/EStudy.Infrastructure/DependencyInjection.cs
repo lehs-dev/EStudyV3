@@ -112,6 +112,9 @@ public static class DependencyInjection
         services.AddScoped<ILearnerHomeQueries>(s => s.GetRequiredService<ProgressStore>());
         services.AddScoped<ProgressUseCases>();
         services.AddScoped<LearnerHomeUseCases>();
+        services.AddSingleton(LeaderboardAliases.Load(directory));
+        services.AddScoped<ILeaderboardQueries, SqlLeaderboardQueries>();
+        services.AddScoped<LeaderboardUseCases>();
         services.AddScoped<SqlCurriculumStore>();
         services.AddScoped<ICurriculumQueries>(s => s.GetRequiredService<SqlCurriculumStore>());
         services.AddScoped<ICurriculumSelections>(s => s.GetRequiredService<SqlCurriculumStore>());

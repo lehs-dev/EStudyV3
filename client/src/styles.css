@@ -103,3 +103,9 @@ body:has(.auth-dialog[open]){overflow:hidden}
 .home-work .panel{margin:0}
 .home-work progress{width:100%;accent-color:#315e50}
 .learner-home .panel li p{margin:4px 0 12px}
+
+.leaderboard .actions{margin-bottom:16px}
+.leaderboard-rows{list-style:none}
+.leaderboard-rows li{display:grid;grid-template-columns:3.5rem minmax(0,1fr) auto;align-items:baseline;gap:12px;padding:12px 0}
+.leaderboard-rows li+li{border-top:1px solid #dad7ca}
+.leaderboard-rows strong{overflow-wrap:anywhere}
