@@ -190,10 +190,16 @@ def verify_browser(base, account, login, uid, execute):
                 expect(page.get_by_text(recovery[0], exact=True)).to_have_count(0)
             else:
                 expect(page.get_by_text("Phiên chưa xác thực MFA.", exact=True)).to_be_visible()
-                page.get_by_role("button", name="Tạo challenge", exact=True).click()
+                with page.expect_response(lambda r: r.request.method == "POST" and urlsplit(r.url).path == "/api/v1" + ROOT + "/challenge") as result:
+                    page.get_by_role("button", name="Tạo challenge", exact=True).click()
+                assert result.value.ok, f"Recovery challenge status: {result.value.status}"
+                assert result.value.json()["setupKey"] is None
                 page.get_by_label("Phương thức", exact=True).select_option("recovery")
                 page.get_by_label("Mã xác thực", exact=True).fill(recovery[0])
-                page.get_by_role("button", name="Xác thực MFA", exact=True).click()
+                with page.expect_response(lambda r: r.request.method == "POST" and urlsplit(r.url).path == "/api/v1" + ROOT + "/verify") as verified:
+                    page.get_by_role("button", name="Xác thực MFA", exact=True).click()
+                assert verified.value.ok, f"Recovery verification status: {verified.value.status}"
+                assert verified.value.json()["recoveryCodes"] is None
             expect(page.get_by_role("heading", name="Workspace Admin đã xác thực")).to_be_visible()
             assert page.evaluate("document.documentElement.scrollWidth <= window.innerWidth + 1")
             page.get_by_role("button", name="Đăng xuất", exact=True).click()
