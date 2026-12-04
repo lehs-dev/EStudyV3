@@ -16,12 +16,13 @@ using Microsoft.AspNetCore.Diagnostics;
 using Microsoft.AspNetCore.RateLimiting;
 
 var initialGovernance = args.Contains("--bootstrap-governance");
+var upgradeGovernance = args.Contains("--upgrade-governance");
 var seedLocalRoles = args.Contains("--seed-local");
 var seedDemoVocabulary = args.Contains("--seed-demo-vocabulary");
 var seedDemoCurriculum = args.Contains("--seed-demo-curriculum");
-if (new[] { initialGovernance, seedLocalRoles, seedDemoVocabulary, seedDemoCurriculum }.Count(enabled => enabled) > 1)
+if (new[] { initialGovernance, upgradeGovernance, seedLocalRoles, seedDemoVocabulary, seedDemoCurriculum }.Count(enabled => enabled) > 1)
     throw new InvalidOperationException("Run one local seed command at a time.");
-var builder = WebApplication.CreateBuilder(args.Where(a => a is not ("--bootstrap-governance" or "--seed-local" or "--seed-demo-vocabulary" or "--seed-demo-curriculum")).ToArray());
+var builder = WebApplication.CreateBuilder(args.Where(a => a is not ("--bootstrap-governance" or "--upgrade-governance" or "--seed-local" or "--seed-demo-vocabulary" or "--seed-demo-curriculum")).ToArray());
 builder.Services.AddInfrastructure(builder.Configuration, builder.Environment);
 builder.Services.AddAuthorization();
 builder.Services.AddProblemDetails();
@@ -72,6 +73,12 @@ if (initialGovernance)
         throw new InvalidOperationException("Set GovernanceBootstrap:TargetId.");
     await ControlledGovernanceBootstrap.RunAsync(app.Services, target,
         builder.Configuration["GovernanceBootstrap:Reason"] ?? "");
+    return;
+}
+if (upgradeGovernance)
+{
+    await ControlledGovernanceUpgrade.RunAsync(app.Services, builder.Configuration["GovernanceUpgrade:Database"] ?? "",
+        builder.Configuration["GovernanceUpgrade:Version"] ?? "", builder.Configuration["GovernanceUpgrade:Reason"] ?? "");
     return;
 }
 if (seedDemoVocabulary)
@@ -473,6 +480,7 @@ api.MapGet("/admin/roles", async (int? page, HttpContext context, ClaimsPrincipa
     return Results.Ok(await read.ExecuteAsync(Permissions.ManageRoles, false, async () => await useCases.ListAsync(await GetActor(principal, identity, ct), page ?? 1, ct), ct));
 }).RequireAuthorization();
 GovernanceEndpoints.Map(api);
+TeacherProfileEndpoints.Map(api);
 var admin = api.MapGroup("/admin/courses").RequireAuthorization();
 admin.MapGet("/published", async (int? page, HttpContext http, ClaimsPrincipal user, IIdentityAccess identity, CourseTakedownUseCases useCases, IGovernedAdminRead read, CancellationToken ct) =>
 {

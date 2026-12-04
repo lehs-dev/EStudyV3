@@ -57,7 +57,7 @@ public static class ControlledGovernanceBootstrap
             Permissions.Review, Permissions.Approve, Permissions.Publish, Permissions.Unpublish,
             Permissions.ReturnContent, Permissions.TeacherApplicationReview,
             Permissions.ReverseXp, Permissions.ExcludeLeaderboard, Permissions.ReinstateLeaderboard,
-            Permissions.TeacherApplicationApprove, Permissions.TeacherActivationReissue }).Distinct(StringComparer.Ordinal).ToArray();
+            Permissions.TeacherApplicationApprove, Permissions.TeacherActivationReissue, Permissions.TeacherProfileReview }).Distinct(StringComparer.Ordinal).ToArray();
         db.Roles.Add(role);
         db.Set<RoleGovernanceState>().Add(new(role.Id));
         foreach (var code in codes)
