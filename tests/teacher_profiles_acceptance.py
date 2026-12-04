@@ -113,7 +113,7 @@ def verify_http(db, data, tid, username):
     guest = Session(URL)
     teacher = teacher_login(username)
     assert teacher.request(OWN) is None
-    assert set(teacher.request("/auth/me")["permissions"]) == {"content.create", "teachers.profiles.manage-own", "teachers.offerings.manage-own", "teachers.relationships.manage-own"}
+    assert set(teacher.request("/auth/me")["permissions"]) == {"content.create", "teachers.profiles.manage-own", "teachers.offerings.manage-own", "teachers.relationships.manage-own", "teachers.progress.read-scoped"}
     learner.request(OWN, H.FORBIDDEN)
     old_admin.request(REVIEW, H.FORBIDDEN)  # old proof epoch cannot revive
     admin = fresh(admin_login)
@@ -347,6 +347,8 @@ def main():
         db("IF (SELECT COUNT(*) FROM governance.AuditLogs WHERE Action='identity.bootstrap.upgrade.tg01.v1') <> 1 THROW 51000,'Repeated upgrade mutated history',1;")
         upgrade(env, args.database, "tg02/v1")
         upgrade(env, args.database, "tg02/v1")
+        upgrade(env, args.database, "tg03/v1")
+        upgrade(env, args.database, "tg03/v1")
         with m0.run_api(URL, env):
             result = verify_http(db, data, tid, username)
         with m0.run_api(URL, env):

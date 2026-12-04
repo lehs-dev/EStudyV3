@@ -41,6 +41,15 @@ internal static class StudyDayMapping
             b.HasMany(day => day.Intervals).WithOne().HasForeignKey(interval => interval.StudyDayId);
             b.Navigation(day => day.Intervals).HasField("_intervals");
         });
+        builder.Entity<SessionStudyObservation>(b =>
+        {
+            b.ToTable("SessionStudyObservations", "engagement", table =>
+                table.HasCheckConstraint("CK_SessionStudyObservations_Range",
+                    "[StartUtc] < [EndUtc] AND [EndUtc] <= [ObservedAt] AND [EndUtc] <= DATEADD(second, 120, [StartUtc]) AND " +
+                    "DATEPART(TZOFFSET, [StartUtc]) = 0 AND DATEPART(TZOFFSET, [EndUtc]) = 0 AND DATEPART(TZOFFSET, [ObservedAt]) = 0"));
+            b.HasKey(x => new { x.SessionId, x.Revision });
+            b.HasOne<Session>().WithMany().HasForeignKey(x => x.SessionId).OnDelete(DeleteBehavior.Restrict);
+        });
         builder.Entity<StudyDayInterval>(b =>
         {
             b.ToTable("StudyDayIntervals", "engagement", table =>

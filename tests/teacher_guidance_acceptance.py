@@ -16,14 +16,14 @@ from teacher_partnership_acceptance import PASSWORD, ROOT, PART, decision, teach
 from tp02_teacher_application import ME, QUEUE, body
 from uc01_registration import sql
 from uc26_admin_queue import version
-from uc24_publication_switch import approve_version, publish_body, clone_version
+from uc24_publication_switch import approve_version, publish_body, clone_version, prepare_original, complete_lesson
 from uc28_role_inventory_browser import browser_login, register_and_confirm
 
 OFFERINGS = "/teacher/guidance/offerings"
 ROSTER = "/teacher/guidance/relationships"
 RELATIONS = "/guided/relationships"
 JOIN = "/guided/offerings/"
-GRANTS = {"content.create", "teachers.profiles.manage-own", "teachers.offerings.manage-own", "teachers.relationships.manage-own"}
+GRANTS = {"content.create", "teachers.profiles.manage-own", "teachers.offerings.manage-own", "teachers.relationships.manage-own", "teachers.progress.read-scoped"}
 REPO = Path(__file__).resolve().parents[1]
 
 
@@ -85,7 +85,8 @@ def verify_http(db, data, tid, username):
     profile = publish(teacher, admin, tid, uid, old_profile)
     assert profile["visible"]
     other.post("/profile/me", m0.profile_input(other))
-    course = publish_course(teacher, admin, "Guided real course")
+    path, payload = publish_body(prepare_original(teacher, admin, "Guided real course"))
+    course = admin.post(path, payload)
     draft = version(admin, "Foreign owner course", False)
     teacher.post(OFFERINGS, offering_input(tid, draft, opened=False), H.NOT_FOUND)
     application = other.post(ME, body(other_id))["application"]
@@ -145,6 +146,54 @@ def verify_http(db, data, tid, username):
     assert owner_client.request("/sessions/"+old_session["id"])["id"] == old_session["id"]
     assert teacher.request(ROSTER)["total"]==2
     assert foreign.request(ROSTER)["total"]==0
+    progress_path = ROSTER+"/"+owner_receipt["relationshipId"]+"/progress"
+    def progress():
+        result = teacher.request(progress_path)
+        assert set(result)=={"relationshipId","alias","courseTitle","lessons"}
+        assert result["relationshipId"]==owner_receipt["relationshipId"] and result["courseTitle"]==course["title"]
+        assert result["lessons"]["total"]==1 and result["lessons"]["page"]==1
+        lesson, = result["lessons"]["items"]
+        assert set(lesson)=={"lessonId","title","completed","passed","bestScorePercent","lastStudiedAt","activeSeconds"}
+        assert lesson["lessonId"]==course["lessons"][0]["id"]
+        return lesson
+    foreign.request(progress_path,H.NOT_FOUND)
+    owner_client.request(progress_path,H.FORBIDDEN)
+    guest.request(progress_path,H.UNAUTHORIZED)
+    assert teacher.request(progress_path+"?page=2")["lessons"]["items"]==[]
+    assert not progress()["completed"] and progress()["activeSeconds"]==0
+    # Complete a pre-consent session after join: all its facts must remain private.
+    complete_lesson(owner_client, owner_client.request("/sessions/"+old_session["id"]), "Typed answer version 1.", 1)
+    hidden=progress()
+    assert not hidden["completed"] and hidden["passed"] is None and hidden["bestScorePercent"] is None
+    assert hidden["lastStudiedAt"] is None and hidden["activeSeconds"]==0
+    # Same actual enrollment, new session after consent. No client-supplied
+    # duration: compare projected seconds to committed observed SQL intervals.
+    scoped=owner_client.post("/sessions", {"enrollmentId":self_enrollment["id"],"lessonId":course["lessons"][0]["id"],
+        "mode":"Study","requestKey":str(uuid4()),"forceNew":True})
+    target_path="/sessions/"+scoped["id"]
+    instruction,=[a for a in scoped["activities"] if a["type"]=="Instruction" and a["required"]]
+    ack=owner_client.post(target_path+"/instructions/"+instruction["blockId"]+"/acknowledge",
+        {"revision":scoped["revision"],"requestKey":str(uuid4())})
+    exercise,=[a for a in scoped["activities"] if a["type"]=="Exercise"]
+    attempt=owner_client.post(target_path+"/answers", {"revision":ack["revision"],"exerciseId":exercise["exerciseId"],
+        "requestKey":str(uuid4()),"answer":{"text":"Typed answer version 1."}})
+    command={"revision":attempt["revision"],"requestKey":str(uuid4())}
+    result=owner_client.post(target_path+"/complete",command)
+    visible=progress()
+    assert visible["completed"] and visible["passed"] and visible["bestScorePercent"]==100
+    assert visible["lastStudiedAt"] is not None and visible["activeSeconds"]>=0
+    assert owner_client.post(target_path+"/complete",command)==result
+    db(f"""
+        IF (SELECT COUNT(*) FROM engagement.SessionStudyObservations WHERE SessionId='{UUID(scoped["id"])}')<>3
+          THROW 51000,'Missing or replay-duplicated scoped time facts',1;
+        IF NOT EXISTS(SELECT 1 FROM engagement.SessionStudyObservations WHERE SessionId='{UUID(old_session["id"])}')
+          THROW 51000,'Old session was not actually completed/observed',1;
+        IF (SELECT SUM(DATEDIFF_BIG(nanosecond,StartUtc,EndUtc))/1000000000 FROM engagement.SessionStudyObservations
+              WHERE SessionId='{UUID(scoped["id"])}')<>{visible["activeSeconds"]}
+          THROW 51000,'Scoped seconds do not match committed observations',1;
+    """)
+    assert progress()==visible
+    print("PASS E2E-13 scoped facts: real pre-consent session completion excluded, new session completion/pass/score/time, exact allowlist and foreign denial",flush=True)
     foreign.post(OFFERINGS+"/"+offering["id"],offering_input(foreign_id,course,offering),H.NOT_FOUND)
     foreign.post(ROSTER+"/"+receipt["relationshipId"]+"/end",{"expectedAccountId":foreign_id,"expectedRevision":receipt["relationshipId"],"reason":"Foreign"},H.NOT_FOUND)
     offering = teacher.post(OFFERINGS+"/"+offering["id"],offering_input(tid,course,offering,capacity=1))
@@ -162,11 +211,13 @@ def verify_http(db, data, tid, username):
     teacher.post(ROSTER+"/"+target["id"]+"/end",{"expectedAccountId":tid,"expectedRevision":target["revision"]},H.BAD_REQUEST)
     ended2 = teacher.post(ROSTER+"/"+target["id"]+"/end",{"expectedAccountId":tid,"expectedRevision":target["revision"],"reason":"End guidance"})
     assert ended2["status"]=="TeacherEnded" and teacher.request(ROSTER)["total"]==0
+    teacher.request(progress_path,H.NOT_FOUND)
     # Explicit end followed by fresh consent may reuse the same pinned Enrollment.
     offering = teacher.post(OFFERINGS+"/"+offering["id"],offering_input(tid,course,offering,capacity=None))
     public = public_offer(guest,profile,offering)
     rejoined = join(owner_client,public,join_input(owner,public,"Renewed consent"))
     assert rejoined["relationshipId"]!=owner_receipt["relationshipId"] and rejoined["enrollmentId"]==self_enrollment["id"]
+    assert not teacher.request(ROSTER+"/"+rejoined["relationshipId"]+"/progress")["lessons"]["items"][0]["completed"]
     row = next(x for x in owner_client.request(RELATIONS)["items"] if x["id"]==rejoined["relationshipId"])
     owner_client.post(RELATIONS+"/"+row["id"]+"/end",{"expectedAccountId":str(owner),"expectedRevision":row["revision"]})
     # Logical offering follows publication, not a cloned Teacher-specific course.
@@ -181,7 +232,33 @@ def verify_http(db, data, tid, username):
     assert receipt["enrollmentId"]!=self_enrollment["id"]
     new_session = start_lesson(owner_client,receipt["enrollmentId"],successor)
     assert new_session["enrollmentId"]==receipt["enrollmentId"]
-    # Suspend via existing governance; no silent resurrection.
+    # The managed role is protected from ordinary RBAC editing. Isolate
+    # a grant-loss negative fixture and advance the corresponding epochs,
+    # then prove restored permission cannot revive the old consent.
+    db(f"""
+        DELETE FROM [identity].GovernedRoleGrants WHERE PermissionCode='teachers.relationships.manage-own';
+        UPDATE [identity].AccountGovernanceStates SET AuthorizationEpoch=AuthorizationEpoch+1
+          WHERE UserId IN ('{tid}','{foreign_id}');
+    """)
+    teacher.request(ROSTER,H.FORBIDDEN)
+    guest.request(PUBLIC+"/"+profile["id"]+"/offerings",H.NOT_FOUND)
+    assert next(x for x in owner_client.request(RELATIONS)["items"] if x["id"]==receipt["relationshipId"])["status"]=="Revoked"
+    db(f"""
+        INSERT [identity].GovernedRoleGrants(RoleId,PermissionCode,GrantedBy,GrantedAt)
+          SELECT Id,'teachers.relationships.manage-own','{uid}',SYSUTCDATETIME() FROM dbo.AspNetRoles WHERE NormalizedName='TEACHERAUTHORING';
+        UPDATE [identity].AccountGovernanceStates SET AuthorizationEpoch=AuthorizationEpoch+1
+          WHERE UserId IN ('{tid}','{foreign_id}');
+    """)
+    assert teacher.request(ROSTER)["total"]==0
+    guest.request(PUBLIC+"/"+profile["id"]+"/offerings",H.NOT_FOUND)
+    profile=publish(teacher,admin,tid,uid,teacher.request(OWN))
+    public=public_offer(guest,profile,offering)
+    renewed=join(owner_client,public,join_input(owner,public,"Consent after revocation"))
+    assert renewed["relationshipId"]!=receipt["relationshipId"] and renewed["enrollmentId"]==receipt["enrollmentId"]
+    previous=next(x for x in owner_client.request(RELATIONS)["items"] if x["id"]==receipt["relationshipId"])
+    assert previous["status"]=="Revoked" and previous["endedAt"] is not None
+    receipt=renewed
+        # Suspend via existing governance; no silent resurrection.
     target=admin.request(ROOT+"/accounts/"+tid)
     cmd={"expectedAccountId":str(uid),"revision":target["revision"],"suspend":True,"reason":"Guidance fixture"}
     suspended=admin.post(ROOT+"/accounts/"+tid+"/suspension",cmd)
@@ -260,7 +337,17 @@ def browser_flow(base,data,username,result):
         page.get_by_role("button",name="Học viên hướng dẫn",exact=True).click()
         expect(page.get_by_text("Browser learner 390",exact=False)).to_be_visible()
         expect(page.get_by_text("Browser learner 1280",exact=False)).to_be_visible()
+        first=page.locator("article").filter(has_text="Browser learner 390")
+        with page.expect_response(lambda r:r.request.method=="GET" and "/progress?page=1" in r.url) as loaded:
+            first.get_by_role("button",name="Xem tiến độ",exact=True).click()
+        assert loaded.value.ok and "no-store" in loaded.value.headers.get("cache-control","")
+        panel=page.get_by_role("region",name="Tiến độ trong phạm vi hướng dẫn")
+        expect(panel.get_by_text("Browser learner 390",exact=False)).to_be_visible()
+        assert set(loaded.value.json())=={"relationshipId","alias","courseTitle","lessons"}
+        page.get_by_role("button",name="Tải lại quan hệ",exact=True).click()
+        expect(panel).to_have_count(0)
         page.close()
+        print("PASS E2E-13 Chromium scoped progress and stale detail clear",flush=True)
         browser.close()
     print("PASS TG02 Chromium actual Teacher offerings and roster",flush=True)
 
@@ -306,6 +393,9 @@ def main():
             db("ALTER TABLE governance.AuditLogs DROP CONSTRAINT CK_GuidedUpgradeTest;")
         upgrade(env,args.database,"tg02/v1")
         upgrade(env,args.database,"tg02/v1")
+        upgrade(env,args.database,"tg03/v1")
+        upgrade(env,args.database,"tg03/v1")
+        db("IF (SELECT COUNT(*) FROM governance.AuditLogs WHERE Action='identity.bootstrap.upgrade.tg03.v1')<>1 THROW 51000,'Progress upgrade repeated mutation',1;")
         db("IF (SELECT COUNT(*) FROM governance.AuditLogs WHERE Action='identity.bootstrap.upgrade.tg02.v1')<>1 THROW 51000,'Upgrade repeated mutation',1;")
         with m0.run_api(URL,env):
             result=verify_http(db,data,tid,username)

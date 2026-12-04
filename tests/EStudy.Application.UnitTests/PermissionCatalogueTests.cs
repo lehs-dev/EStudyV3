@@ -39,6 +39,7 @@ public sealed class PermissionCatalogueTests
     [InlineData("teachers.profiles.manage-own")]
     [InlineData("teachers.offerings.manage-own")]
     [InlineData("teachers.relationships.manage-own")]
+    [InlineData("teachers.progress.read-scoped")]
     public void NewCatalogueCodeIsNotAnEffectiveRuntimeGrant(string code)
     {
         Assert.True(Permissions.IsCatalogueMember(code));
@@ -52,6 +53,7 @@ public sealed class PermissionCatalogueTests
         Assert.False(Permissions.IsGovernedDelegationEnabled(Permissions.ManageOwnTeacherProfile));
         Assert.False(Permissions.IsGovernedDelegationEnabled(Permissions.ManageOwnTeacherOffering));
         Assert.False(Permissions.IsGovernedDelegationEnabled(Permissions.ManageOwnTeacherRelationships));
+        Assert.False(Permissions.IsGovernedDelegationEnabled(Permissions.ReadScopedTeacherProgress));
     }
 
     [Theory]

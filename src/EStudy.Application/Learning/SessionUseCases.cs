@@ -264,7 +264,7 @@ public sealed partial class SessionUseCases(
             outcome = session.SubmitAnswer(exerciseId, revision, key, hash, responseJson,
                 Guid.NewGuid(), Guid.NewGuid(), now);
             if (outcome.Replayed) return AnswerResultDto.From(outcome.Submission!, session.Mode);
-            await studyActivity.CommitAsync(actor.Id, ObservedBetween(lastActivity, now), now, ct);
+            await studyActivity.CommitAsync(actor.Id, session, ObservedBetween(lastActivity, now), now, ct);
         }
         catch (DomainException ex) { throw MapSubmissionError(ex); }
         catch (UseCaseException ex) when (ex.Code is "learning.session_concurrent_update" or "learning.answer_concurrent_update")

@@ -13,6 +13,10 @@ public sealed record GuidedRelationshipView(Guid Id, Guid EnrollmentId, Guid Cou
     string Alias, string SharingPolicyVersion, DateTimeOffset ActivatedAt, Guid Revision, string Status, DateTimeOffset? EndedAt,
     string? EndReason, IReadOnlyList<GuidedLesson> Lessons);
 public sealed record GuidedLesson(Guid Id, string Title);
+public sealed record ScopedLessonProgress(Guid LessonId, string Title, bool Completed, bool? Passed, decimal? BestScorePercent,
+    DateTimeOffset? LastStudiedAt, long ActiveSeconds);
+public sealed record ScopedTeacherProgress(Guid RelationshipId, string Alias, string CourseTitle,
+    GuidedPage<ScopedLessonProgress> Lessons);
 public sealed record GuidedEndInput(Guid ExpectedAccountId, Guid ExpectedRevision, string? Reason);
 public sealed record GuidedPage<T>(IReadOnlyList<T> Items, int Total, int Page, int PageSize);
 public interface ITeacherGuidance
@@ -23,6 +27,7 @@ public interface ITeacherGuidance
     Task<GuidedJoinReceipt> JoinAsync(Guid offeringId, GuidedJoinInput input, CancellationToken ct);
     Task<GuidedPage<GuidedRelationshipView>> LearnerRelationshipsAsync(int page, CancellationToken ct);
     Task<GuidedPage<GuidedRelationshipView>> TeacherRelationshipsAsync(int page, CancellationToken ct);
+    Task<ScopedTeacherProgress> TeacherProgressAsync(Guid id, int page, CancellationToken ct);
     Task<GuidedRelationshipView> EndAsync(Guid id, GuidedEndInput input, bool teacher, CancellationToken ct);
 }
 
@@ -51,6 +56,8 @@ public sealed class TeacherGuidanceUseCases(ITeacherGuidance store)
         store.LearnerRelationshipsAsync(Page(page), ct);
     public Task<GuidedPage<GuidedRelationshipView>> TeacherRelationshipsAsync(int page, CancellationToken ct) =>
         store.TeacherRelationshipsAsync(Page(page), ct);
+    public Task<ScopedTeacherProgress> TeacherProgressAsync(Guid id, int page, CancellationToken ct) =>
+        store.TeacherProgressAsync(id, Page(page), ct);
     public Task<GuidedRelationshipView> EndAsync(Guid id, GuidedEndInput input, bool teacher, CancellationToken ct) =>
         store.EndAsync(id, input, teacher, ct);
     private static int Page(int page) => page is >= 1 and <= 10000 ? page :

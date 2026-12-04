@@ -510,7 +510,7 @@ public sealed class SessionUseCaseTests
         IUnitOfWork, ILearningProfileRepository, ILessonCompletionUnitOfWork, IStudyActivityCommit, ICourseVersionAccess
     {
         Task ILessonCompletionUnitOfWork.CommitAsync(Guid learnerId, Session completed, ObservedStudyInterval? interval, CancellationToken ct) => CommitAsync(ct);
-        Task IStudyActivityCommit.CommitAsync(Guid learnerId, ObservedStudyInterval? interval, DateTimeOffset at, CancellationToken ct) => CommitAsync(ct);
+        Task IStudyActivityCommit.CommitAsync(Guid learnerId, Session session, ObservedStudyInterval? interval, DateTimeOffset at, CancellationToken ct) => CommitAsync(ct);
         public Task<bool> IsBlockedAsync(Guid courseVersionId, CancellationToken ct) => Task.FromResult(false);
         public bool HasProfile { get; set; } = true;
         Task<LearningProfile?> ILearningProfileRepository.FindAsync(Guid userId, CancellationToken ct) => Task.FromResult<LearningProfile?>(null);
