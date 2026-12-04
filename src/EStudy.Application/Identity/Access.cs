@@ -12,7 +12,39 @@ public static class Permissions
     public const string TeacherApplicationReview = "teachers.applications.review";
     public const string ManageRoles = "roles.manage";
     public const string AssignRoles = "roles.assign";
+    public const string SuspendUsers = "users.suspend";
+    public const string ReinstateUsers = "users.reinstate";
+    public const string ReadAudit = "audit.read";
+    public const string TeacherApplicationApprove = "teachers.applications.approve";
+    public const string AssignTeachers = "teachers.assign";
+    public const string ReturnContent = "content.return";
+    public const string ConfigureScoring = "content.scoring.configure";
+    public const string ReverseXp = "engagement.xp.reverse";
+    public const string ExcludeLeaderboard = "engagement.leaderboard.exclude";
+    public const string ReinstateLeaderboard = "engagement.leaderboard.reinstate";
+    public const string ReadAnalytics = "analytics.read";
+    public const string ReadTeacherAnalytics = "teachers.analytics.read";
+    public const string ReadReports = "reports.read";
+    public const string AssignReports = "reports.assign";
+    public const string InvestigateReports = "reports.investigate";
+    public const string ResolveReports = "reports.resolve";
+    public const string DismissReports = "reports.dismiss";
+    public const string ConfigureSystem = "system.configure";
+
+    // Legacy runtime allowlist: expanding the catalogue must never activate dormant claims.
     public static IReadOnlyList<string> All { get; } = Array.AsReadOnly(new[] { AdminAccess, Create, Review, Approve, Publish, Unpublish, ManageRoles, AssignRoles, TeacherApplicationReview });
+
+    // Catalogue membership is metadata, not an effective grant or delegation authority.
+    // New codes remain unavailable to runtime until their transactional policy is enabled.
+    public static IReadOnlyList<string> Catalogue { get; } = Array.AsReadOnly(All.Concat(new[]
+    {
+        SuspendUsers, ReinstateUsers, ReadAudit, TeacherApplicationApprove, AssignTeachers, ReturnContent,
+        ConfigureScoring, ReverseXp, ExcludeLeaderboard, ReinstateLeaderboard, ReadAnalytics, ReadTeacherAnalytics,
+        ReadReports, AssignReports, InvestigateReports, ResolveReports, DismissReports, ConfigureSystem
+    }).ToArray());
+
+    public static bool IsRuntimeSupported(string? code) => code is not null && All.Contains(code, StringComparer.Ordinal);
+    public static bool IsCatalogueMember(string? code) => code is not null && Catalogue.Contains(code, StringComparer.Ordinal);
 }
 public sealed record Actor(Guid Id, IReadOnlySet<string> Permissions)
 {

@@ -56,12 +56,16 @@ VALUES ('{role_id}', 'permission', 'roles.manage');
 INSERT INTO AspNetRoleClaims (RoleId, ClaimType, ClaimValue)
 VALUES ('{role_id}', 'permission', 'admin.access'),
        ('{role_id}', 'permission', 'unknown.fixture'),
+       ('{role_id}', 'permission', 'audit.read'),
+       ('{role_id}', 'permission', 'engagement.xp.reverse'),
        ('{role_id}', 'unrelated', 'roles.assign');
 """)
             page = actor.request(route)
             fixture = next(r for r in page["items"] if r["id"] == str(role_id))
             assert fixture["permissions"] == ["admin.access", "roles.manage"]
             assert "roles.manage" in page["catalogue"] and "unknown.fixture" not in page["catalogue"]
+            assert {"audit.read", "engagement.xp.reverse"} <= set(page["catalogue"])
+            assert set(actor.request("/auth/me")["permissions"]) == {"admin.access", "roles.manage"}
             assert page["page"] == 1 and len(page["items"]) <= 50
             actor.request(route + "?page=0", HTTPStatus.BAD_REQUEST)
             actor.request(route, HTTPStatus.METHOD_NOT_ALLOWED, {})

@@ -33,7 +33,7 @@ export function RoleInventoryPage({ accountId, onUnauthorized }: { accountId: st
 
   return <section className="panel">
     <h2>Role và quyền hiện tại</h2>
-    <p>Chỉ đọc. Chưa thể chỉnh sửa, cấp hoặc thu hồi quyền cho đến khi chính sách phân quyền được duyệt.</p>
+    <p>Chỉ đọc. Chưa thể chỉnh sửa, cấp hoặc thu hồi quyền. Danh mục không đồng nghĩa quyền đã cấp hoặc quyền được phép cấp.</p>
     <button className="secondary" onClick={() => { setData(null); setVersion(v => v + 1); }}>Tải lại danh sách role</button>
     {error ? <p role="alert" className="error">{error}</p> : !data ? <p role="status">Đang tải role…</p> : <>
       <h3>Danh mục permission</h3>

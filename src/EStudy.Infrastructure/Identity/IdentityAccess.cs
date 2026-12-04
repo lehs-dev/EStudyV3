@@ -30,7 +30,7 @@ internal sealed class IdentityAccess(UserManager<IdentityUser<Guid>> users, Sign
             var role = await roles.FindByNameAsync(roleName);
             if (role is null) continue;
             foreach (var claim in await roles.GetClaimsAsync(role))
-                if (claim.Type == "permission" && Permissions.All.Contains(claim.Value)) permissions.Add(claim.Value);
+                if (claim.Type == "permission" && Permissions.IsRuntimeSupported(claim.Value)) permissions.Add(claim.Value);
         }
         return new Actor(userId, permissions);
     }

@@ -22,8 +22,8 @@ internal sealed class RoleInventory(StudyDbContext db) : IRoleInventory
         var items = visible.Select(r => new RoleInventoryItem(r.Id, r.Name ?? string.Empty,
             claims.Where(c => c.RoleId == r.Id && c.ClaimType == "permission")
                 .Select(c => c.ClaimValue).OfType<string>()
-                .Where(code => Permissions.All.Contains(code))
+                .Where(Permissions.IsRuntimeSupported)
                 .Distinct(StringComparer.Ordinal).OrderBy(code => code, StringComparer.Ordinal).ToArray())).ToArray();
-        return new RoleInventoryPage(items, Permissions.All, page, hasMore);
+        return new RoleInventoryPage(items, Permissions.Catalogue, page, hasMore);
     }
 }
