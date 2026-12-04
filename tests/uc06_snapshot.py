@@ -35,7 +35,7 @@ def learner(url, onboard=True):
     return user, login
 
 
-def seed_version(opts, owner, course=None, number=1):
+def seed_version(opts, owner, course=None, number=1, *, seed_publication=False):
     """Synthetic authored rows; no publication/clone behavior implied."""
     course = course or guid()
     version, section, mixed, exercise_first, other = [guid() for _ in range(5)]
@@ -85,6 +85,22 @@ def seed_version(opts, owner, course=None, number=1):
     add(exercise_first, 1, "mcq/1", mcq, {"correctOptionIds": ["a"]}, True, 5)
     add(exercise_first, 2, "instruction/1", instruction)
     add(other, 1, "instruction/1", instruction)
+    if seed_publication:
+        commands.insert(0, "SET XACT_ABORT ON; BEGIN TRANSACTION;")
+        if number > 1:
+            commands.append(f"""
+                UPDATE p SET EndedAt=v.PublishedAt
+                FROM content.Publications p
+                JOIN content.CourseVersions v ON v.CourseId=p.CourseId AND v.Id='{version}'
+                WHERE p.EndedAt IS NULL;
+                IF @@ROWCOUNT <> 1 THROW 51000, 'Expected the previous active publication.', 1;
+            """)
+        commands.append(f"""
+            INSERT content.Publications (Id,CourseId,CourseVersionId,PublisherId,PublishedAt,EndedAt,Provenance)
+            SELECT NEWID(),CourseId,Id,NULL,PublishedAt,NULL,N'LegacyStatus'
+            FROM content.CourseVersions WHERE Id='{version}';
+            COMMIT TRANSACTION;
+        """)
     sql(opts.sql_container, opts.database, "\n".join(commands))
     return course, version, mixed, exercise_first, other, ids
 
@@ -141,7 +157,7 @@ def fresh(opts, url, env):
         b, _ = learner(url, onboard=False)
         guest = Session(url)
         owner = a.request("/auth/me")["id"]
-        course, version, mixed, exercise_first, other, ids = seed_version(opts, owner)
+        course, version, mixed, exercise_first, other, ids = seed_version(opts, owner, seed_publication=True)
         enrollment = a.post("/enrollments", {"courseVersionId": version})["id"]
         first, second = request_body(enrollment, mixed), request_body(enrollment, mixed)
         guest.post("/sessions", first, HTTPStatus.UNAUTHORIZED)
@@ -219,7 +235,7 @@ def fresh(opts, url, env):
             assert_safe(a.request("/sessions/" + exercise["id"]))
         # Fixture simulates a later authored/published version with new
         # physical IDs. It does not exercise UC-24 publication transition.
-        _, version2, lesson2, _, _, ids2 = seed_version(opts, owner, course, 2)
+        _, version2, lesson2, _, _, ids2 = seed_version(opts, owner, course, 2, seed_publication=True)
         a.post("/sessions", request_body(enrollment, lesson2), HTTPStatus.NOT_FOUND, "content.not_found")
         new_enrollment = a.post("/enrollments", {"courseVersionId": version2})["id"]
         v2 = a.post("/sessions", request_body(new_enrollment, lesson2))
@@ -265,6 +281,11 @@ def upgrade(opts, url, env):
             THROW 51001, 'Upgrade invented activities.', 1;
         IF NOT EXISTS (SELECT 1 FROM learning.SessionStartRequests WHERE SessionId='{sid}' AND RequestKey='{key}' AND PayloadHash='{fingerprint}')
             THROW 51002, 'Legacy start key changed.', 1;
+        IF NOT EXISTS (SELECT 1 FROM content.Publications p
+            JOIN content.CourseVersions v ON v.Id=p.CourseVersionId AND v.CourseId=p.CourseId
+            WHERE v.Id='{version}' AND p.PublishedAt=v.PublishedAt AND p.EndedAt IS NULL
+                AND p.PublisherId IS NULL AND p.Provenance=N'LegacyStatus')
+            THROW 51003, 'Legacy publication evidence was not backfilled.', 1;
     """)
     with run_api(url, env):
         a = Session(url)

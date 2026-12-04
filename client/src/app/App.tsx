@@ -609,7 +609,8 @@ function Workspace() {
         onUnauthorized={profileUnauthorized}
         onReload={() => void refreshProfile()} />}
       {space === 'learn' && actor && profileReady && !showProfile && sessionError && <p role="alert" className="error">{sessionError}</p>}
-      {showProgress && profileReady && actorId && !showProfile && <ProgressPageView accountId={actorId} />}
+      {showProgress && profileReady && actorId && !showProfile &&
+        <ProgressPageView accountId={actorId} onStartLesson={(enrollmentId, lessonId, mode) => startSession(enrollmentId, lessonId, mode, false)} />}
       {showVocabulary && profileReady && actorId && !showProfile &&
         <VocabularyPage key={'bank:' + actorId} accountId={actorId} onUnauthorized={profileUnauthorized} />}
       {showDictionary && profileReady && actorId && !showProfile &&

@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import { api, ApiError } from '../shared/api';
+import type { SessionMode } from '../shared/api';
 
 export type ProgressPage<T> = {
   accountId: string; page: number; pageSize: number; hasMore: boolean; items: T[];
@@ -26,6 +27,13 @@ type Load<T> =
   | { key: string; status: 'ready'; data: ProgressPage<T> };
 
 const percent = new Intl.NumberFormat('vi-VN', { maximumFractionDigits: 2 });
+const lessonModes = [
+  ['Study', 'Học'],
+  ['Practice', 'Luyện tập'],
+  ['Test', 'Kiểm tra'],
+] as const satisfies readonly (readonly [SessionMode, string])[];
+
+type StartLesson = (enrollmentId: string, lessonId: string, mode: SessionMode) => void;
 
 function useProgress<T>(accountId: string, path: string, page: number, refresh: number): Load<T> {
   const key = JSON.stringify([accountId, path, page, refresh]);
@@ -74,7 +82,11 @@ function Status<T>({ load, retry }: { load: Load<T>; retry: () => void }) {
   return null;
 }
 
-function EnrollmentDetail({ accountId, enrollment }: { accountId: string; enrollment: ProgressEnrollment }) {
+function EnrollmentDetail({ accountId, enrollment, onStartLesson }: {
+  accountId: string;
+  enrollment: ProgressEnrollment;
+  onStartLesson?: StartLesson;
+}) {
   const [lessonPage, setLessonPage] = useState(1);
   const [activityPage, setActivityPage] = useState(1);
   const [refresh, setRefresh] = useState(0);
@@ -92,6 +104,10 @@ function EnrollmentDetail({ accountId, enrollment }: { accountId: string; enroll
           {lesson.lessonTitle} · {lesson.isCompleted ? 'Đã hoàn thành' : 'Chưa hoàn thành'}
           {lesson.isCompleted && (lesson.bestScore === null ? ' · Không tính điểm'
             : ` · ${lesson.hasPassed ? 'Đã từng đạt' : 'Chưa đạt'} · Điểm tốt nhất: ${percent.format(lesson.bestScore)}%`)}
+          {onStartLesson && <div className="actions" role="group" aria-label={`Chế độ học: ${lesson.lessonTitle}`}>
+            {lessonModes.map(([mode, label]) => <button key={mode} type="button" className="secondary"
+              onClick={() => onStartLesson(enrollment.enrollmentId, lesson.lessonId, mode)}>{label}</button>)}
+          </div>}
         </li>)}</ul>}
       <PageControls page={lessonPage} hasMore={lessons.data.hasMore} setPage={setLessonPage} />
     </>}
@@ -111,7 +127,7 @@ function EnrollmentDetail({ accountId, enrollment }: { accountId: string; enroll
   </article>;
 }
 
-function AccountProgress({ accountId }: { accountId: string }) {
+function AccountProgress({ accountId, onStartLesson }: { accountId: string; onStartLesson?: StartLesson }) {
   const [page, setPage] = useState(1);
   const [refresh, setRefresh] = useState(0);
   const [selected, setSelected] = useState<string | null>(null);
@@ -135,11 +151,12 @@ function AccountProgress({ accountId }: { accountId: string }) {
         </article>)}</div>}
       <PageControls page={page} hasMore={load.data.hasMore} setPage={value => { setSelected(null); setPage(value); }} />
     </>}
-    {enrollment && <EnrollmentDetail key={enrollment.enrollmentId} accountId={accountId} enrollment={enrollment} />}
+    {enrollment && <EnrollmentDetail key={enrollment.enrollmentId} accountId={accountId} enrollment={enrollment}
+      onStartLesson={onStartLesson} />}
   </section>;
 }
 
 // Remount private state for the authenticated account, including A -> B -> A.
-export function ProgressPageView({ accountId }: { accountId: string | null }) {
-  return accountId ? <AccountProgress key={accountId} accountId={accountId} /> : null;
+export function ProgressPageView({ accountId, onStartLesson }: { accountId: string | null; onStartLesson?: StartLesson }) {
+  return accountId ? <AccountProgress key={accountId} accountId={accountId} onStartLesson={onStartLesson} /> : null;
 }

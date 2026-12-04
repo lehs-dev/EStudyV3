@@ -108,6 +108,7 @@ public sealed class StudyDbContext(DbContextOptions<StudyDbContext> options)
         builder.Entity<CourseVersion>(b =>
         {
             b.ToTable("CourseVersions", "content"); b.HasKey(c => c.Id);
+            b.HasAlternateKey(c => new { c.CourseId, c.Id });
             b.Property(c => c.Id).ValueGeneratedNever();
             b.Property(c => c.Title).IsRequired().HasMaxLength(160);
             b.Property(c => c.Level).HasConversion<string>().HasMaxLength(8);
@@ -136,6 +137,26 @@ public sealed class StudyDbContext(DbContextOptions<StudyDbContext> options)
             b.Navigation(c => c.Topics).HasField("_topics").UsePropertyAccessMode(PropertyAccessMode.Field);
             b.HasMany(c => c.ReviewRequests).WithOne().HasForeignKey(r => r.CourseVersionId).OnDelete(DeleteBehavior.Restrict);
             b.Navigation(c => c.ReviewRequests).HasField("_reviewRequests").UsePropertyAccessMode(PropertyAccessMode.Field);
+        });
+        builder.Entity<PublicationWindow>(b =>
+        {
+            b.ToTable("Publications", "content", t =>
+            {
+                t.HasCheckConstraint("CK_Publications_Time",
+                    "[EndedAt] IS NULL OR [PublishedAt] IS NULL OR [EndedAt] >= [PublishedAt]");
+                t.HasCheckConstraint("CK_Publications_Provenance",
+                    "([Provenance] = 'Tracked' AND [PublisherId] IS NOT NULL AND [PublishedAt] IS NOT NULL) OR " +
+                    "([Provenance] = 'LegacyStatus' AND [PublisherId] IS NULL)");
+            });
+            b.HasKey(p => p.Id);
+            b.Property(p => p.Id).ValueGeneratedNever();
+            b.Property(p => p.Provenance).HasConversion<string>().HasMaxLength(32);
+            b.HasOne<CourseVersion>().WithMany()
+                .HasForeignKey(p => new { p.CourseId, p.CourseVersionId })
+                .HasPrincipalKey(v => new { v.CourseId, v.Id }).OnDelete(DeleteBehavior.Restrict);
+            b.HasOne<IdentityUser<Guid>>().WithMany().HasForeignKey(p => p.PublisherId).OnDelete(DeleteBehavior.Restrict);
+            b.HasIndex(p => p.CourseVersionId).IsUnique();
+            b.HasIndex(p => p.CourseId).IsUnique().HasFilter("[EndedAt] IS NULL").HasDatabaseName("UX_Publications_ActiveCourse");
         });
         builder.Entity<ReviewRequest>(b =>
         {

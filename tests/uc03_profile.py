@@ -102,6 +102,9 @@ def main():
             sql(opts.sql_container, opts.database, f"""
                 INSERT content.CourseVersions (Id,CourseId,AuthorId,Number,Title,Level,Status,PublishedAt,Revision)
                 VALUES ('{version}','{course}','{account}',1,'UC06 fixture','A1','Published',SYSDATETIMEOFFSET(),'{revision}');
+                INSERT content.Publications (Id,CourseId,CourseVersionId,PublisherId,PublishedAt,EndedAt,Provenance)
+                SELECT NEWID(),CourseId,Id,NULL,PublishedAt,NULL,N'LegacyStatus'
+                FROM content.CourseVersions WHERE Id='{version}';
                 INSERT content.Sections (Id,Title,Position,IsDefault,CourseVersionId)
                 VALUES ('{section}','Fixture section',1,1,'{version}');
                 INSERT content.Lessons (Id,Title,Position,CourseVersionId,SectionId)

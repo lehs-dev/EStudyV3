@@ -132,7 +132,7 @@ internal sealed class CourseStore(StudyDbContext db) : ICourseRepository, ICours
     public async Task<CatalogPage> CatalogAsync(CatalogFilter filter, CancellationToken ct)
     {
         const int pageSize = 30;
-        var query = db.CourseVersions.AsNoTracking().Where(c => c.Status == PublicationStatus.Published);
+        var query = ActivePublications();
         if (filter.Level.HasValue) query = query.Where(c => c.Level == filter.Level.Value);
         // SQL Server default collation is case-insensitive; Contains maps to
         // a parameterized LIKE, so search text cannot inject a pattern.
@@ -149,7 +149,7 @@ internal sealed class CourseStore(StudyDbContext db) : ICourseRepository, ICours
     }
     public async Task<CoursePreview?> PreviewAsync(Guid id, CancellationToken ct)
     {
-        var course = await db.CourseVersions.AsNoTracking().Where(c => c.Id == id && c.Status == PublicationStatus.Published)
+        var course = await ActivePublications().Where(c => c.Id == id)
             .Include(c => c.Sections).ThenInclude(s => s.Lessons).SingleOrDefaultAsync(ct);
         if (course is null) return null;
         // Lesson titles only: block payloads and exercise answers must
@@ -157,6 +157,10 @@ internal sealed class CourseStore(StudyDbContext db) : ICourseRepository, ICours
         return new CoursePreview(course.Id, course.CourseId, course.Title, course.Level.ToString(), course.PublishedAt,
             course.Sections.OrderBy(s => s.Position).SelectMany(s => s.Lessons.OrderBy(l => l.Position)).Select(l => new PreviewLessonDto(l.Id, l.Title, l.Position)).ToArray());
     }
+    private IQueryable<CourseVersion> ActivePublications() =>
+        db.CourseVersions.AsNoTracking().Where(version => version.Status == PublicationStatus.Published
+            && db.Set<PublicationWindow>().Any(window => window.CourseVersionId == version.Id && window.EndedAt == null));
+
     public Task<IReadOnlyList<CourseDto>> OwnAsync(Guid authorId, CancellationToken ct) => ReadAsync(db.CourseVersions.Where(c => c.AuthorId == authorId), ct);
     public Task<IReadOnlyList<CourseDto>> PendingAsync(CancellationToken ct) => ReadAsync(db.CourseVersions.Where(c => c.Status == PublicationStatus.InReview || c.Status == PublicationStatus.Approved), ct);
     private static async Task<IReadOnlyList<CourseDto>> ReadAsync(IQueryable<CourseVersion> source, CancellationToken ct)

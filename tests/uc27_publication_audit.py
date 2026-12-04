@@ -48,6 +48,19 @@ def assert_audit(db, version, actor, action, review_request, before, after):
     assert action in {"content.review.approve", "content.review.return", "content.publish"}
     request_match = ("JSON_VALUE(a.SafeDetails, '$.reviewRequestId') IS NULL" if review_request is None else
                      f"TRY_CONVERT(uniqueidentifier, JSON_VALUE(a.SafeDetails, '$.reviewRequestId')) = '{review_request}'")
+    detail_keys = "N'reviewRequestId', N'expectedRevision', N'revision'"
+    detail_count = 3
+    publication_match = ""
+    if action == "content.publish":
+        detail_keys += ", N'publicationId', N'previousPublicationId', N'previousVersionId'"
+        detail_count = 6
+        publication_match = f"""
+                AND EXISTS (SELECT 1 FROM content.Publications p
+                    WHERE p.Id = TRY_CONVERT(uniqueidentifier, JSON_VALUE(a.SafeDetails, '$.publicationId'))
+                    AND p.CourseVersionId = '{version}' AND p.PublisherId = '{actor}' AND p.EndedAt IS NULL)
+                AND (SELECT COUNT(*) FROM OPENJSON(a.SafeDetails)
+                    WHERE [key] IN (N'previousPublicationId', N'previousVersionId') AND [type] = 0) = 2
+        """
     db(f"""
         IF (SELECT COUNT(*) FROM governance.AuditLogs a
             WHERE a.TargetId = '{version}' AND a.TargetType = N'CourseVersion' AND a.ActorId = '{actor}'
@@ -58,10 +71,11 @@ def assert_audit(db, version, actor, action, review_request, before, after):
                 AND {request_match}
                 AND TRY_CONVERT(uniqueidentifier, JSON_VALUE(a.SafeDetails, '$.expectedRevision')) = '{UUID(before)}'
                 AND TRY_CONVERT(uniqueidentifier, JSON_VALUE(a.SafeDetails, '$.revision')) = '{UUID(after)}'
-                AND (SELECT COUNT(*) FROM OPENJSON(a.SafeDetails)) = 3
-                AND NOT EXISTS (SELECT 1 FROM OPENJSON(a.SafeDetails)
-                    WHERE [key] NOT IN (N'reviewRequestId', N'expectedRevision', N'revision'))) <> 1
-            THROW 51011, 'Expected one audit with exact actor, round and transition revisions.', 1;
+                AND (SELECT COUNT(*) FROM OPENJSON(a.SafeDetails)) = {detail_count}
+                AND (SELECT COUNT(DISTINCT [key]) FROM OPENJSON(a.SafeDetails)
+                    WHERE [key] IN ({detail_keys})) = {detail_count}
+                {publication_match}) <> 1
+            THROW 51011, 'Expected one audit with exact actor, round, revisions and publication details.', 1;
     """)
 
 
@@ -167,6 +181,10 @@ def verify_durable(db, author, reviewer, reviewer_id, learner):
     reviewer.post(review + "/publish", publish | {"revision": resubmitted["revision"]}, H.CONFLICT,
                   "content.stale_revision")
     reject_audit_write(db, version, reviewer, review + "/publish", publish, "Approved", 2, 0, 2)
+    db(f"""
+        IF EXISTS (SELECT 1 FROM content.Publications WHERE CourseVersionId = '{version}')
+            THROW 51013, 'A failed audit left a publication behind.', 1;
+    """)
     published = reviewer.post(review + "/publish", publish)
     assert published["status"] == "Published"
     assert_state(db, str(version), published["revision"], "Published", 2, 0)

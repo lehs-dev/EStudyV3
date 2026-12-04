@@ -9,7 +9,7 @@ type QueueItem = {
   reviewRequestId: string | null; round: number | null; provenance: string;
 };
 type QueuePage = { items: QueueItem[]; total: number; page: number; pageSize: number; totalPages: number };
-type Detail = { item: QueueItem; content: Course; reviewerId: string | null };
+type Detail = { item: QueueItem; content: Course; reviewerId: string | null; activePublicationVersionId: string | null };
 const statusLabel = (status: string) => status === 'Approved' ? 'Đã duyệt · chờ xuất bản' : 'Chờ duyệt';
 const message = (error: unknown) => error instanceof Error ? error.message : 'Không tải được dữ liệu.';
 
@@ -113,6 +113,7 @@ export function AdminReviewQueue({ accountId, permissions, refreshKey, onDenied 
       await api(`/admin/courses/${detail.item.courseVersionId}/${action}`, {
         revision: detail.item.revision,
         reviewRequestId: detail.item.reviewRequestId,
+        ...(action === 'publish' ? { expectedActiveVersionId: detail.activePublicationVersionId } : {}),
         ...(note === undefined ? {} : { note })
       });
       refresh();
@@ -162,7 +163,9 @@ export function AdminReviewQueue({ accountId, permissions, refreshKey, onDenied 
           }}><label>Lý do yêu cầu sửa<textarea name="note" required maxLength={2000} /></label><button disabled={busy}>Trả lại</button></form>
         </>}
         {detail.item.status === 'Approved' && detail.item.reviewRequestId && permissions.includes('content.publish') &&
-          <button disabled={busy} onClick={() => void decide('publish')}>Xuất bản</button>}
+          <button disabled={busy} onClick={() => void decide('publish')}>
+            {detail.activePublicationVersionId ? 'Thay bản đang công khai' : 'Xuất bản'}
+          </button>}
         {!detail.item.reviewRequestId && <p>
           {detail.item.status === 'InReview' ? 'Trả lại để tác giả nộp lại và tạo vòng duyệt.' : 'Cần xác minh bằng chứng duyệt của phiên bản legacy.'}
         </p>}

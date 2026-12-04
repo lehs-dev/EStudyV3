@@ -80,6 +80,9 @@ internal sealed class AdminReviewStore(StudyDbContext db) : IAdminReviewQueries
             .Include(c => c.Sections).ThenInclude(s => s.Lessons).ThenInclude(l => l.Blocks).ThenInclude(b => b.Exercise)
             .Include(c => c.Topics).AsSingleQuery().SingleOrDefaultAsync(ct);
         if (version is null) return null;
-        return new AdminReviewDetail(item, CourseUseCases.ToDto(version), version.ReviewerId);
+        var activeVersionId = await db.Set<PublicationWindow>().AsNoTracking()
+            .Where(window => window.CourseId == version.CourseId && window.EndedAt == null)
+            .Select(window => (Guid?)window.CourseVersionId).SingleOrDefaultAsync(ct);
+        return new AdminReviewDetail(item, CourseUseCases.ToDto(version), version.ReviewerId, activeVersionId);
     }
 }

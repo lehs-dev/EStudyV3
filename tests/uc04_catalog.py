@@ -58,6 +58,12 @@ def fixture(container, database, author):
                 VALUES ('{row['id']}','{row['course']}','{author}',{row['number']},'{row['title']}',
                         '{row['level']}','{row['status']}',{published_at},{reviewer},'{uuid4()}');
             """)
+            if row["status"] == "Published":
+                statements.append(f"""
+                    INSERT content.Publications (Id,CourseId,CourseVersionId,PublisherId,PublishedAt,EndedAt,Provenance)
+                    SELECT NEWID(),CourseId,Id,NULL,PublishedAt,NULL,N'LegacyStatus'
+                    FROM content.CourseVersions WHERE Id='{row['id']}';
+                """)
             for slug in row["topics"]:
                 statements.append(f"""
                     INSERT content.VersionTopics (CourseVersionId,TopicId)

@@ -229,6 +229,53 @@ namespace EStudy.Infrastructure.Persistence.Migrations
                         });
                 });
 
+            modelBuilder.Entity("EStudy.Domain.Content.PublicationWindow", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<Guid>("CourseId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<Guid>("CourseVersionId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<DateTimeOffset?>("EndedAt")
+                        .HasColumnType("datetimeoffset");
+
+                    b.Property<string>("Provenance")
+                        .IsRequired()
+                        .HasMaxLength(32)
+                        .HasColumnType("nvarchar(32)");
+
+                    b.Property<DateTimeOffset?>("PublishedAt")
+                        .HasColumnType("datetimeoffset");
+
+                    b.Property<Guid?>("PublisherId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("CourseId")
+                        .IsUnique()
+                        .HasDatabaseName("UX_Publications_ActiveCourse")
+                        .HasFilter("[EndedAt] IS NULL");
+
+                    b.HasIndex("CourseVersionId")
+                        .IsUnique();
+
+                    b.HasIndex("PublisherId");
+
+                    b.HasIndex("CourseId", "CourseVersionId");
+
+                    b.ToTable("Publications", "content", t =>
+                        {
+                            t.HasCheckConstraint("CK_Publications_Provenance", "([Provenance] = 'Tracked' AND [PublisherId] IS NOT NULL AND [PublishedAt] IS NOT NULL) OR ([Provenance] = 'LegacyStatus' AND [PublisherId] IS NULL)");
+
+                            t.HasCheckConstraint("CK_Publications_Time", "[EndedAt] IS NULL OR [PublishedAt] IS NULL OR [EndedAt] >= [PublishedAt]");
+                        });
+                });
+
             modelBuilder.Entity("EStudy.Domain.Content.ReviewRequest", b =>
                 {
                     b.Property<Guid>("Id")
@@ -1528,6 +1575,21 @@ namespace EStudy.Infrastructure.Persistence.Migrations
                         .WithMany("Lessons")
                         .HasForeignKey("SectionId")
                         .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("EStudy.Domain.Content.PublicationWindow", b =>
+                {
+                    b.HasOne("Microsoft.AspNetCore.Identity.IdentityUser<System.Guid>", null)
+                        .WithMany()
+                        .HasForeignKey("PublisherId")
+                        .OnDelete(DeleteBehavior.Restrict);
+
+                    b.HasOne("EStudy.Domain.Content.CourseVersion", null)
+                        .WithMany()
+                        .HasForeignKey("CourseId", "CourseVersionId")
+                        .HasPrincipalKey("CourseId", "Id")
+                        .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired();
                 });
 

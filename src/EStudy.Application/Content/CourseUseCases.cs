@@ -31,7 +31,7 @@ public interface ICourseQueries
     Task<IReadOnlyList<CourseDto>> PendingAsync(CancellationToken ct);
 }
 public sealed class CourseUseCases(ICourseRepository repository, ICourseQueries queries, IUnitOfWork unitOfWork,
-    TimeProvider clock, ICourseReviewAuditWriter reviewAudit)
+    TimeProvider clock, ICourseReviewAuditWriter reviewAudit, ICoursePublications publications)
 {
     // UC-04 (FR-03, BR-012): public catalog. Guest and Learner see the same
     // Published-only list. Optional filters combine using AND.
@@ -179,15 +179,56 @@ public sealed class CourseUseCases(ICourseRepository repository, ICourseQueries 
         RecordReviewAsync(actor, id, revision, Permissions.Review, CourseReviewAction.Return,
             (course, next, now) => course.RequestChanges(actor.Id, note, next, now, requestId), ct);
 
-    public Task<CourseDto> PublishAsync(Actor actor, Guid id, Guid revision, CancellationToken ct, Guid? requestId = null) =>
-        RecordReviewAsync(actor, id, revision, Permissions.Publish, CourseReviewAction.Publish,
-            (course, next, now) => course.Publish(actor.Id, now, next, requestId), ct);
+    public async Task<CourseDto> PublishAsync(Actor actor, Guid id, Guid revision, CancellationToken ct,
+        Guid? requestId = null, Guid? expectedActiveVersionId = null)
+    {
+        RequireAdmin(actor, Permissions.Publish);
+        var courseId = await publications.FindCourseIdAsync(id, ct)
+            ?? throw new UseCaseException(404, "content.not_found", "Course not found.");
+        return await publications.InTransactionAsync(courseId, PublicationLock.Exclusive, async () =>
+        {
+            var course = await repository.FindAsync(id, ct)
+                ?? throw new UseCaseException(404, "content.not_found", "Course not found.");
+            if (course.Revision != revision)
+                throw new UseCaseException(409, "content.stale_revision", "Refresh the course and retry.");
+
+            var current = await publications.FindActiveAsync(courseId, ct);
+            if (current?.Window.CourseVersionId != expectedActiveVersionId)
+                throw new UseCaseException(409, "content.publication_changed", "Refresh the active publication and retry.");
+            if (current is not null && course.Number <= current.VersionNumber)
+                throw new UseCaseException(409, "content.publication_order", "Supersession requires a newer course version.");
+
+            var round = course.ApprovedReviewRequestId;
+            var now = clock.GetUtcNow();
+            PublicationWindow next;
+            try
+            {
+                course.Publish(actor.Id, now, Guid.NewGuid(), requestId);
+                next = PublicationWindow.Open(Guid.NewGuid(), course, actor.Id, now);
+                current?.Window.End(now);
+            }
+            catch (DomainException ex)
+            {
+                throw new UseCaseException(409, ex.Code, ex.Message);
+            }
+
+            // SQL Server checks the unique active index per statement. Flush
+            // the close before inserting its replacement in the same transaction.
+            if (current is not null)
+                await unitOfWork.CommitAsync(ct);
+            publications.Add(next);
+            reviewAudit.Add(new(actor.Id, CourseReviewAction.Publish, course.Id, round, revision, course.Revision, now,
+                next.Id, current?.Window.Id, current?.Window.CourseVersionId));
+            await unitOfWork.CommitAsync(ct);
+            return ToDto(course);
+        }, ct);
+    }
 
     private Task<CourseDto> RecordReviewAsync(Actor actor, Guid id, Guid expectedRevision, string permission,
         CourseReviewAction action, Action<CourseVersion, Guid, DateTimeOffset> transition, CancellationToken ct) =>
         MutateAsync(actor, id, expectedRevision, permission, false, course =>
         {
-            var round = action == CourseReviewAction.Publish ? course.ApprovedReviewRequestId : course.OpenReviewRequestId;
+            var round = course.OpenReviewRequestId;
             var now = clock.GetUtcNow();
             transition(course, Guid.NewGuid(), now);
             reviewAudit.Add(new(actor.Id, action, course.Id, round, expectedRevision, course.Revision, now));

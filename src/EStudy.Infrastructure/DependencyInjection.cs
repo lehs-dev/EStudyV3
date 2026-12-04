@@ -74,6 +74,7 @@ public static class DependencyInjection
         services.AddScoped<RoleInventoryUseCases>();
         services.AddScoped<CourseStore>();
         services.AddScoped<ICourseRepository>(s => s.GetRequiredService<CourseStore>());
+        services.AddScoped<ICoursePublications, CoursePublicationStore>();
         services.AddScoped<ICourseQueries>(s => s.GetRequiredService<CourseStore>());
         services.AddScoped<ICourseReviewAuditWriter>(s => s.GetRequiredService<CourseStore>());
         services.AddScoped<IUnitOfWork>(s => s.GetRequiredService<CourseStore>());

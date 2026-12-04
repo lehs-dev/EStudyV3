@@ -23,12 +23,17 @@ internal sealed class GovernanceAuditLog
         Outcome = "Succeeded";
         OccurredAt = audit.OccurredAt;
         CorrelationId = audit.Revision.ToString("D");
-        SafeDetails = JsonSerializer.Serialize(new
-        {
-            reviewRequestId = audit.ReviewRequestId,
-            expectedRevision = audit.ExpectedRevision,
-            revision = audit.Revision
-        });
+        SafeDetails = audit.Action == CourseReviewAction.Publish
+            ? JsonSerializer.Serialize(new
+            {
+                reviewRequestId = audit.ReviewRequestId, expectedRevision = audit.ExpectedRevision, revision = audit.Revision,
+                publicationId = audit.PublicationId, previousPublicationId = audit.PreviousPublicationId,
+                previousVersionId = audit.PreviousVersionId
+            })
+            : JsonSerializer.Serialize(new
+            {
+                reviewRequestId = audit.ReviewRequestId, expectedRevision = audit.ExpectedRevision, revision = audit.Revision
+            });
     }
 
     public Guid Id { get; private set; }

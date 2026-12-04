@@ -33,3 +33,7 @@ Tích hợp `9903bc1afab325600a1a135475dcd9553e66d17a` (#48/#50/#33). Giữ th�
 **Verified** — `4fd04b6` đạt 8/8 workflow, gồm retention. Demo lexicon 12 nghĩa tự biên soạn đã qua SQL/HTTP trên database Development riêng. [Retention CI](https://github.com/lehs-dev/EStudyV3/actions/runs/47195854719) · [Lệnh seed và kiểm thử](demo-vocabulary.md)
 
 **Verified local UC-12** — #41 `6fcddfe` dùng SQL catalogue chung và lexicon EStudy, actual SQL/HTTP/Chromium 390/1280 px, 380 xUnit, frontend build và EF drift đạt. Tiếp theo C02 active publication theo logical CourseId, chuyển bản phát hành nguyên tử và quyền mở lại lesson cũ qua Enrollment. Clone API mở sau invariant publication. Collection/group/recognition còn trong backlog core. [UC-12](uc12-dictionary.md)
+
+## Phiên bản công khai
+
+**Verified local UC-24/P-07** — 381 xUnit, Release, TypeScript/Vite và EF không drift. SQL Server/HTTP kiểm chuyển publication, race hai successor, rollback lỗi audit, provenance trên DB có dữ liệu và từ chối downgrade khi có bản bị thay. Chromium 390 px phân biệt Catalog đang hiển thị v2 với khóa đã ghi danh v1, rồi mở đúng lesson đã ghim từ Tiến độ. UC-03/04/06/09/27 và M0 smoke đạt local. Clone có lineage từ Studio là lát tiếp theo. [Contract và lệnh kiểm chứng](uc24-versioning.md)

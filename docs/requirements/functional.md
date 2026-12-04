@@ -21,7 +21,7 @@ M = Must, S = Should, C = Could. Partial = starter subset; Planned = no implemen
 | FR-15 | Media management | S | 21 | 017 | Planned |
 | FR-16 | Preview mode | M | 22 | 011,037 | Partial: Studio shows a visual preview. Shared learner renderer and evaluator pending. |
 | FR-17 | Review lifecycle | M | 23,26,27 | 012,018,045–047 | Partial: ReviewRequest và submission audit đã lưu. Queue và detail theo vòng/revision đã qua SQL/HTTP/Chromium. Decision/publish ghi audit và kiểm actor độc lập với dữ liệu provenance hiện có. Mở assignment, linked identities, supersession và takedown ở các lát cắt phụ thuộc. [UC-26](../delivery/uc26-admin-queue.md#candidate-hợp-nhất) |
-| FR-18 | Versioning, supersession và emergency takedown | M/S | 24 | 014–016 | Partial: published immutable, branch/archive planned |
+| FR-18 | Versioning, supersession và emergency takedown | M/S | 24 | 014–016 | Candidate có một publication active, atomic supersession và Learner history ghim bản cũ. Clone logical identity và emergency block đang triển khai riêng. [UC-24](../delivery/uc24-versioning.md) |
 | FR-19 | Teacher-scoped course aggregate analytics | S | 25 | 052 | Planned |
 | FR-20 | Dynamic role management, suspension và Admin MFA | M | 28 | AUTH-001–012 | Partial trên main. Có DB role grants, local seed và account-state kiểm tra ở login/requests. Role mutation, audit, suspend/reinstate và MFA là release gates |
 | FR-21 | Admin audit, moderation, read-only analytics và versioned policy | M | 28–30 | AUTH-008,051 | Planned |

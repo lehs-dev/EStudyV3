@@ -26,14 +26,11 @@ public sealed class EnrollmentUseCases(
     ICourseRepository courses,
     IUnitOfWork unitOfWork,
     TimeProvider clock,
-    LearnerOnboarding onboarding)
+    LearnerOnboarding onboarding,
+    ICoursePublications publications)
 {
-    // UC-05 (FR-04, BR-019): any signed-in Learner may enroll in a
-    // Published version. Enrolling twice returns the same enrollment
-    // (200, no second row, no second commit). Missing or unpublished
-    // versions return 404 so their existence is not leaked. A concurrent
-    // enroll that loses the unique-key race returns the enrollment the
-    // winner created instead of failing.
+    // A new UC-05 enrollment pins the active publication. An existing
+    // enrollment still replays after ordinary supersession.
     public async Task<EnrollmentDto> EnrollAsync(Actor actor, Guid courseVersionId, CancellationToken ct)
     {
         await onboarding.RequireCompletedAsync(actor, ct);
@@ -44,16 +41,28 @@ public sealed class EnrollmentUseCases(
             throw new UseCaseException(404, "content.not_found", "Course not found.");
         var existing = await repository.FindAsync(actor.Id, courseVersionId, ct);
         if (existing is not null) return ToDto(existing, version);
-        var enrollment = Enrollment.Create(Guid.NewGuid(), actor.Id, courseVersionId, Guid.NewGuid(), clock.GetUtcNow());
-        repository.Add(enrollment);
-        try { await unitOfWork.CommitAsync(ct); }
+        try
+        {
+            return await publications.InTransactionAsync(version.CourseId, PublicationLock.Shared, async () =>
+            {
+                var enrolled = await repository.FindAsync(actor.Id, courseVersionId, ct);
+                if (enrolled is not null) return ToDto(enrolled, version);
+                var active = await publications.FindActiveAsync(version.CourseId, ct);
+                if (active?.Window.CourseVersionId != courseVersionId)
+                    throw new UseCaseException(404, "content.not_found", "Course not found.");
+
+                var enrollment = Enrollment.Create(Guid.NewGuid(), actor.Id, courseVersionId, Guid.NewGuid(), clock.GetUtcNow());
+                repository.Add(enrollment);
+                await unitOfWork.CommitAsync(ct);
+                return ToDto(enrollment, version);
+            }, ct);
+        }
         catch (UseCaseException ex) when (ex.Code == "learning.enrollment_exists")
         {
             var winner = await repository.FindAsync(actor.Id, courseVersionId, ct);
             if (winner is not null) return ToDto(winner, version);
             throw;
         }
-        return ToDto(enrollment, version);
     }
 
     public async Task<IReadOnlyList<EnrollmentDto>> ListAsync(Actor actor, CancellationToken ct)

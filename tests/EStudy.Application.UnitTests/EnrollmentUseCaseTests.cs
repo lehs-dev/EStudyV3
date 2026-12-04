@@ -73,6 +73,21 @@ public sealed class EnrollmentUseCaseTests
     }
 
     [Fact]
+    public async Task SupersededVersionReplaysForOwnerAndRejectsNewEnrollment()
+    {
+        var store = new Store { Course = PublishedCourse() };
+        var service = Service(store);
+        var owner = Learner();
+        var earlier = await service.EnrollAsync(owner, store.Course.Id, default);
+        store.Active = false;
+        Assert.Equal(earlier, await service.EnrollAsync(owner, store.Course.Id, default));
+        var denied = await Assert.ThrowsAsync<UseCaseException>(() =>
+            service.EnrollAsync(Learner(), store.Course.Id, default));
+        Assert.Equal(404, denied.Status);
+        Assert.Equal(1, store.Commits);
+    }
+
+    [Fact]
     public async Task ListReturnsEnrollments()
     {
         var store = new Store();
@@ -134,9 +149,9 @@ public sealed class EnrollmentUseCaseTests
         return course;
     }
 
-    private static EnrollmentUseCases Service(Store store) => new(store, store, store, store, TimeProvider.System, new LearnerOnboarding(store));
+    private static EnrollmentUseCases Service(Store store) => new(store, store, store, store, TimeProvider.System, new LearnerOnboarding(store), store);
 
-    private sealed class Store : IEnrollmentRepository, IEnrollmentQueries, ICourseRepository, IUnitOfWork, ILearningProfileRepository
+    private sealed class Store : IEnrollmentRepository, IEnrollmentQueries, ICourseRepository, IUnitOfWork, ILearningProfileRepository, ICoursePublications
     {
         public bool HasProfile { get; set; } = true;
         Task<LearningProfile?> ILearningProfileRepository.FindAsync(Guid userId, CancellationToken ct) => Task.FromResult<LearningProfile?>(null);
@@ -148,9 +163,9 @@ public sealed class EnrollmentUseCaseTests
         public List<Enrollment> Enrollments { get; } = [];
         public IReadOnlyList<EnrollmentDto> Listed { get; set; } = [];
         public UseCaseException? CommitFailure { get; set; }
+        public bool Active { get; set; } = true;
         public int Commits { get; private set; }
         private readonly List<Enrollment> _pending = [];
-        private int _findCalls;
 
         public void Add(CourseVersion version) => Course = version;
         public Task<CourseVersion?> FindAsync(Guid id, CancellationToken ct) =>
@@ -171,15 +186,24 @@ public sealed class EnrollmentUseCaseTests
 
         public Task CommitReorderAsync(Guid courseId, CancellationToken ct) { Commits++; return Task.CompletedTask; }
 
-        // First lookup happens before the commit; a later lookup sees the
-        // enrollment a concurrent request created (the unique-key race).
         Task<Enrollment?> IEnrollmentRepository.FindAsync(Guid userId, Guid courseVersionId, CancellationToken ct) =>
-            Task.FromResult(_findCalls++ == 0
+            Task.FromResult(CommitFailure?.Code == "learning.enrollment_exists" && Commits == 0
                 ? null
                 : Enrollments.SingleOrDefault(e => e.UserId == userId && e.CourseVersionId == courseVersionId));
         Task<Enrollment?> IEnrollmentRepository.FindByIdAsync(Guid enrollmentId, CancellationToken ct) =>
             Task.FromResult(Enrollments.SingleOrDefault(e => e.Id == enrollmentId));
         public void Add(Enrollment enrollment) => _pending.Add(enrollment);
         public Task<IReadOnlyList<EnrollmentDto>> ListAsync(Guid userId, CancellationToken ct) => Task.FromResult(Listed);
+        public Task<Guid?> FindCourseIdAsync(Guid versionId, CancellationToken ct) => throw new NotSupportedException();
+        public Task<ActivePublication?> FindActiveAsync(Guid courseId, CancellationToken ct) =>
+            Task.FromResult(Active && Course is { } version && version.CourseId == courseId && version.PublishedAt is { } at
+                ? new ActivePublication(PublicationWindow.Open(Guid.NewGuid(), version, Guid.NewGuid(), at), version.Number)
+                : null);
+        public Task<T> InTransactionAsync<T>(Guid courseId, PublicationLock mode, Func<Task<T>> operation, CancellationToken ct)
+        {
+            Assert.Equal(PublicationLock.Shared, mode);
+            return operation();
+        }
+        public void Add(PublicationWindow window) => throw new NotSupportedException();
     }
 }

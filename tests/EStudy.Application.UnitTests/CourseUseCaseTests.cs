@@ -325,20 +325,30 @@ public sealed class CourseUseCaseTests
         Assert.Equal("content.self_publish", denied.Code);
         Assert.Single(store.Reviews);
 
+        var stalePredecessor = await Assert.ThrowsAsync<UseCaseException>(() =>
+            service.PublishAsync(admin, course.Id, approved.Revision, default, round, Guid.NewGuid()));
+        Assert.Equal("content.publication_changed", stalePredecessor.Code);
+        Assert.Null(store.Active);
+        Assert.Single(store.Reviews);
+
         var published = await service.PublishAsync(admin, course.Id, approved.Revision, default, round);
         Assert.Equal(5, store.Commits);
+        var publication = Assert.IsType<PublicationWindow>(store.Active);
+        Assert.Equal(published.Id, publication.CourseVersionId);
         Assert.Collection(store.Reviews, item => Assert.Equal(approval, item), item =>
         {
             Assert.Equal(CourseReviewAction.Publish, item.Action);
             Assert.Equal(approved.Revision, item.ExpectedRevision);
             Assert.Equal(published.Revision, item.Revision);
             Assert.Equal(round, item.ReviewRequestId);
+            Assert.Equal(publication.Id, item.PublicationId);
+            Assert.Null(item.PreviousVersionId);
         });
     }
 
     private static Actor Creator() => new(Guid.NewGuid(), new HashSet<string> { Permissions.Create });
-    private static CourseUseCases Service(Store store) => new(store, store, store, TimeProvider.System, store);
-    private sealed class Store : ICourseRepository, ICourseQueries, IUnitOfWork, ICourseReviewAuditWriter
+    private static CourseUseCases Service(Store store) => new(store, store, store, TimeProvider.System, store, store);
+    private sealed class Store : ICourseRepository, ICourseQueries, IUnitOfWork, ICourseReviewAuditWriter, ICoursePublications
     {
         public CourseVersion? Course { get; private set; }
         public int Commits { get; private set; }
@@ -346,8 +356,19 @@ public sealed class CourseUseCaseTests
         public CatalogPage Page { get; } = new([], 0, 1, 30, 0);
         public CoursePreview? Preview { get; set; }
         public List<CourseReviewAudit> Reviews { get; } = [];
+        public PublicationWindow? Active { get; private set; }
         public void Add(CourseVersion version) => Course = version;
         public void Add(CourseReviewAudit audit) => Reviews.Add(audit);
+        public void Add(PublicationWindow window) => Active = window;
+        public Task<Guid?> FindCourseIdAsync(Guid versionId, CancellationToken ct) =>
+            Task.FromResult(Course?.Id == versionId ? (Guid?)Course.CourseId : null);
+        public Task<ActivePublication?> FindActiveAsync(Guid courseId, CancellationToken ct) =>
+            Task.FromResult(Active?.CourseId == courseId && Course is not null ? new ActivePublication(Active, Course.Number) : null);
+        public Task<T> InTransactionAsync<T>(Guid courseId, PublicationLock mode, Func<Task<T>> operation, CancellationToken ct)
+        {
+            Assert.Equal(PublicationLock.Exclusive, mode);
+            return operation();
+        }
         public Task<CourseVersion?> FindAsync(Guid id, CancellationToken ct) => Task.FromResult(Course?.Id == id ? Course : null);
         public Task CommitAsync(CancellationToken ct) { Commits++; return Task.CompletedTask; }
         public Task CommitReorderAsync(Guid courseId, CancellationToken ct) { Commits++; return Task.CompletedTask; }

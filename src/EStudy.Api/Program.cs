@@ -312,8 +312,8 @@ admin.MapPost("/{id:guid}/approve", async (Guid id, ReviewDecisionInput input, C
     await useCases.ApproveAsync(await GetActor(user, identity, ct), id, input.Revision, ct, input.ReviewRequestId));
 admin.MapPost("/{id:guid}/return", async (Guid id, ReturnInput input, ClaimsPrincipal user, IIdentityAccess identity, CourseUseCases useCases, CancellationToken ct) =>
     await useCases.ReturnAsync(await GetActor(user, identity, ct), id, input.Revision, input.Note, ct, input.ReviewRequestId));
-admin.MapPost("/{id:guid}/publish", async (Guid id, ReviewDecisionInput input, ClaimsPrincipal user, IIdentityAccess identity, CourseUseCases useCases, CancellationToken ct) =>
-    await useCases.PublishAsync(await GetActor(user, identity, ct), id, input.Revision, ct, input.ReviewRequestId));
+admin.MapPost("/{id:guid}/publish", async (Guid id, PublishInput input, ClaimsPrincipal user, IIdentityAccess identity, CourseUseCases useCases, CancellationToken ct) =>
+    await useCases.PublishAsync(await GetActor(user, identity, ct), id, input.Revision, ct, input.ReviewRequestId, input.ExpectedActiveVersionId));
 app.Run();
 
 static bool ValidCredentials(Credentials c) => c.Email is { Length: > 0 and <= 254 } && new System.ComponentModel.DataAnnotations.EmailAddressAttribute().IsValid(c.Email.Trim()) && c.Password is { Length: >= 8 and <= 128 };
@@ -343,5 +343,6 @@ record MoveLesson(Guid Revision, Guid SectionId, int? Position = null);
 record DraftPreviewAnswer(Guid Revision, JsonElement Answer);
 record RevisionInput(Guid Revision);
 record ReviewDecisionInput(Guid Revision, Guid? ReviewRequestId = null);
+record PublishInput(Guid Revision, Guid? ReviewRequestId = null, Guid? ExpectedActiveVersionId = null);
 record ReturnInput(Guid Revision, string Note, Guid? ReviewRequestId = null);
 public partial class Program { }
