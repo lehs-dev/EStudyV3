@@ -28,7 +28,36 @@ var grants = await db.Set<XpLedgerEntry>().AsNoTracking().Where(x => x.LearnerId
 Check(grants.Length == 2 && grants.All(x => x.Delta == 2), "Expected two real committed review grants.");
 var original = grants[0];
 var clock = new FixtureClock(original.OccurredAt.AddDays(2));
-EngagementModerationStore Store(StudyDbContext context) => new(context, new StudyDayStore(context, new UnusedUnitOfWork()), authority, clock);
+EngagementModerationStore Store(StudyDbContext context) => new(context, new StudyDayStore(context, new UnusedUnitOfWork()), new LockCheckingAuthority(context, authority), clock);
+// The outer boundary cannot be acquired after a learner transaction.
+await using (var nestedContext = Open())
+{
+    await using var learnerTransaction = await new StudyDayStore(nestedContext, new UnusedUnitOfWork()).BeginAsync(learner, ct);
+    try
+    {
+        await using var unexpected = await GovernanceSecurityTransaction.BeginAsync(nestedContext, ct);
+        throw new Exception("Expected nested governance rejection.");
+    }
+    catch (InvalidOperationException ex) when (ex.Message == "Governance must start the outer transaction.") { }
+}
+// A second physical SQL connection cannot enter the same governance boundary
+// before the owner releases it. Probe without a timing-based assertion.
+await using (var ownerContext = Open())
+await using (var competingContext = Open())
+{
+    await using var ownerTransaction = await GovernanceSecurityTransaction.BeginAsync(ownerContext, ct);
+    await using var competingTransaction = await competingContext.Database.BeginTransactionAsync(ct);
+    var resource = GovernanceSecurityTransaction.Resource;
+    var canAcquire = await competingContext.Database.SqlQuery<int>(
+        $"SELECT APPLOCK_TEST('public', {resource}, 'Exclusive', 'Transaction') AS [Value]").SingleAsync(ct);
+    Check(canAcquire == 0, "Concurrent SQL connection must not acquire governance lock.");
+    await ownerTransaction.RollbackAsync(ct);
+    canAcquire = await competingContext.Database.SqlQuery<int>(
+        $"SELECT APPLOCK_TEST('public', {resource}, 'Exclusive', 'Transaction') AS [Value]").SingleAsync(ct);
+    Check(canAcquire == 1, "Rollback releases governance lock.");
+    await competingTransaction.RollbackAsync(ct);
+}
+Console.WriteLine("PASS governance SQL lock: outer transaction required, exclusive across connections, rollback releases.");
 var key = Guid.NewGuid();
 async Task<XpLedgerEntry> Reverse(Guid request, Guid grant, Guid owner, string reason = "fixture reviewed evidence")
 {
@@ -132,6 +161,23 @@ sealed class FixtureAuthority(Guid actor, Guid learner, Guid other) : IEngagemen
         if (!Allowed || actorId != actor || learnerId != learner && learnerId != other)
             throw new UseCaseException(403, "access.denied", "Fixture authority denied.");
         return Task.CompletedTask;
+    }
+}
+// Verify the real SQL lock state at every fixture authority invocation.
+// This is intentionally not a production authority adapter.
+sealed class LockCheckingAuthority(StudyDbContext context, FixtureAuthority inner) : IEngagementModerationAuthority
+{
+    public async Task RequireAsync(Guid actorId, Guid learnerId, EngagementModerationOperation operation, CancellationToken ct)
+    {
+        var governance = GovernanceSecurityTransaction.Resource;
+        var learner = $"EStudy:StudyDay:{learnerId:D}";
+        var securityMode = await context.Database.SqlQuery<string>(
+            $"SELECT APPLOCK_MODE('public', {governance}, 'Transaction') AS [Value]").SingleAsync(ct);
+        var learnerMode = await context.Database.SqlQuery<string>(
+            $"SELECT APPLOCK_MODE('public', {learner}, 'Transaction') AS [Value]").SingleAsync(ct);
+        if (securityMode != "Exclusive" || learnerMode != "Exclusive")
+            throw new InvalidOperationException("Moderation authority must run under both transaction locks.");
+        await inner.RequireAsync(actorId, learnerId, operation, ct);
     }
 }
 sealed class UnusedUnitOfWork : IUnitOfWork

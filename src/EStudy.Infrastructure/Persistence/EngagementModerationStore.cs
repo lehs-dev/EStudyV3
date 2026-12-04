@@ -10,7 +10,8 @@ internal enum EngagementModerationOperation { ReverseXp, ExcludeLeaderboard, Rei
 // No production implementation or endpoint until the approved governance
 // catalogue, common security lock and bound MFA proof are available.
 // A future adapter must re-read current permission, actor/target state and
-// scope inside the transaction; caller input alone is never authority.
+// scope inside the transaction, after the governance and learner locks;
+// caller input alone is never authority.
 internal interface IEngagementModerationAuthority
 {
     Task RequireAsync(Guid actorId, Guid learnerId, EngagementModerationOperation operation, CancellationToken ct);
@@ -22,7 +23,8 @@ internal sealed class EngagementModerationStore(StudyDbContext db, StudyDayStore
     public async Task<XpLedgerEntry> ReverseAsync(Guid actorId, Guid learnerId, Guid originalId, Guid requestId, string reason, CancellationToken ct)
     {
         reason = ModerationReason.Require(actorId, requestId, reason);
-        await using var tx = await studyDays.BeginAsync(learnerId, ct);
+        await using var tx = await GovernanceSecurityTransaction.BeginAsync(db, ct);
+        await studyDays.AcquireAsync(learnerId, ct);
         await authority.RequireAsync(actorId, learnerId, EngagementModerationOperation.ReverseXp, ct);
         var ledger = db.Set<XpLedgerEntry>();
         var original = await ledger.AsNoTracking().SingleOrDefaultAsync(x => x.Id == originalId && x.LearnerId == learnerId, ct)
@@ -48,7 +50,8 @@ internal sealed class EngagementModerationStore(StudyDbContext db, StudyDayStore
         Guid? expectedEventId, bool exclude, string reason, CancellationToken ct)
     {
         reason = ModerationReason.Require(actorId, requestId, reason);
-        await using var tx = await studyDays.BeginAsync(learnerId, ct);
+        await using var tx = await GovernanceSecurityTransaction.BeginAsync(db, ct);
+        await studyDays.AcquireAsync(learnerId, ct);
         await authority.RequireAsync(actorId, learnerId, exclude ? EngagementModerationOperation.ExcludeLeaderboard :
             EngagementModerationOperation.ReinstateLeaderboard, ct);
         if (!await db.LearningProfiles.AnyAsync(p => p.UserId == learnerId, ct) ||
