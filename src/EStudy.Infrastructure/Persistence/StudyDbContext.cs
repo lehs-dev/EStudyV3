@@ -29,6 +29,7 @@ public sealed class StudyDbContext(DbContextOptions<StudyDbContext> options)
         base.OnModelCreating(builder);
         builder.ConfigureIdentityGovernance();
         builder.ConfigureContributorProvenance();
+        builder.ConfigureAdminMfa();
         builder.ConfigureVocabulary();
         builder.ConfigureVocabularyCollections();
         builder.ConfigureCurriculum();

@@ -135,6 +135,9 @@ public sealed class CourseTests
         c.SubmitForReview(Guid.NewGuid(), Guid.NewGuid(), now);
         c.RequestChanges(reviewer, "Revise", Guid.NewGuid(), now.AddMinutes(1));
         SetPersistedCourseProperty(c, nameof(CourseVersion.AuthorId), Guid.NewGuid());
+        // The synthetic ownership change must record the new author's actual edit.
+        c.AddSection(Guid.NewGuid(), "New owner's section", null, Guid.NewGuid());
+        c.RecordContribution(c.AuthorId);
         c.SubmitForReview(Guid.NewGuid(), Guid.NewGuid(), now.AddMinutes(2));
 
         Assert.Equal("content.self_review",
@@ -145,6 +148,24 @@ public sealed class CourseTests
         Assert.Equal("content.self_publish",
             Assert.Throws<DomainException>(() => c.Publish(formerAuthor, now, Guid.NewGuid())).Code);
         Assert.Equal(PublicationStatus.Approved, c.Status);
+    }
+
+    [Fact]
+    public void UnknownContributorHistoryCannotBeMadeCompleteByAnEditOrNewRound()
+    {
+        var c = Create();
+        SetPersistedCourseProperty(c, nameof(CourseVersion.ContributorProvenanceComplete), false);
+        c.AddLesson(Guid.NewGuid(), "Hello", "Say hello", Guid.NewGuid(), null, Guid.NewGuid(), Guid.NewGuid());
+        c.RecordContribution(c.AuthorId);
+        c.SubmitForReview(Guid.NewGuid(), Guid.NewGuid(), DateTimeOffset.UnixEpoch);
+        var revision = c.Revision;
+        var reviewer = Guid.NewGuid();
+        Assert.Equal("content.contributor_provenance_required", Assert.Throws<DomainException>(() =>
+            c.Approve(reviewer, Guid.NewGuid(), DateTimeOffset.UnixEpoch)).Code);
+        Assert.Equal("content.contributor_provenance_required", Assert.Throws<DomainException>(() =>
+            c.RequestChanges(reviewer, "Revise", Guid.NewGuid(), DateTimeOffset.UnixEpoch)).Code);
+        Assert.Equal(revision, c.Revision);
+        Assert.Equal(PublicationStatus.InReview, c.Status);
     }
 
     [Fact]

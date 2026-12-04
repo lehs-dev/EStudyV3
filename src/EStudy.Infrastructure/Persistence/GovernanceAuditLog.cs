@@ -86,14 +86,14 @@ internal sealed class GovernanceAuditLog
     }
 
     internal GovernanceAuditLog(Guid actorId, string action, string targetType, Guid targetId,
-        DateTimeOffset occurredAt, Guid correlationId, object safeDetails)
+        DateTimeOffset occurredAt, Guid correlationId, object safeDetails, string outcome = "Succeeded")
     {
         Id = Guid.NewGuid();
         ActorId = actorId;
         Action = action;
         TargetType = targetType;
         TargetId = targetId;
-        Outcome = "Succeeded";
+        Outcome = outcome;
         OccurredAt = occurredAt;
         CorrelationId = correlationId.ToString("D");
         SafeDetails = JsonSerializer.Serialize(safeDetails);

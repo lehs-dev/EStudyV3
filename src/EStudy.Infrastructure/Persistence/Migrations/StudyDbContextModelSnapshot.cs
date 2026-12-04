@@ -1695,6 +1695,120 @@ namespace EStudy.Infrastructure.Persistence.Migrations
                         });
                 });
 
+            modelBuilder.Entity("EStudy.Infrastructure.Identity.AdminMfaFactor", b =>
+                {
+                    b.Property<Guid>("UserId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<long>("LastAcceptedStep")
+                        .HasColumnType("bigint");
+
+                    b.Property<string>("ProtectedSecret")
+                        .IsRequired()
+                        .HasMaxLength(1024)
+                        .HasColumnType("nvarchar(1024)");
+
+                    b.Property<string>("RecoveryHashes")
+                        .IsRequired()
+                        .HasMaxLength(1000)
+                        .HasColumnType("nvarchar(1000)");
+
+                    b.Property<DateTimeOffset>("UpdatedAt")
+                        .HasColumnType("datetimeoffset");
+
+                    b.HasKey("UserId");
+
+                    b.ToTable("AdminMfaFactors", "identity", t =>
+                        {
+                            t.HasCheckConstraint("CK_AdminMfaFactors_RecoveryHashes", "ISJSON([RecoveryHashes]) = 1");
+
+                            t.HasCheckConstraint("CK_AdminMfaFactors_Step", "[LastAcceptedStep] >= 0");
+                        });
+                });
+
+            modelBuilder.Entity("EStudy.Infrastructure.Identity.AdminMfaSession", b =>
+                {
+                    b.Property<Guid>("SessionId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<long>("AuthorizationEpoch")
+                        .HasColumnType("bigint");
+
+                    b.Property<DateTimeOffset?>("ChallengeExpiresAt")
+                        .HasColumnType("datetimeoffset");
+
+                    b.Property<Guid?>("ChallengeId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<string>("ChallengeKind")
+                        .HasMaxLength(16)
+                        .HasColumnType("nvarchar(16)");
+
+                    b.Property<DateTimeOffset?>("PasswordVerifiedAt")
+                        .HasColumnType("datetimeoffset");
+
+                    b.Property<string>("PendingProtectedSecret")
+                        .HasMaxLength(1024)
+                        .HasColumnType("nvarchar(1024)");
+
+                    b.Property<DateTimeOffset?>("ProofExpiresAt")
+                        .HasColumnType("datetimeoffset");
+
+                    b.Property<DateTimeOffset?>("ProofIssuedAt")
+                        .HasColumnType("datetimeoffset");
+
+                    b.Property<DateTimeOffset?>("RevokedAt")
+                        .HasColumnType("datetimeoffset");
+
+                    b.Property<string>("SecurityStamp")
+                        .IsRequired()
+                        .HasMaxLength(256)
+                        .HasColumnType("nvarchar(256)");
+
+                    b.Property<DateTimeOffset?>("StepUpAt")
+                        .HasColumnType("datetimeoffset");
+
+                    b.Property<Guid>("UserId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.HasKey("SessionId");
+
+                    b.HasIndex("ChallengeId")
+                        .IsUnique()
+                        .HasFilter("[ChallengeId] IS NOT NULL");
+
+                    b.HasIndex("UserId");
+
+                    b.ToTable("AdminMfaSessions", "identity", t =>
+                        {
+                            t.HasCheckConstraint("CK_AdminMfaSessions_Challenge", "([ChallengeId] IS NULL AND [ChallengeKind] IS NULL AND [ChallengeExpiresAt] IS NULL AND [PasswordVerifiedAt] IS NULL AND [PendingProtectedSecret] IS NULL) OR ([ChallengeId] IS NOT NULL AND [ChallengeExpiresAt] IS NOT NULL AND [ChallengeKind] IS NOT NULL AND (([ChallengeKind] = 'Verify' AND [PasswordVerifiedAt] IS NULL AND [PendingProtectedSecret] IS NULL) OR ([ChallengeKind] IN ('Enroll','Rotate') AND [PasswordVerifiedAt] IS NOT NULL AND [PendingProtectedSecret] IS NOT NULL)))");
+
+                            t.HasCheckConstraint("CK_AdminMfaSessions_Epoch", "[AuthorizationEpoch] >= 0");
+
+                            t.HasCheckConstraint("CK_AdminMfaSessions_Proof", "([ProofIssuedAt] IS NULL AND [ProofExpiresAt] IS NULL AND [StepUpAt] IS NULL) OR ([ProofIssuedAt] IS NOT NULL AND [ProofExpiresAt] IS NOT NULL AND [StepUpAt] IS NOT NULL AND [ProofExpiresAt] > [ProofIssuedAt] AND [ProofExpiresAt] <= DATEADD(hour,8,[ProofIssuedAt]) AND [StepUpAt] >= [ProofIssuedAt] AND [StepUpAt] < [ProofExpiresAt])");
+
+                            t.HasCheckConstraint("CK_AdminMfaSessions_Revoked", "[RevokedAt] IS NULL OR ([ChallengeId] IS NULL AND [ProofIssuedAt] IS NULL)");
+                        });
+                });
+
+            modelBuilder.Entity("EStudy.Infrastructure.Identity.AdminMfaThrottle", b =>
+                {
+                    b.Property<Guid>("UserId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<string>("Failures")
+                        .IsRequired()
+                        .HasMaxLength(512)
+                        .HasColumnType("nvarchar(512)");
+
+                    b.HasKey("UserId");
+
+                    b.ToTable("AdminMfaThrottles", "identity", t =>
+                        {
+                            t.HasCheckConstraint("CK_AdminMfaThrottles_Json", "ISJSON([Failures]) = 1");
+                        });
+                });
+
             modelBuilder.Entity("EStudy.Infrastructure.Identity.GovernedRoleGrant", b =>
                 {
                     b.Property<Guid>("RoleId")
@@ -2846,6 +2960,33 @@ namespace EStudy.Infrastructure.Persistence.Migrations
                     b.HasOne("Microsoft.AspNetCore.Identity.IdentityUser<System.Guid>", null)
                         .WithMany()
                         .HasForeignKey("UserId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("EStudy.Infrastructure.Identity.AdminMfaFactor", b =>
+                {
+                    b.HasOne("Microsoft.AspNetCore.Identity.IdentityUser<System.Guid>", null)
+                        .WithOne()
+                        .HasForeignKey("EStudy.Infrastructure.Identity.AdminMfaFactor", "UserId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("EStudy.Infrastructure.Identity.AdminMfaSession", b =>
+                {
+                    b.HasOne("Microsoft.AspNetCore.Identity.IdentityUser<System.Guid>", null)
+                        .WithMany()
+                        .HasForeignKey("UserId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("EStudy.Infrastructure.Identity.AdminMfaThrottle", b =>
+                {
+                    b.HasOne("Microsoft.AspNetCore.Identity.IdentityUser<System.Guid>", null)
+                        .WithOne()
+                        .HasForeignKey("EStudy.Infrastructure.Identity.AdminMfaThrottle", "UserId")
                         .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired();
                 });

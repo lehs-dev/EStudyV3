@@ -34,6 +34,10 @@ builder.Services.ConfigureApplicationCookie(o =>
     o.SlidingExpiration = false;
     o.Events.OnSigningIn = c =>
     {
+        if (c.Principal?.Identity is not ClaimsIdentity sessionIdentity)
+            throw new InvalidOperationException("Authenticated Identity ticket required.");
+        foreach (var claim in sessionIdentity.FindAll(MfaSessionClaim.Type).ToArray()) sessionIdentity.RemoveClaim(claim);
+        sessionIdentity.AddClaim(new Claim(MfaSessionClaim.Type, Guid.NewGuid().ToString("D")));
         var issued = c.Properties.IssuedUtc ?? TimeProvider.System.GetUtcNow();
         c.Properties.ExpiresUtc = issued + (c.Properties.IsPersistent ? TimeSpan.FromDays(30) : TimeSpan.FromHours(8));
         c.Properties.AllowRefresh = false;
@@ -149,11 +153,22 @@ api.MapPost("/auth/reset-password", async (PasswordResetInput input, PasswordRec
     await recovery.ResetAsync(input, ct);
     return Results.NoContent();
 }).RequireRateLimiting("reset-password");
-api.MapPost("/auth/logout", async (IIdentityAccess identity, CancellationToken ct) => { await identity.LogoutAsync(ct); return Results.NoContent(); }).RequireAuthorization();
+api.MapPost("/auth/logout", async (IIdentityAccess identity, IAdminMfa mfa, CancellationToken ct) => { await mfa.RevokeCurrentAsync(ct); await identity.LogoutAsync(ct); return Results.NoContent(); }).RequireAuthorization();
 api.MapGet("/auth/me", async (ClaimsPrincipal principal, IIdentityAccess identity, CancellationToken ct) =>
 {
     var actor = await GetActor(principal, identity, ct); return Results.Ok(new { actor.Id, actor.Permissions });
 }).RequireAuthorization();
+var mfa = api.MapGroup("/admin/mfa").RequireAuthorization();
+mfa.AddEndpointFilter(async (context, next) =>
+{
+    context.HttpContext.Response.Headers.CacheControl = "no-store";
+    return await next(context);
+});
+mfa.MapGet("", (IAdminMfa service, CancellationToken ct) => service.StatusAsync(ct));
+mfa.MapPost("/challenge", (AdminMfaStartInput input, IAdminMfa service, CancellationToken ct) => service.StartAsync(input, ct));
+mfa.MapPost("/verify", (AdminMfaVerifyInput input, IAdminMfa service, CancellationToken ct) => service.VerifyAsync(input, ct));
+mfa.MapGet("/workspace", (IAdminMfa service, CancellationToken ct) => service.RequireWorkspaceAsync(false, ct));
+mfa.MapGet("/sensitive-check", (IAdminMfa service, CancellationToken ct) => service.RequireWorkspaceAsync(true, ct));
 api.MapGet("/catalog", (string? level, string? q, string? topic, int? page, CourseUseCases useCases, CancellationToken ct) => useCases.CatalogAsync(level, q, page ?? 1, ct, topic));
 api.MapGet("/catalog/{id:guid}", (Guid id, string? topic, CourseUseCases useCases, CancellationToken ct) => useCases.PreviewAsync(id, ct, topic));
 var profile = api.MapGroup("/profile").RequireAuthorization();
