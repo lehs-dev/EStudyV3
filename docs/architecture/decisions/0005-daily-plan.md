@@ -24,11 +24,12 @@
 
 ## DP01–DP04 — owner approved
 
-| Điểm còn mở | Đề xuất để review |
+| Decision | Approved policy |
 |---|---|
-| Thời lượng dự kiến | Ưu tiên metadata đã duyệt của lesson. Dùng rule có version cho các loại task khác sau khi duyệt bảng thời lượng. Bỏ qua ứng viên thiếu ước tính dương và giữ đúng thứ tự các ứng viên còn lại. |
-| Nguồn task dự phòng | Dùng lesson hợp lệ từ Enrollment hiện có. Chốt thứ tự giữa nhiều Enrollment trước khi đưa nguồn này vào budget. |
-| Fact hoàn thành SRS | Ghim bank item và revision của chu kỳ được lên lịch. Review log cần mang provenance của revision trước khi ôn để phân biệt lần ôn sau với replay. Xác nhận liệu `Again` đánh dấu task hoàn thành hay để task chờ lượt sau. |
-| Ngày có nửa đêm dịch chuyển | Dùng instant UTC đầu tiên thuộc local date. Khi nửa đêm lặp, chọn lần đầu để giữ cả khoảng lặp. Khi midnight bị nhảy qua, dùng instant đầu tiên có local date đó. Thêm ca `America/Havana` bên cạnh New York 23/25 giờ. |
+| DP01 | Ưu tiên authored/versioned duration hợp lệ. V1 Instruction 60s, MCQ 30s, Fill-blank 45s, Typing 60s, due SRS 30s/sense, new vocabulary 60s/sense. Lesson là tổng scope; Resume chỉ activity chưa hoàn thành theo committed state. Unsupported/missing estimate bỏ qua có reason, không dùng 0. Pin duration version, không ghi active time. |
+| DP02 | Resume, eligible due/overdue assignment, due SRS, next incomplete curriculum item, incomplete available lesson trong existing Enrollment. Tie-break ADR như trên; fallback Enrollment theo latest committed activity giảm dần, creation giảm dần, stable ID tăng dần; section/lesson ordering. Không auto-enroll, blocked content hoặc duplicate pinned lesson. Partial/empty với safe discovery CTA. |
+| DP03 | Committed review đúng pre-review schedule revision (gồm Again) hoàn thành cycle. Again vẫn reset P-05/v1, due 10 phút, không +2 XP hoặc qualify streak. Cycle sau chỉ khi due và materialize/regenerate. Persist provenance, replay không duplicate. |
+| DP04 | Instant UTC đầu tiên thuộc local date, earliest overlap, first valid gap. Test Havana, New York 23/25h và đổi timezone/goal. Giữ pinned date/zone/goal và invariants ADR. |
+
 
 Resume lấy phiên Active hoặc Paused qua Enrollment đúng owner. Đọc plan không gọi Session command vì idle guard có thể cập nhật phiên. SRS lấy các mục đã đến hạn theo một UTC cutoff và sắp theo canonical entry ID khi trùng thời điểm. Curriculum dùng đúng composition và resource đã ghim. Teacher Assignment có thể vắng mặt khi module chưa mở.

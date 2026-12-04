@@ -33,7 +33,7 @@ const dictionaryPath = '/learn/dictionary';
 const learningLocation = () => {
   const { pathname, search, hash } = window.location;
   if (isCurriculumPath(pathname)) return pathname + search + hash;
-  if (isVocabularyCollectionsPath(pathname) || isGrammarPath(pathname) || pathname === leaderboardPath) return pathname + search;
+  if (isVocabularyCollectionsPath(pathname) || isGrammarPath(pathname) || pathname === leaderboardPath || pathname === learnerHomePath) return pathname + search;
   return pathname;
 };
 type LearningHistory = { grammarReturn?: string; curriculumReturn?: string };
@@ -201,7 +201,7 @@ function Workspace() {
   const [preview, setPreview] = useState<CoursePreview | null>(null);
   const [learnPath, setLearnPath] = useState(learningLocation);
   const [homeRefresh, setHomeRefresh] = useState(0);
-  const showHome = space === 'learn' && learnPath === learnerHomePath;
+  const showHome = space === 'learn' && learnPath.split('?')[0] === learnerHomePath;
   const showProgress = space === 'learn' && learnPath === progressPath;
   const showVocabulary = space === 'learn' && !!actor && learnPath === vocabularyPath;
   const showVocabularyCollections = space === 'learn' && !!actor && isVocabularyCollectionsPath(learnPath);
@@ -713,7 +713,9 @@ function Workspace() {
       {space === 'learn' && settings && actorId && !has('admin.access') && <TeacherApplicationSettings key={actorId} accountId={actorId} onDenied={refreshActor} />}
       {space === 'learn' && actor && profileReady && !showProfile && sessionError && <p role="alert" className="error">{sessionError}</p>}
       {showHome && actorId && currentProfile?.profile && !showProfile && <LearnerHomePage key={actorId}
-        accountId={actorId} profile={currentProfile.profile} refreshKey={homeRefresh}
+        accountId={actorId} profile={currentProfile.profile} refreshKey={homeRefresh} route={learnPath}
+        onStartLesson={(enrollmentId, lessonId) => startSession(enrollmentId, lessonId, 'Study', false)}
+        onEnrollCourse={(versionId, signal) => registerEnrollment(versionId, actorId, signal)}
         onNavigate={openLearningPage} onUnauthorized={profileUnauthorized} />}
       {showProgress && profileReady && actorId && !showProfile &&
         <ProgressPageView accountId={actorId} onStartLesson={(enrollmentId, lessonId, mode) => startSession(enrollmentId, lessonId, mode, false)} />}

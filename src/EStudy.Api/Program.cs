@@ -264,6 +264,21 @@ api.MapPost("/study-day/check-in", async (HttpContext context, ClaimsPrincipal u
     return await useCases.CheckInAsync(await GetActor(user, identity, ct), input, ct);
 }).RequireAuthorization();
 
+var dailyPlan = api.MapGroup("/daily-plan").RequireAuthorization();
+dailyPlan.AddEndpointFilter(async (context, next) =>
+{
+    context.HttpContext.Response.Headers.CacheControl = "no-store";
+    return await next(context);
+});
+dailyPlan.MapGet("", async (DateOnly? date, ClaimsPrincipal user, IIdentityAccess identity, DailyPlanUseCases useCases, CancellationToken ct) =>
+    await useCases.GetAsync(await GetActor(user, identity, ct), date, ct));
+dailyPlan.MapPost("/materialize", async (DailyPlanInput input, ClaimsPrincipal user, IIdentityAccess identity, DailyPlanUseCases useCases, CancellationToken ct) =>
+    await useCases.ChangeAsync(await GetActor(user, identity, ct), input, false, ct));
+dailyPlan.MapPost("/regenerate", async (DailyPlanInput input, ClaimsPrincipal user, IIdentityAccess identity, DailyPlanUseCases useCases, CancellationToken ct) =>
+    await useCases.ChangeAsync(await GetActor(user, identity, ct), input, true, ct));
+dailyPlan.MapGet("/{planId:guid}/tasks/{taskId:guid}", async (Guid planId, Guid taskId, ClaimsPrincipal user, IIdentityAccess identity,
+    DailyPlanUseCases useCases, CancellationToken ct) => await useCases.ResolveAsync(await GetActor(user, identity, ct), planId, taskId, ct));
+
 api.MapGet("/learner-home", async (HttpContext context, ClaimsPrincipal user, IIdentityAccess identity,
     LearnerHomeUseCases useCases, CancellationToken ct) =>
 {

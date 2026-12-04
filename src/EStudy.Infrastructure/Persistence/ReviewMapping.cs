@@ -25,6 +25,7 @@ internal static class ReviewMapping
             b.HasOne<LearnerVocabulary>().WithMany().HasForeignKey(x => x.LearnerVocabularyId).OnDelete(DeleteBehavior.Restrict);
             b.HasIndex(x => new { x.LearnerVocabularyId, x.RequestKey }).IsUnique().HasDatabaseName("UX_ReviewLogs_Item_RequestKey");
             b.HasIndex(x => new { x.LearnerVocabularyId, x.ReviewedAt, x.Id });
+            b.HasIndex(x => new { x.LearnerVocabularyId, x.PreviousRevision }).IsUnique().HasFilter("[PreviousRevision] IS NOT NULL");
         });
     }
 }

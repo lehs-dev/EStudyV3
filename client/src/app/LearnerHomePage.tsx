@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { api, ApiError } from '../shared/api';
+import { DailyPlanPanel } from './DailyPlanPanel';
 import { LearningLink } from './LearningLink';
 import type { NavigateLearning } from './LearningLink';
 import type { LearningProfile } from './LearningProfilePage';
@@ -24,10 +25,13 @@ const modules = [
   { href: '/learn/dictionary', label: 'Từ điển' },
 ] as const;
 
-export function LearnerHomePage({ accountId, profile, refreshKey, onNavigate, onUnauthorized }: {
+export function LearnerHomePage({ accountId, profile, refreshKey, route, onStartLesson, onEnrollCourse, onNavigate, onUnauthorized }: {
   accountId: string;
   profile: LearningProfile;
   refreshKey: number;
+  route: string;
+  onStartLesson: (enrollmentId: string, lessonId: string) => void;
+  onEnrollCourse: (versionId: string, signal: AbortSignal) => Promise<unknown>;
   onNavigate: NavigateLearning;
   onUnauthorized: () => void;
 }) {
@@ -94,6 +98,9 @@ export function LearnerHomePage({ accountId, profile, refreshKey, onNavigate, on
     </div>}
     {!error && !summary && <p role="status">Đang tải dữ liệu học tập…</p>}
     {summary && <>
+      <DailyPlanPanel key={accountId + ':' + route} accountId={accountId} route={route} refreshKey={refreshKey}
+        onNavigate={onNavigate} onStartLesson={onStartLesson} onEnrollCourse={onEnrollCourse}
+        onUnauthorized={onUnauthorized} onChanged={() => setReload(n => n + 1)} />
       <div className="home-work">
         <article className="panel">
           <h2>Mục tiêu hôm nay</h2>

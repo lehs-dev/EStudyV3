@@ -1570,6 +1570,94 @@ namespace EStudy.Infrastructure.Persistence.Migrations
                         });
                 });
 
+            modelBuilder.Entity("EStudy.Infrastructure.Persistence.DailyPlanReceipt", b =>
+                {
+                    b.Property<Guid>("LearnerId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<Guid>("RequestId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<DateOnly>("Date")
+                        .HasColumnType("date");
+
+                    b.Property<Guid?>("ExpectedRevision")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<Guid>("PlanId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.HasKey("LearnerId", "RequestId");
+
+                    b.HasIndex("PlanId", "LearnerId");
+
+                    b.ToTable("DailyPlanReceipts", "engagement");
+                });
+
+            modelBuilder.Entity("EStudy.Infrastructure.Persistence.DailyPlanRow", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<DateOnly>("Date")
+                        .HasColumnType("date");
+
+                    b.Property<string>("DurationVersion")
+                        .IsRequired()
+                        .HasMaxLength(32)
+                        .HasColumnType("nvarchar(32)");
+
+                    b.Property<DateTimeOffset>("EndUtc")
+                        .HasColumnType("datetimeoffset");
+
+                    b.Property<int>("GoalMinutes")
+                        .HasColumnType("int");
+
+                    b.Property<Guid>("LearnerId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<string>("PlannerVersion")
+                        .IsRequired()
+                        .HasMaxLength(32)
+                        .HasColumnType("nvarchar(32)");
+
+                    b.Property<Guid>("Revision")
+                        .IsConcurrencyToken()
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<DateTimeOffset>("StartUtc")
+                        .HasColumnType("datetimeoffset");
+
+                    b.Property<string>("StateJson")
+                        .IsRequired()
+                        .HasColumnType("nvarchar(max)");
+
+                    b.Property<Guid>("StudyDayId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<string>("TimeZoneId")
+                        .IsRequired()
+                        .HasMaxLength(128)
+                        .HasColumnType("nvarchar(128)");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("StudyDayId")
+                        .IsUnique();
+
+                    b.HasIndex("LearnerId", "Date")
+                        .IsUnique();
+
+                    b.ToTable("DailyPlans", "engagement", t =>
+                        {
+                            t.HasCheckConstraint("CK_DailyPlans_Goal", "[GoalMinutes] BETWEEN 5 AND 180");
+
+                            t.HasCheckConstraint("CK_DailyPlans_State", "ISJSON([StateJson]) = 1");
+
+                            t.HasCheckConstraint("CK_DailyPlans_Window", "[StartUtc] < [EndUtc] AND DATEPART(TZOFFSET,[StartUtc])=0 AND DATEPART(TZOFFSET,[EndUtc])=0");
+                        });
+                });
+
             modelBuilder.Entity("EStudy.Infrastructure.Persistence.GovernanceAuditLog", b =>
                 {
                     b.Property<Guid>("Id")
@@ -1651,6 +1739,9 @@ namespace EStudy.Infrastructure.Persistence.Migrations
                     b.Property<DateTimeOffset>("PreviousDueAt")
                         .HasColumnType("datetimeoffset");
 
+                    b.Property<Guid?>("PreviousRevision")
+                        .HasColumnType("uniqueidentifier");
+
                     b.Property<int>("PreviousStage")
                         .HasColumnType("int");
 
@@ -1677,6 +1768,10 @@ namespace EStudy.Infrastructure.Persistence.Migrations
                         .HasColumnType("bit");
 
                     b.HasKey("Id");
+
+                    b.HasIndex("LearnerVocabularyId", "PreviousRevision")
+                        .IsUnique()
+                        .HasFilter("[PreviousRevision] IS NOT NULL");
 
                     b.HasIndex("LearnerVocabularyId", "RequestKey")
                         .IsUnique()
@@ -2454,6 +2549,31 @@ namespace EStudy.Infrastructure.Persistence.Migrations
                         .WithOne()
                         .HasForeignKey("EStudy.Infrastructure.Identity.AccountState", "UserId")
                         .OnDelete(DeleteBehavior.NoAction)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("EStudy.Infrastructure.Persistence.DailyPlanReceipt", b =>
+                {
+                    b.HasOne("EStudy.Infrastructure.Persistence.DailyPlanRow", null)
+                        .WithMany()
+                        .HasForeignKey("PlanId", "LearnerId")
+                        .HasPrincipalKey("Id", "LearnerId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("EStudy.Infrastructure.Persistence.DailyPlanRow", b =>
+                {
+                    b.HasOne("Microsoft.AspNetCore.Identity.IdentityUser<System.Guid>", null)
+                        .WithMany()
+                        .HasForeignKey("LearnerId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("EStudy.Domain.Engagement.StudyDay", null)
+                        .WithMany()
+                        .HasForeignKey("StudyDayId")
+                        .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired();
                 });
 

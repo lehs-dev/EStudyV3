@@ -100,6 +100,8 @@ public static class DependencyInjection
         services.AddScoped<LearnerOnboarding>();
         services.AddScoped<LearningProfileUseCases>();
         services.AddScoped<StudyDayStore>();
+        services.AddScoped<IDailyPlanStore, DailyPlanStore>();
+        services.AddScoped<DailyPlanUseCases>();
         services.AddScoped<IStudyDayQueries>(s => s.GetRequiredService<StudyDayStore>());
         services.AddScoped<IStudyDayCheckIn>(s => s.GetRequiredService<StudyDayStore>());
         services.AddScoped<StudyDayCheckInUseCases>();

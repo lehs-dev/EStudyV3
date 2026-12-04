@@ -57,7 +57,7 @@ internal sealed class ReviewStore(StudyDbContext db, StudyDayStore studyDays) : 
             transition.Next.DueAt != result.NextDueAt || transition.WasDue != result.WasDue ||
             transition.PolicyVersion != result.PolicyVersion || transition.DueXpEligible != result.DueXpEligible)
             throw new InvalidOperationException("Review result does not match the aggregate transition.");
-        db.Set<ReviewLog>().Add(new ReviewLog(result, requestKey, payloadHash));
+        db.Set<ReviewLog>().Add(new ReviewLog(result, requestKey, payloadHash, expectedRevision));
         if (XpGrant.Review(result.Id, transition.Previous.DueAt, transition.ReviewedAt, rating) is { } grant)
         {
             db.Set<XpLedgerEntry>().Add(new(userId, grant, result.Id, transition.ReviewedAt));
