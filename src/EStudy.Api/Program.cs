@@ -125,6 +125,18 @@ api.AddEndpointFilter(async (context, next) =>
         try { await http.RequestServices.GetRequiredService<IAntiforgery>().ValidateRequestAsync(http); }
         catch (AntiforgeryValidationException) { return Results.Problem(statusCode: 400, title: "Invalid CSRF token."); }
     }
+    // Teacher accounts are isolated from Learner resources, including direct
+    // HTTP calls. Their explicit workspace/studio/auth paths remain available.
+    var path = http.Request.Path;
+    if (http.User.Identity?.IsAuthenticated == true &&
+        !path.StartsWithSegments("/api/v1/auth") && !path.StartsWithSegments("/api/v1/teacher") &&
+        !path.StartsWithSegments("/api/v1/studio") && !path.StartsWithSegments("/api/v1/catalog") &&
+        Guid.TryParse(http.User.FindFirstValue(ClaimTypes.NameIdentifier), out var currentId))
+    {
+        var identity = http.RequestServices.GetRequiredService<IIdentityAccess>();
+        if ((await identity.GetActorAsync(currentId, http.RequestAborted))?.AccountKind == "Teacher")
+            throw new UseCaseException(403, "identity.teacher_workspace_only", "Teacher workspace is required.");
+    }
     return await next(context);
 });
 api.MapGet("/auth/csrf", (HttpContext ctx, IAntiforgery antiforgery) =>
@@ -152,6 +164,8 @@ api.MapPost("/auth/login", async (Credentials input, IIdentityAccess identity, C
     if (!ValidCredentials(input)) return Results.Unauthorized();
     return await identity.LoginAsync(input.Email.Trim(), input.Password, input.RememberMe, ct) ? Results.NoContent() : Results.Unauthorized();
 }).RequireRateLimiting("credentials");
+api.MapPost("/auth/teacher-login", async (TeacherCredentials input, TeacherPartnershipUseCases partnership, CancellationToken ct) =>
+    await partnership.LoginAsync(input.Username, input.Password, ct) ? Results.NoContent() : Results.Unauthorized()).RequireRateLimiting("credentials");
 api.MapPost("/auth/forgot-password", async (ForgotPasswordInput input, PasswordRecoveryUseCases recovery, CancellationToken ct) =>
 {
     await recovery.RequestAsync(input.Email, ct);
@@ -165,7 +179,7 @@ api.MapPost("/auth/reset-password", async (PasswordResetInput input, PasswordRec
 api.MapPost("/auth/logout", async (IIdentityAccess identity, IAdminMfa mfa, CancellationToken ct) => { await mfa.RevokeCurrentAsync(ct); await identity.LogoutAsync(ct); return Results.NoContent(); }).RequireAuthorization();
 api.MapGet("/auth/me", async (ClaimsPrincipal principal, IIdentityAccess identity, CancellationToken ct) =>
 {
-    var actor = await GetActor(principal, identity, ct); return Results.Ok(new { actor.Id, actor.Permissions });
+    var actor = await GetActor(principal, identity, ct); return Results.Ok(new { actor.Id, actor.Permissions, actor.AccountKind });
 }).RequireAuthorization();
 var mfa = api.MapGroup("/admin/mfa").RequireAuthorization();
 mfa.AddEndpointFilter(async (context, next) =>
@@ -216,7 +230,30 @@ teacherReview.MapGet("", (int? page, ClaimsPrincipal user, IIdentityAccess ident
     read.ExecuteAsync(Permissions.TeacherApplicationReview, true, async () => await useCases.QueueAsync(await GetActor(user, identity, ct), page ?? 1, ct), ct));
 teacherReview.MapGet("/{id:guid}", (Guid id, ClaimsPrincipal user, IIdentityAccess identity, TeacherApplicationUseCases useCases, IGovernedAdminRead read, CancellationToken ct) =>
     read.ExecuteAsync(Permissions.TeacherApplicationReview, true, async () => await useCases.DetailAsync(await GetActor(user, identity, ct), id, ct), ct));
-// No decision routes: MFA proof, linked identity and atomic provisioning gates are not ready.
+teacherReview.MapPost("/{id:guid}/reject", (Guid id, TeacherDecisionInput input, TeacherPartnershipUseCases partnership, CancellationToken ct) =>
+    partnership.DecideAsync(id, input, false, ct));
+teacherReview.MapPost("/{id:guid}/approve", (Guid id, TeacherDecisionInput input, TeacherPartnershipUseCases partnership, CancellationToken ct) =>
+    partnership.DecideAsync(id, input, true, ct));
+var partnershipGroup = api.MapGroup("/teacher").RequireAuthorization();
+partnershipGroup.AddEndpointFilter(async (context, next) =>
+{
+    context.HttpContext.Response.Headers.CacheControl = "no-store";
+    return await next(context);
+});
+partnershipGroup.MapGet("/partnership", (TeacherPartnershipUseCases service, CancellationToken ct) => service.ReadAsync(ct));
+partnershipGroup.MapPost("/activate", (TeacherActivationInput input, TeacherPartnershipUseCases service, CancellationToken ct) =>
+    service.ActivateAsync(input, ct)).RequireRateLimiting("credentials");
+partnershipGroup.MapGet("/workspace", (TeacherPartnershipUseCases service, CancellationToken ct) => service.WorkspaceAsync(ct));
+partnershipGroup.MapPost("/recovery-email/start", async (TeacherRecoveryInput input, TeacherRecoveryUseCases service, CancellationToken ct) =>
+{
+    await service.BeginAsync(input, ct);
+    return Results.NoContent();
+}).RequireRateLimiting("forgot-password");
+partnershipGroup.MapPost("/recovery-email/confirm", async (TeacherRecoveryConfirmInput input, TeacherRecoveryUseCases service, CancellationToken ct) =>
+{
+    await service.ConfirmAsync(input, ct);
+    return Results.NoContent();
+}).RequireRateLimiting("confirmation");
 var enrollments = api.MapGroup("/enrollments").RequireAuthorization();
 enrollments.MapPost("", async (EnrollInput input, ClaimsPrincipal user, IIdentityAccess identity, EnrollmentUseCases useCases, CancellationToken ct) =>
     Results.Ok(await useCases.EnrollAsync(await GetActor(user, identity, ct), input.CourseVersionId, ct, input.ExpectedAccountId)));
@@ -472,6 +509,7 @@ static async Task<Actor> GetActor(ClaimsPrincipal principal, IIdentityAccess ide
     if (Guid.TryParse(principal.FindFirstValue(ClaimTypes.NameIdentifier), out var id) && await identity.GetActorAsync(id, ct) is { } actor) return actor;
     throw new UseCaseException(401, "identity.invalid_session", "Sign in again.");
 }
+record TeacherCredentials(string? Username, string? Password);
 record Credentials(string Email, string Password, bool RememberMe = false);
 record ForgotPasswordInput(string? Email);
 record EnrollInput(Guid CourseVersionId, Guid? ExpectedAccountId = null);

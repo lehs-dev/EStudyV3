@@ -146,7 +146,7 @@ internal sealed class AdminMfaService(StudyDbContext db, MfaSessionContext sessi
         if (ticket.ExpiresAt <= clock.GetUtcNow() || user is null || state is null || !user.EmailConfirmed ||
             string.IsNullOrEmpty(user.PasswordHash) || user.SecurityStamp != ticket.Stamp ||
             user.LockoutEnabled && user.LockoutEnd > clock.GetUtcNow() ||
-            state.ActivationState != "Active" || state.ActivatedAt is null || state.IsSuspended ||
+            state.AccountKind == "Teacher" || state.ActivationState != "Active" || state.ActivatedAt is null || state.IsSuspended ||
             !((await CurrentIdentityGrants.ReadGovernanceAsync(db, ticket.UserId, ct)).Contains(Permissions.AdminAccess)))
             throw GovernanceAuthority.Denied();
         return (ticket, user, await AuthorizationEpochs.ReadAsync(db, ticket.UserId, ct));

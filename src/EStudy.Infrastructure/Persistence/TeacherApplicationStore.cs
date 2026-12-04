@@ -23,16 +23,10 @@ internal sealed class TeacherApplicationStore(StudyDbContext db) : ITeacherAppli
 
     public async Task<T> InLearnerTransactionAsync<T>(Guid learnerId, Func<CancellationToken, Task<T>> operation, CancellationToken ct)
     {
-        await using var tx = await db.Database.BeginTransactionAsync(ct);
-        var resource = $"EStudy:TeacherApplication:{learnerId:D}";
+        await using var tx = await GovernanceSecurityTransaction.BeginAsync(db, ct);
         try
         {
-            await db.Database.ExecuteSqlInterpolatedAsync($"""
-                DECLARE @result int;
-                EXEC @result = sys.sp_getapplock @Resource = {resource}, @LockMode = N'Exclusive',
-                    @LockOwner = N'Transaction', @LockTimeout = 15000;
-                IF @result < 0 THROW 51081, 'Could not lock teacher application.', 1;
-                """, ct);
+            await AcquireAsync(db, learnerId, ct);
             var result = await operation(ct);
             await db.SaveChangesAsync(ct);
             await tx.CommitAsync(ct);
@@ -46,6 +40,25 @@ internal sealed class TeacherApplicationStore(StudyDbContext db) : ITeacherAppli
             (sql.Message.Contains("TeacherApplications", StringComparison.Ordinal)))
         {
             throw new UseCaseException(409, "teacher_application.state_changed", "Reload the current application before submitting.");
+        }
+    }
+
+    internal static async Task AcquireAsync(StudyDbContext db, Guid learnerId, CancellationToken ct)
+    {
+        await GovernanceSecurityTransaction.RequireHeldAsync(db, ct);
+        var resource = $"EStudy:TeacherApplication:{learnerId:D}";
+        try
+        {
+            await db.Database.ExecuteSqlInterpolatedAsync($"""
+                DECLARE @result int;
+                EXEC @result = sys.sp_getapplock @Resource = {resource}, @LockMode = N'Exclusive',
+                    @LockOwner = N'Transaction', @LockTimeout = 15000;
+                IF @result < 0 THROW 51081, 'Could not lock teacher application.', 1;
+                """, ct);
+        }
+        catch (SqlException ex) when (ex.Number == 51081)
+        {
+            throw new UseCaseException(409, "teacher_application.busy", "Application is busy. Reload and retry.");
         }
     }
 

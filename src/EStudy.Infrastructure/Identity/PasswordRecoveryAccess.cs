@@ -65,7 +65,9 @@ internal sealed class PasswordRecoveryAccess(UserManager<IdentityUser<Guid>> use
     {
         if (string.IsNullOrEmpty(user.Email) || !user.EmailConfirmed) return false;
         var state = await db.AccountStates.FindAsync([user.Id], ct);
-        // M0 verified email accounts remain supported. Teacher recovery is a separate use case.
+        // A Teacher can reset only via its independently verified email.
+        // The linked Learner email is never consulted or copied.
+        if (state?.AccountKind == "Teacher") return await TeacherCredentialEligibility.IsEligibleAsync(db, user, state, ct);
         return state is null || (!state.IsSuspended && state.ActivationState == "Active" && state.AccountKind == "Learner");
     }
 }

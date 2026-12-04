@@ -12,6 +12,7 @@ using Microsoft.AspNetCore.Identity;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.Hosting;
 
 namespace EStudy.Infrastructure;
@@ -37,7 +38,10 @@ public static class DependencyInjection
             o.SignIn.RequireConfirmedEmail = true;
             o.Tokens.PasswordResetTokenProvider = PasswordResetTokenProvider.ProviderName;
         }).AddEntityFrameworkStores<StudyDbContext>().AddDefaultTokenProviders()
-            .AddTokenProvider<PasswordResetTokenProvider>(PasswordResetTokenProvider.ProviderName);
+            .AddTokenProvider<PasswordResetTokenProvider>(PasswordResetTokenProvider.ProviderName)
+            .AddSignInManager<AccountKindSignInManager>();
+        services.RemoveAll<IUserValidator<IdentityUser<Guid>>>();
+        services.AddScoped<IUserValidator<IdentityUser<Guid>>, AccountKindUserValidator>();
         // Stable across process restarts. Cloud must mount a durable, private directory.
         var keysPath = config["DataProtection:KeysPath"];
         if (string.IsNullOrWhiteSpace(keysPath))
@@ -87,6 +91,11 @@ public static class DependencyInjection
         services.AddScoped<IRoleInventory, RoleInventory>();
         services.AddScoped<RoleInventoryUseCases>();
         services.AddScoped<ITeacherApplicationStore, TeacherApplicationStore>();
+        services.AddScoped<ITeacherPartnershipStore, TeacherPartnershipStore>();
+        services.AddScoped<TeacherPartnershipUseCases>();
+        services.AddScoped<ITeacherRecoveryStore, TeacherRecoveryStore>();
+        services.AddScoped<ITeacherRecoveryDelivery>(s => s.GetRequiredService<SmtpConfirmationDelivery>());
+        services.AddScoped<TeacherRecoveryUseCases>();
         services.AddScoped<TeacherApplicationUseCases>();
         services.AddScoped<CourseStore>();
         services.AddScoped<ICourseRepository>(s => s.GetRequiredService<CourseStore>());

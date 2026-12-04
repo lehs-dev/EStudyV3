@@ -18,6 +18,25 @@ public sealed class AccountState
             Rev = Guid.NewGuid()
         };
 
+    internal static AccountState NewTeacher(Guid userId, DateTimeOffset now) => new()
+    {
+        UserId = userId, AccountKind = "Teacher", ActivationState = "PendingActivation", UpdatedAt = now, Rev = Guid.NewGuid()
+    };
+
+    internal void ActivateTeacher(DateTimeOffset now)
+    {
+        if (AccountKind != "Teacher" || ActivationState != "PendingActivation" || IsSuspended)
+            throw new UseCaseException(409, "identity.activation_conflict", "Teacher cannot be activated.");
+        ActivationState = "Active"; ActivatedAt = now; UpdatedAt = now; Rev = Guid.NewGuid();
+    }
+
+    internal void RenewTeacherActivation(DateTimeOffset now)
+    {
+        if (AccountKind != "Teacher" || ActivationState != "PendingActivation" || IsSuspended)
+            throw new UseCaseException(409, "identity.activation_conflict", "Teacher cannot be reissued.");
+        UpdatedAt = now; Rev = Guid.NewGuid();
+    }
+
     internal void ChangeSuspension(Guid actorId, Guid expectedRevision, bool suspend, string reason, DateTimeOffset now)
     {
         if (actorId == Guid.Empty || actorId == UserId)

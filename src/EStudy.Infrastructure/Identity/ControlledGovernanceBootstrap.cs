@@ -56,7 +56,8 @@ public static class ControlledGovernanceBootstrap
         var codes = GovernancePolicy.ProtectedCapabilities.Concat(new[] { Permissions.Create,
             Permissions.Review, Permissions.Approve, Permissions.Publish, Permissions.Unpublish,
             Permissions.ReturnContent, Permissions.TeacherApplicationReview,
-            Permissions.ReverseXp, Permissions.ExcludeLeaderboard, Permissions.ReinstateLeaderboard }).Distinct(StringComparer.Ordinal).ToArray();
+            Permissions.ReverseXp, Permissions.ExcludeLeaderboard, Permissions.ReinstateLeaderboard,
+            Permissions.TeacherApplicationApprove, Permissions.TeacherActivationReissue }).Distinct(StringComparer.Ordinal).ToArray();
         db.Roles.Add(role);
         db.Set<RoleGovernanceState>().Add(new(role.Id));
         foreach (var code in codes)

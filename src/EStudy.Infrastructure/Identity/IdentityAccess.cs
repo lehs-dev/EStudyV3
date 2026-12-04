@@ -24,9 +24,13 @@ internal sealed class IdentityAccess(UserManager<IdentityUser<Guid>> users, Sign
         // Never resolve current authority from tracked Identity entities or cookie role claims.
         // Privileged mutations must call this again after acquiring the shared security lock.
         var user = await db.Users.AsNoTracking().SingleOrDefaultAsync(u => u.Id == userId, ct);
-        if (user is null || !user.EmailConfirmed || await users.IsLockedOutAsync(user)) return null;
+        if (user is null || await users.IsLockedOutAsync(user)) return null;
         var state = await db.AccountStates.AsNoTracking().SingleOrDefaultAsync(s => s.UserId == userId, ct);
-        if (state is not null && (state.IsSuspended || state.ActivationState != "Active" || state.AccountKind == "Teacher")) return null;
-        return new Actor(userId, await CurrentIdentityGrants.ReadGovernanceAsync(db, userId, ct));
+        if (state?.AccountKind == "Teacher")
+        {
+            if (!await TeacherCredentialEligibility.IsEligibleAsync(db, user, state, ct)) return null;
+        }
+        else if (!user.EmailConfirmed || state is not null && (state.IsSuspended || state.ActivationState != "Active")) return null;
+        return new Actor(userId, await CurrentIdentityGrants.ReadGovernanceAsync(db, userId, ct), state?.AccountKind ?? "Learner");
     }
 }
