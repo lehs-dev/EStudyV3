@@ -430,7 +430,12 @@ def prepare_database(execute, env):
             THROW 51000, 'Use a fresh migrated EStudyM0DemoCurriculum database.', 1;
     """)
     seeded = seed(env)
-    assert seeded.returncode == 0, "Development vocabulary seed failed."
+    if seeded.returncode != 0:
+        # Only expose allowlisted guard diagnostics; provider exceptions may contain connection details.
+        known = ("Demo vocabulary requires Development.", "Demo seed requires", "Demo database", "EStudyM0Demo")
+        diagnostic = next((message for message in known if message in seeded.stderr), None)
+        raise AssertionError(f"Development vocabulary seed failed (exit {seeded.returncode}; "
+                             f"{diagnostic or 'unclassified failure; inspect local seed stderr securely'}).")
 
 
 def verify_access(guest, learner, other, fixture):

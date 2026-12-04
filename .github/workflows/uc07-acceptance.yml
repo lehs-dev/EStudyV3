@@ -53,7 +53,7 @@ jobs:
           run_suite EStudyM0UC07Assistance tests/uc07_assistance.py
           run_suite EStudyM0GrammarCI tests/e2e20_grammar.py
           run_suite EStudyM0CheckInCI tests/uc15_check_in.py
-          run_suite EStudyM0DailyPlanCI tests/e2e16_daily_plan.py
+          run_suite EStudyM0DemoDailyPlanCI tests/e2e16_daily_plan.py
           run_suite EStudyM0TakedownCI tests/uc24_emergency_takedown.py
       - uses: actions/upload-artifact@v4
         with:

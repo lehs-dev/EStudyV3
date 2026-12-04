@@ -191,8 +191,8 @@ def main():
     parser.add_argument("--http-only", action="store_true")
     parser.add_argument("--screenshot-dir", type=Path)
     args = parser.parse_args()
-    if not __debug__ or not re.fullmatch(r"EStudyM0DailyPlan[A-Za-z0-9_]{0,106}", args.database):
-        raise SystemExit("Use a fresh migrated EStudyM0DailyPlan database with assertions enabled.")
+    if not __debug__ or not re.fullmatch(r"EStudyM0DemoDailyPlan[A-Za-z0-9_]{0,106}", args.database):
+        raise SystemExit("Use a fresh migrated EStudyM0DemoDailyPlan database with assertions enabled.")
     for url in (args.api_url, args.browser_base):
         if url and (urlsplit(url).scheme != "http" or urlsplit(url).hostname not in {"localhost", "127.0.0.1", "::1"}):
             parser.error("Use loopback HTTP origins.")
