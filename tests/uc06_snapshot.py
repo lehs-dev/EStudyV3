@@ -2,7 +2,10 @@
 import argparse
 from concurrent.futures import ThreadPoolExecutor
 from copy import copy
-from hashlib import sha256
+from hashlib import sha256, pbkdf2_hmac
+from base64 import b64encode
+from struct import pack
+from secrets import token_bytes
 from http import HTTPStatus
 from urllib.error import HTTPError
 from urllib.request import Request
@@ -250,26 +253,44 @@ def fresh(opts, url, env):
 
 def upgrade(opts, url, env):
     migrate(BASELINE)
-    with run_api(url, env):
-        a, login = learner(url)
-        owner = a.request("/auth/me")["id"]
-        _, version, lesson, _, _, ids = seed_version(opts, owner)
-        # The current API maps authored columns that do not exist on this
-        # historical schema. Seed the historical enrollment alongside its session.
-        enrollment = guid()
-        key, sid, revision = guid(), guid(), guid()
-        fingerprint = sha256(f"{lesson}|Study|False".encode()).hexdigest()
-        sql(opts.sql_container, opts.database, f"""
-            INSERT learning.Enrollments (Id,UserId,CourseVersionId,Status,EnrolledAt,Revision)
-            VALUES ('{enrollment}','{owner}','{version}','Active',SYSDATETIMEOFFSET(),'{guid()}');
-            INSERT learning.Sessions (Id,EnrollmentId,CourseVersionId,LessonId,Mode,Status,[Cursor],EffectivePassThreshold,
-                ThresholdSource,LessonTitle,LessonInstruction,StartRequestKey,StartPayloadHash,StartedAt,LastActivityAt,UpdatedAt,Revision)
-            VALUES ('{sid}','{enrollment}','{version}','{lesson}','Study','Active',0,80,'Global',
-                N'Frozen legacy title',N'Frozen legacy instruction','{key}','{fingerprint}',
-                SYSDATETIMEOFFSET(),SYSDATETIMEOFFSET(),SYSDATETIMEOFFSET(),'{revision}');
-            INSERT learning.SessionStartRequests (Id,EnrollmentId,RequestKey,SessionId,PayloadHash,CreatedAt)
-            VALUES ('{guid()}','{enrollment}','{key}','{sid}','{fingerprint}',SYSDATETIMEOFFSET());
-        """)
+    # Historical schema fixture: the latest API intentionally requires the
+    # governance migration, so never run it on this older schema. Use a
+    # synthetic Identity V3 test hash; real login is still verified after upgrade.
+    owner, login = guid(), credentials()
+    salt = token_bytes(16)
+    subkey = pbkdf2_hmac("sha512", login["password"].encode(), salt, 100_000, 32)
+    password_hash = b64encode(bytes([1]) + pack(">III", 2, 100_000, len(salt)) + salt + subkey).decode("ascii")
+    email, normalized = login["email"], login["email"].upper()
+    sql(opts.sql_container, opts.database, f"""
+        INSERT dbo.AspNetUsers (Id,UserName,NormalizedUserName,Email,NormalizedEmail,EmailConfirmed,
+            PasswordHash,SecurityStamp,ConcurrencyStamp,PhoneNumberConfirmed,TwoFactorEnabled,LockoutEnabled,AccessFailedCount)
+        VALUES ('{owner}','{email}','{normalized}','{email}','{normalized}',1,
+            '{password_hash}','{guid()}','{guid()}',0,0,1,0);
+        INSERT dbo.AspNetUserRoles (UserId,RoleId)
+        SELECT '{owner}',Id FROM dbo.AspNetRoles WHERE NormalizedName='LEARNER';
+        IF @@ROWCOUNT <> 1 THROW 51010, 'Expected legacy Learner role.', 1;
+        INSERT [identity].[AccountStates] (UserId,AccountKind,ActivationState,ActivatedAt,IsSuspended,Rev,UpdatedAt)
+        VALUES ('{owner}','Learner','Active',SYSDATETIMEOFFSET(),0,'{guid()}',SYSDATETIMEOFFSET());
+        INSERT [identity].[LearningProfiles] (UserId,Level,Goal,Accent,DailyMinutes,TimeZoneId,LeaderboardDisplayMode,LeaderboardDisplayName,Rev,UpdatedAt)
+        VALUES ('{owner}','A1','Travel',NULL,15,'Asia/Ho_Chi_Minh','ShowName',NULL,'{guid()}',SYSDATETIMEOFFSET());
+    """)
+    _, version, lesson, _, _, ids = seed_version(opts, owner)
+    # The current API maps authored columns that do not exist on this
+    # historical schema. Seed the historical enrollment alongside its session.
+    enrollment = guid()
+    key, sid, revision = guid(), guid(), guid()
+    fingerprint = sha256(f"{lesson}|Study|False".encode()).hexdigest()
+    sql(opts.sql_container, opts.database, f"""
+        INSERT learning.Enrollments (Id,UserId,CourseVersionId,Status,EnrolledAt,Revision)
+        VALUES ('{enrollment}','{owner}','{version}','Active',SYSDATETIMEOFFSET(),'{guid()}');
+        INSERT learning.Sessions (Id,EnrollmentId,CourseVersionId,LessonId,Mode,Status,[Cursor],EffectivePassThreshold,
+            ThresholdSource,LessonTitle,LessonInstruction,StartRequestKey,StartPayloadHash,StartedAt,LastActivityAt,UpdatedAt,Revision)
+        VALUES ('{sid}','{enrollment}','{version}','{lesson}','Study','Active',0,80,'Global',
+            N'Frozen legacy title',N'Frozen legacy instruction','{key}','{fingerprint}',
+            SYSDATETIMEOFFSET(),SYSDATETIMEOFFSET(),SYSDATETIMEOFFSET(),'{revision}');
+        INSERT learning.SessionStartRequests (Id,EnrollmentId,RequestKey,SessionId,PayloadHash,CreatedAt)
+        VALUES ('{guid()}','{enrollment}','{key}','{sid}','{fingerprint}',SYSDATETIMEOFFSET());
+    """)
     migrate()
     sql(opts.sql_container, opts.database, f"""
         IF NOT EXISTS (SELECT 1 FROM learning.Sessions WHERE Id='{sid}' AND EnrollmentId='{enrollment}'

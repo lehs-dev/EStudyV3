@@ -227,7 +227,9 @@ internal sealed class GovernanceMutationStore(StudyDbContext db, IGovernanceProo
 
     private async Task RequireUniqueNameAsync(string normalized, Guid? except, CancellationToken ct)
     {
-        if (await db.Roles.AnyAsync(r => r.NormalizedName == normalized && (except == null || r.Id != except.Value), ct))
+        var query = db.Roles.Where(r => r.NormalizedName == normalized);
+        if (except is { } id) query = query.Where(r => r.Id != id);
+        if (await query.AnyAsync(ct))
             throw Conflict("identity.role_name_taken", "Role name is already reserved.");
     }
 

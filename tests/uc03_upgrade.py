@@ -64,6 +64,11 @@ def main():
     # Check historical content and migration history both before and after it.
     def verify():
         sql(opts.sql_container, opts.database, f"""
+        IF EXISTS (SELECT 1 FROM [identity].[AccountGovernanceStates])
+            OR EXISTS (SELECT 1 FROM [identity].[GovernedRoleGrants])
+            OR EXISTS (SELECT 1 FROM [identity].[RoleStates])
+            OR EXISTS (SELECT 1 FROM governance.AccountSuspensionEvents)
+            THROW 51008, 'Upgrade invented governance state or grants.', 1;
         IF EXISTS (SELECT 1 FROM [identity].[LearningProfiles])
             THROW 51001, 'Upgrade invented profiles.', 1;
         IF NOT EXISTS (SELECT 1 FROM dbo.AspNetUsers WHERE Id='{user}' AND SecurityStamp='legacy-security'

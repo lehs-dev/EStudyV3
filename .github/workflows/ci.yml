@@ -46,7 +46,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        suite: [fresh, upgrade, uc01, uc02, uc03, uc04, studio, uc28, tp02]
+        suite: [fresh, upgrade, uc01, uc02, uc03, uc04, studio, uc28, tp02, governance]
     env:
       ASPNETCORE_ENVIRONMENT: Development
       DOTNET_ENVIRONMENT: Development
@@ -91,6 +91,7 @@ jobs:
         run: |
           set -eu
           database="EStudyM0${SUITE}"
+          if [ "$SUITE" = governance ]; then database=EStudyM0Governance; fi
           container="$(docker compose ps -q sqlserver)"
           export ConnectionStrings__StudyDb="Server=localhost,1433;Database=$database;User Id=sa;Password=$MSSQL_SA_PASSWORD;Encrypt=True;TrustServerCertificate=True"
           migrate() {
@@ -105,6 +106,7 @@ jobs:
               uc01) python3 tests/uc01_registration.py --sql-container "$container" --database "$database" ;;
               uc02) python3 tests/uc02_authentication.py --sql-container "$container" --database "$database" ;;
               uc03) python3 tests/uc03_profile.py --sql-container "$container" --database "$database" ;;
+              governance) python3 tests/governance_acceptance.py --sql-container "$container" --database "$database" ;;
               uc04|uc28|tp02)
                 if [ "$SUITE" = uc28 ]; then
                   python3 tests/uc28_role_inventory.py --sql-container "$container" --database "$database"
