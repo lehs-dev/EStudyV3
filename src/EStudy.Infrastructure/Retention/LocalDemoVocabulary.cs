@@ -8,9 +8,9 @@ namespace EStudy.Infrastructure.Retention;
 
 public static class LocalDemoVocabulary
 {
-    private const string Source = "EStudy V3 · Từ vựng mẫu";
+    internal const string Source = "EStudy V3 · Từ vựng mẫu";
     private const string Attribution = "Nội dung tự biên soạn cho EStudy V3";
-    private const string LicenseCode = "EStudy-Authored-Development-Demo";
+    internal const string LicenseCode = "EStudy-Authored-Development-Demo";
     private const string Evidence = "Kho mã EStudy V3: LocalDemoVocabulary.cs và docs/delivery/demo-vocabulary.md.";
 
     public static async Task SeedAsync(IServiceProvider services, CancellationToken ct = default)

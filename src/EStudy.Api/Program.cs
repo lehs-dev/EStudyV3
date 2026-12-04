@@ -244,6 +244,18 @@ vocabulary.MapPost("/{id:guid}/review", async (HttpContext context, Guid id, Rev
     context.Response.Headers.CacheControl = "no-store";
     return Results.Ok(await useCases.ReviewAsync(await GetActor(user, identity, ct), id, input, ct));
 });
+var dictionary = api.MapGroup("/dictionary").RequireAuthorization();
+dictionary.MapGet("", async (HttpContext context, string? q, int? limit, ClaimsPrincipal user, IIdentityAccess identity, DictionaryUseCases useCases, CancellationToken ct) =>
+{
+    context.Response.Headers.CacheControl = "no-store";
+    return await useCases.SearchAsync(await GetActor(user, identity, ct), q, limit ?? 20, ct);
+});
+dictionary.MapGet("/{id:guid}", async (HttpContext context, Guid id, ClaimsPrincipal user, IIdentityAccess identity, DictionaryUseCases useCases, CancellationToken ct) =>
+{
+    context.Response.Headers.CacheControl = "no-store";
+    return await useCases.DetailAsync(await GetActor(user, identity, ct), id, ct);
+});
+
 var studio = api.MapGroup("/studio/courses").RequireAuthorization();
 studio.MapGet("", async (ClaimsPrincipal user, IIdentityAccess identity, CourseUseCases useCases, CancellationToken ct) => await useCases.OwnAsync(await GetActor(user, identity, ct), ct));
 studio.MapPost("", async (CreateCourse input, ClaimsPrincipal user, IIdentityAccess identity, CourseUseCases useCases, CancellationToken ct) =>

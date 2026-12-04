@@ -5,6 +5,7 @@ using EStudy.Application.Learning;
 using EStudy.Application.Retention;
 using EStudy.Infrastructure.Identity;
 using EStudy.Infrastructure.Persistence;
+using EStudy.Infrastructure.Retention;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.DataProtection;
 using Microsoft.Extensions.Hosting;
@@ -104,6 +105,8 @@ public static class DependencyInjection
         services.AddScoped<IReviewStore>(s => s.GetRequiredService<ReviewStore>());
         services.AddScoped<IReviewQueries>(s => s.GetRequiredService<ReviewStore>());
         services.AddScoped<ReviewUseCases>();
+        services.AddScoped<IDictionaryCatalogue, SqlDictionaryCatalogue>();
+        services.AddScoped<DictionaryUseCases>();
         services.AddSingleton(TimeProvider.System);
         return services;
     }

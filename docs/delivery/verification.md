@@ -209,3 +209,7 @@ Candidate tích hợp `35f40379be36c6c5f11d0a4baadec5bc21bbc3e5` từ #31 và #4
 `9903bc1afab325600a1a135475dcd9553e66d17a` chứa #48, #50 và #33. Source đạt populated upgrade, SQL Server/HTTP, Chromium thật, build và EF. Cùng một canonical sense dùng cho catalogue và personal bank. [Verify nguồn](https://github.com/lehs-dev/EStudyV3/actions/runs/47072454539) · [Retention nguồn](https://github.com/lehs-dev/EStudyV3/actions/runs/47072454606)
 
 Candidate hợp nhất giữ một lần mỗi migration `VocabularyBank` rồi `ReviewLogs`. EF CLI tạo snapshot từ model đã ghép, hai migration lịch sử giữ nguyên. Release build 0 cảnh báo/lỗi, 362/362 xUnit, TypeScript/Vite và EF drift đạt. `uc10_upgrade.py` giữ dữ liệu populated baseline. `uc10_vocabulary.py` và `uc11_review.py` đạt fresh SQL Server, HTTP concurrency và Chromium 1.56.0. Chạy hai lượt script idempotent từ LearningProfile trên DB có governance và review giữ nguyên hash 27 bảng, thêm retention rỗng.
+
+### UC-12 Dictionary trên dữ liệu EStudy
+
+380 xUnit, TypeScript/Vite, EF drift và seed idempotent đạt. Actual SQL/HTTP/Chromium 390/1280 px kiểm search/deep link/Back/Forward, exact-sense Add, kế thừa schedule, bank/due và stale account. Bộ mock riêng đạt 320/768/1280 px. [UC-12 và lệnh](uc12-dictionary.md#candidate-hợp-nhất)
