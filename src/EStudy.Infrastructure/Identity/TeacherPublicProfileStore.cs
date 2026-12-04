@@ -4,6 +4,7 @@ using EStudy.Domain.Common;
 using EStudy.Domain.Identity;
 using EStudy.Infrastructure.Persistence;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Data.SqlClient;
 
 namespace EStudy.Infrastructure.Identity;
 
@@ -93,7 +94,7 @@ internal sealed class TeacherPublicProfileStore(StudyDbContext db, MfaSessionCon
         Change(() => profile.Edit(input.ExpectedRevision ?? profile.Revision, Guid.NewGuid(), input.DisplayName,
             input.Introduction, input.Specialties, input.Experience, input.Levels));
         Audit(teacherId, "teachers.profile.edit", profile);
-        await db.SaveChangesAsync(ct);
+        await SaveAsync(ct);
         var result = await ViewAsync(profile, ct);
         await tx.CommitAsync(ct);
         return result;
@@ -113,7 +114,7 @@ internal sealed class TeacherPublicProfileStore(StudyDbContext db, MfaSessionCon
             else profile.Submit(input.ExpectedRevision, Guid.NewGuid(), clock.GetUtcNow());
         });
         Audit(teacherId, hide ? "teachers.profile.hide" : "teachers.profile.submit", profile);
-        await db.SaveChangesAsync(ct);
+        await SaveAsync(ct);
         var result = await ViewAsync(profile, ct);
         await tx.CommitAsync(ct);
         return result;
@@ -172,7 +173,7 @@ internal sealed class TeacherPublicProfileStore(StudyDbContext db, MfaSessionCon
         catch (DomainException ex) { throw Translate(ex); }
         Snapshots.Add(snapshot);
         Audit(actor.UserId, "teachers.profile." + input.Outcome.ToLowerInvariant(), profile);
-        await db.SaveChangesAsync(ct);
+        await SaveAsync(ct);
         var result = await ViewAsync(profile, ct);
         await tx.CommitAsync(ct);
         return result;
@@ -204,6 +205,12 @@ internal sealed class TeacherPublicProfileStore(StudyDbContext db, MfaSessionCon
     private void Audit(Guid actor, string action, TeacherPublicProfile p) =>
         db.Set<GovernanceAuditLog>().Add(new(actor, action, "TeacherPublicProfile", p.Id, clock.GetUtcNow(), p.Revision,
             new { revision = p.Revision, status = p.Status.ToString() }));
+    private async Task SaveAsync(CancellationToken ct)
+    {
+        try { await db.SaveChangesAsync(ct); }
+        catch (DbUpdateConcurrencyException) { throw Conflict(); }
+        catch (DbUpdateException ex) when (ex.InnerException is SqlException { Number: 2601 or 2627 }) { throw Conflict(); }
+    }
     private static void Change(Action action)
     {
         try { action(); }
