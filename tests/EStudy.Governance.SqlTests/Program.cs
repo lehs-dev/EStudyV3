@@ -72,11 +72,11 @@ async Task<GovernedSuspensionResult> Suspend(GovernanceSessionProof proof, Guid 
 
 if (args[0] == "reinstate")
 {
-    var before = await Account(learner);
-    Check(before.Suspended, "Target must be suspended before reinstatement.");
+    var beforeReinstate = await Account(learner);
+    Check(beforeReinstate.Suspended, "Target must be suspended beforeReinstate reinstatement.");
     var result = await Suspend(await Proof(moderator), learner, false, "fixture review resolved");
     var after = await Account(learner);
-    Check(!after.Suspended && result.Revision == after.Revision && after.Stamp != before.Stamp && after.Epoch == before.Epoch + 1,
+    Check(!after.Suspended && result.Revision == after.Revision && after.Stamp != beforeReinstate.Stamp && after.Epoch == beforeReinstate.Epoch + 1,
         "Reinstate must rotate stamp/epoch and preserve account.");
     await using var db = Open();
     Check(await db.Set<AccountSuspensionEvent>().CountAsync(x => x.UserId == learner, ct) == 2, "Immutable suspension/reinstatement reason history.");
