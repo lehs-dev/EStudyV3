@@ -30,9 +30,8 @@ unset SQL_PASSWORD
 ```
 Nếu dùng ký tự `;`/quote trong password, escape đúng theo SqlClient connection string. Có thể dùng Windows integrated security với SQL Server local. `TrustServerCertificate=True` chỉ dùng local; deploy phải có TLS/cert hợp lệ và user ít quyền.
 
-Migration `InitialCreate`, `LearnerRegistration` và model snapshot nằm trong `src/EStudy.Infrastructure/Persistence/Migrations`. Xem SQL và áp dụng migration vào cơ sở dữ liệu local:
+Migration và model snapshot nằm trong `src/EStudy.Infrastructure/Persistence/Migrations`. Với database Development mới hoặc có lịch sử migration hợp lệ, dùng EF CLI `database update` để chỉ áp dụng các migration còn thiếu. Không chạy script idempotent toàn lịch sử trên database đã nâng cấp: migration `20261202232314_AddContentBlocksAndExercises` tham chiếu `content.Lessons.Instruction` rồi xóa cột; SQL Server có thể báo lỗi khi biên dịch lại batch cũ. Không sửa migration đã áp dụng hoặc migration history để né lỗi. Script triển khai production vẫn cần nghiệm thu riêng; đây chỉ là đường nâng cấp Development/test.
 ```sh
-dotnet ef migrations script --idempotent --project src/EStudy.Infrastructure --startup-project src/EStudy.Api --context StudyDbContext --configuration Release --no-build
 dotnet ef database update --project src/EStudy.Infrastructure --startup-project src/EStudy.Api --context StudyDbContext --configuration Release --no-build
 dotnet run --project src/EStudy.Api --configuration Release --no-build --launch-profile http
 ```

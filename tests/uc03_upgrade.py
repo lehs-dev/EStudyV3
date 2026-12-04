@@ -60,7 +60,10 @@ def main():
         VALUES ('{request_id}','{enrollment}','{request_key}','{session}',REPLICATE('a',64),SYSDATETIMEOFFSET());
     """)
     migrate()
-    sql(opts.sql_container, opts.database, f"""
+    # The second EF update must be a no-op on the populated latest schema.
+    # Check historical content and migration history both before and after it.
+    def verify():
+        sql(opts.sql_container, opts.database, f"""
         IF EXISTS (SELECT 1 FROM [identity].[LearningProfiles])
             THROW 51001, 'Upgrade invented profiles.', 1;
         IF NOT EXISTS (SELECT 1 FROM dbo.AspNetUsers WHERE Id='{user}' AND SecurityStamp='legacy-security'
@@ -84,8 +87,27 @@ def main():
             AND Revision='{revision}' AND Status='Active' AND LessonInstruction='Legacy instruction' AND EffectivePassThreshold=80)
             OR NOT EXISTS (SELECT 1 FROM learning.SessionStartRequests WHERE Id='{request_id}' AND SessionId='{session}' AND RequestKey='{request_key}')
             THROW 51006, 'Session or idempotency record changed.', 1;
-    """)
-    print("PASS: UC06 populated database upgrade preserved account, grants, publication, section/lesson, enrollment, session and request key; no invented profiles")
+        """)
+        expected = sorted(path.stem for path in
+                          (ROOT / "src/EStudy.Infrastructure/Persistence/Migrations").glob("*.cs")
+                          if re.fullmatch(r"\d{14}_[A-Za-z0-9_]+", path.stem))
+        if not expected:
+            raise AssertionError("No migration sources found")
+        expected_values = ", ".join(f"(N'{name}')" for name in expected)
+        sql(opts.sql_container, opts.database, f"""
+            IF EXISTS (
+                SELECT MigrationId FROM dbo.__EFMigrationsHistory
+                EXCEPT SELECT v.Id FROM (VALUES {expected_values}) AS v(Id)
+            ) OR EXISTS (
+                SELECT v.Id FROM (VALUES {expected_values}) AS v(Id)
+                EXCEPT SELECT MigrationId FROM dbo.__EFMigrationsHistory
+            ) THROW 51007, 'Migration history does not match the candidate.', 1;
+        """)
+
+    verify()
+    migrate()
+    verify()
+    print("PASS: UC06 populated database upgrade and repeated EF update preserved account, grants, publication, section/lesson, enrollment, session and request key; no invented profiles")
 
 
 if __name__ == "__main__":
