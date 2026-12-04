@@ -84,12 +84,13 @@ export function TeacherApplicationSettings({ accountId, onDenied }: { accountId:
       {application.decisionReason && <p className="breakable">Lý do từ chối: {application.decisionReason}</p>}
       {application.status !== 'Rejected' && <Details application={application} />}</>}
     {editable && <form onSubmit={submit}>
-      {fields.map(field => <label key={field.key}>{field.label}
-        {field.key === 'fullName' ? <input required maxLength={field.max} value={form[field.key]} disabled={busy}
+      {fields.map(field => <div key={field.key}>
+        <label htmlFor={'teacher-application-' + field.key}>{field.label}</label>
+        {field.key === 'fullName' ? <input id={'teacher-application-' + field.key} required maxLength={field.max} value={form[field.key]} disabled={busy}
           onChange={event => setForm(old => ({ ...old, [field.key]: event.target.value }))} />
-          : <textarea required maxLength={field.max} value={form[field.key]} disabled={busy}
+          : <textarea id={'teacher-application-' + field.key} required maxLength={field.max} value={form[field.key]} disabled={busy}
           onChange={event => setForm(old => ({ ...old, [field.key]: event.target.value }))} />}
-      </label>)}
+      </div>)}
       <button disabled={busy}>{application ? 'Nộp lại hồ sơ' : 'Gửi hồ sơ Teacher'}</button>
     </form>}
   </section>;

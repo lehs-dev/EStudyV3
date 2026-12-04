@@ -182,7 +182,8 @@ def main():
     origin = urlsplit(args.browser_base)
     if origin.scheme != "http" or origin.hostname not in {"localhost", "127.0.0.1", "::1"}:
         raise SystemExit("Use the loopback Vite proxy.")
-    env = os.environ | {"ASPNETCORE_ENVIRONMENT": "Development", "DOTNET_ENVIRONMENT": "Development"}
+    env = os.environ | {"ASPNETCORE_ENVIRONMENT": "Development", "DOTNET_ENVIRONMENT": "Development",
+                        "Logging__LogLevel__Microsoft.EntityFrameworkCore.Database.Command": "Warning"}
     require_isolated_db(env, args.database)
     def execute(statement):
         sql(args.sql_container, args.database, statement)
