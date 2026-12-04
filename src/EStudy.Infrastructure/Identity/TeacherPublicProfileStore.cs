@@ -161,7 +161,10 @@ internal sealed class TeacherPublicProfileStore(StudyDbContext db, MfaSessionCon
     {
         await using var tx = await GovernanceSecurityTransaction.BeginAsync(db, ct);
         var actor = await RequireReviewerAsync(true, ct); Expect(actor.UserId, input.ExpectedAccountId);
-        var profile = await Reviewable(actor.UserId).SingleOrDefaultAsync(p => p.Id == id, ct) ?? throw Missing();
+        // The eligibility query composes no-tracking subqueries. Keep it read-only;
+        // load the scoped aggregate separately for mutation under the same lock.
+        if (!await Reviewable(actor.UserId).AnyAsync(p => p.Id == id, ct)) throw Missing();
+        var profile = await Profiles.AsTracking().SingleAsync(p => p.Id == id, ct);
         var outcome = input.Outcome switch
         {
             "Approve" => TeacherProfileStatus.Approved, "Reject" => TeacherProfileStatus.Rejected,
@@ -172,9 +175,19 @@ internal sealed class TeacherPublicProfileStore(StudyDbContext db, MfaSessionCon
         try { snapshot = profile.Decide(input.ExpectedRevision, Guid.NewGuid(), actor.UserId, outcome, input.Reason, epoch, clock.GetUtcNow()); }
         catch (DomainException ex) { throw Translate(ex); }
         Snapshots.Add(snapshot);
+        db.ChangeTracker.DetectChanges();
+        if (db.Entry(profile).State != EntityState.Modified ||
+            db.Entry(profile).Property(p => p.Revision).OriginalValue != input.ExpectedRevision)
+            throw new InvalidOperationException("Profile decision requires a tracked aggregate transition.");
         Audit(actor.UserId, "teachers.profile." + input.Outcome.ToLowerInvariant(), profile);
         await SaveAsync(ct);
-        var result = await ViewAsync(profile, ct);
+        // Re-read actual SQL state before the outer transaction commits.
+        var persisted = await Profiles.AsNoTracking().SingleAsync(p => p.Id == id, ct);
+        if (persisted.Revision != snapshot.Id || persisted.Status != outcome ||
+            (outcome == TeacherProfileStatus.Approved &&
+             (persisted.ApprovedSnapshotId != snapshot.Id || persisted.VisibleEpoch != epoch)))
+            throw new InvalidOperationException("Profile decision transition did not persist.");
+        var result = await ViewAsync(persisted, ct);
         await tx.CommitAsync(ct);
         return result;
     }
