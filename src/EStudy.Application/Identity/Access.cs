@@ -30,6 +30,8 @@ public static class Permissions
     public const string ResolveReports = "reports.resolve";
     public const string DismissReports = "reports.dismiss";
     public const string ConfigureSystem = "system.configure";
+    public const string TeacherActivationReissue = "teachers.activation.reissue";
+    public const string TeacherProfileReview = "teachers.profiles.review";
 
     // Legacy runtime allowlist: expanding the catalogue must never activate dormant claims.
     public static IReadOnlyList<string> All { get; } = Array.AsReadOnly(new[] { AdminAccess, Create, Review, Approve, Publish, Unpublish, ManageRoles, AssignRoles, TeacherApplicationReview });
@@ -40,7 +42,8 @@ public static class Permissions
     {
         SuspendUsers, ReinstateUsers, ReadAudit, TeacherApplicationApprove, AssignTeachers, ReturnContent,
         ConfigureScoring, ReverseXp, ExcludeLeaderboard, ReinstateLeaderboard, ReadAnalytics, ReadTeacherAnalytics,
-        ReadReports, AssignReports, InvestigateReports, ResolveReports, DismissReports, ConfigureSystem
+        ReadReports, AssignReports, InvestigateReports, ResolveReports, DismissReports, ConfigureSystem,
+        TeacherActivationReissue, TeacherProfileReview
     }).ToArray());
 
     public static bool IsRuntimeSupported(string? code) => code is not null && All.Contains(code, StringComparer.Ordinal);

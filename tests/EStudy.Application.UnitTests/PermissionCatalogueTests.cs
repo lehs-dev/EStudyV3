@@ -34,6 +34,8 @@ public sealed class PermissionCatalogueTests
     [InlineData("reports.resolve")]
     [InlineData("reports.dismiss")]
     [InlineData("system.configure")]
+    [InlineData("teachers.activation.reissue")]
+    [InlineData("teachers.profiles.review")]
     public void NewCatalogueCodeIsNotAnEffectiveRuntimeGrant(string code)
     {
         Assert.True(Permissions.IsCatalogueMember(code));

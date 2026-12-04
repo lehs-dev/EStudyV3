@@ -6,10 +6,10 @@ Các quyết định A01–H01 đã được chủ dự án xác nhận ngày 03
 
 | Quyết định | Nguồn chuẩn | Hợp đồng dữ liệu và acceptance |
 |---|---|---|
-| A01 / P-09 — RBAC | [AUTH-001–012](../../business/rules.md#authorization-rules) · [Super Admin](../../business/authorization.md#a01--super-admin-và-delegation) | Serialize các security mutations trên cùng transaction boundary và lock contract. Grant hiện hành, target, audit và last-Super-Admin recheck trước commit. Catalogue/lock/recovery chi tiết do UC-28 reconcile. |
+| A01 / P-09 — RBAC | [AUTH-001–012](../../business/rules.md#authorization-rules) · [Super Admin](../../business/authorization.md#a01--super-admin-và-delegation) | Serialize các security mutations trên cùng transaction boundary và lock contract. Grant hiện hành, target, audit và last-Super-Admin recheck trước commit. Exact capabilities, lifecycle, grantable scope và epoch theo GV01/GV02/GV04/GV08. |
 | A02 — Suspend/reinstate | [Authorization](../../business/authorization.md#a02--suspend-và-reinstate) | Persist trạng thái riêng với lockout và revoke. Kiểm deny trên cookie cũ, account link isolation và admin scope. |
-| A03 — Admin MFA | [Admin MFA](../../business/authorization.md#a03--admin-mfa) | TOTP 30 giây ±1 step, race-safe proof/recovery consumption, password step-up/rotation và authorization-epoch binding. Verify step-up/rate-limit mốc khởi điểm và chống stale proof ở full flow. |
-| A04 — Teacher Partnership | [Teacher Partnership](../../business/authorization.md#teacher-partnership) | Single pending, immutable reviewed submission, Teacher account riêng và tự đặt mật khẩu. Atomic provisioning, audit và in-app notice. Cơ chế activation, TTL, reissue và recovery chờ duyệt. |
+| A03 — Admin MFA | [Admin MFA](../../business/authorization.md#a03--admin-mfa) | TOTP 30 giây ±1 step, race-safe proof/recovery consumption, password step-up/rotation và authorization-epoch binding. GV05 chốt TTL/rate-limit/step-up; verify chống stale proof ở full flow. |
+| A04 — Teacher Partnership | [Teacher Partnership](../../business/authorization.md#teacher-partnership) | Single pending, immutable reviewed submission, Teacher account riêng và tự đặt mật khẩu. Atomic provisioning, audit và in-app notice. Activation, TTL, reissue và recovery theo GV06/GV07. |
 | B01 / P-03 — Modes | [Learning modes](../../business/rules.md#learning-modes-evaluator-và-scoring) · [ADR-0003](../decisions/0003-learning-attempt-modes.md) | Session activities phải biểu diễn required unscored instruction ACK. Pin Reveal state và phân biệt final retry theo mode với request replay. Test response giữ kín rubric trước Complete. |
 | B02 / P-13 — Evaluator | [Evaluator](../../business/rules.md#learning-modes-evaluator-và-scoring) | Pin schema/evaluator versions, cất answer key riêng khỏi view. Test normalization, stable IDs, unknown version, wrong final và invalid schema không tạo attempt. |
 | B03 / P-02/P-06 — Session và active time | [Lifecycle](../../business/rules.md#session-lifecycle-và-active-time) | Unique open session theo enrollment + lesson, explicit abandon. Enforce guard 120 giây từ server clock, lock/revision cho state race và loại interval overlap ở cấp Learner. |
@@ -82,7 +82,7 @@ Use actual commands from AGENTS.md/README/CI: dotnet restore/build/test/format; 
 
 - Reconcile BR/AUTH và ADR trước khi đổi schema hoặc behavior. Tạo migration bằng EF CLI và giữ lịch sử đã áp dụng. Một owner điều phối migration names/timestamps, shared model snapshot và lock contracts. Rà soát SQL script, fresh database và populated upgrade riêng.
 - Ghi nhận bằng chứng trên đúng integration head cho SQL, HTTP authorization/CSRF, Chromium, rollback/concurrency và cross-feature acceptance. Kiểm security guards, service credentials, TLS, migration/restore, license, privacy và NFRs trước public.
-- Hoàn thiện exact permission catalogue, recovery controls, privacy/legal obligations và service/license approvals ở phần liên quan. Xác minh các mốc rate-limit và media sizing khởi điểm trước release.
+- Kiểm chứng activation của catalogue GV08 và recovery controls, privacy/legal obligations và service/license approvals ở phần liên quan. Xác minh các mốc rate-limit và media sizing khởi điểm trước release.
 - Teacher-guided relationship và access chi tiết đi theo [ADR-0002](../decisions/0002-teacher-guided-learning.md). Dùng enrollment, learning engine và history hiện có khi đủ authority và policy.
 
 ## 5. Review follow-up — quyết định chủ dự án 03/12/2026
@@ -107,11 +107,11 @@ Nếu được duyệt ở milestone sau, các candidate purposes là LearnerExp
 
 ### 5.5 Remaining questions
 
-Chốt chính sách Teacher-guided trước release theo ADR-0002. Xác minh thị trường/độ tuổi, quyền nguồn, obligations/retention, backup erasure/legal hold, provider/region và phương án hỗ trợ đã phê duyệt trước khi bật các luồng tương ứng. Các chủ đề kỹ thuật cần chốt gồm capability/grantable scope, recovery authority, media limits/scanner và rate-limit integration. Các quyết định đã duyệt trong mục 1 áp dụng khi thiết kế cơ chế tương ứng.
+Chốt chính sách Teacher-guided trước release theo ADR-0002. Xác minh thị trường/độ tuổi, quyền nguồn, obligations/retention, backup erasure/legal hold, provider/region và phương án hỗ trợ đã phê duyệt trước khi bật các luồng tương ứng. Các chủ đề kỹ thuật cần chốt gồm triển khai capability/grantable scope đã duyệt, operational recovery authority/runbook, media limits/scanner và rate-limit integration. Các quyết định đã duyệt trong mục 1 áp dụng khi thiết kế cơ chế tương ứng.
 
 ## 6. Teacher partnership onboarding (Review 3 + partnership review)
 
-[Contract Teacher Partnership](../../business/authorization.md#teacher-partnership) quy định review, cấp tài khoản riêng và workspace isolation. Cơ chế activation, TTL/reissue và recovery vẫn chờ duyệt. Khi migrate, giữ Learner UserId, grants và dữ liệu. Backfill Creator legacy cần review và provenance. Username login cần đi cùng xác minh unique indexes và regression của Learner email login. Mở recovery route sau khi channel và authority đã đủ nghiệm thu.
+[Contract Teacher Partnership](../../business/authorization.md#teacher-partnership) quy định review, cấp tài khoản riêng và workspace isolation. Activation, TTL/reissue và independent recovery channel theo GV06/GV07; lost-all-channel support giữ operational gate. Khi migrate, giữ Learner UserId, grants và dữ liệu. Backfill Creator legacy cần review và provenance. Username login cần đi cùng xác minh unique indexes và regression của Learner email login. Mở recovery route sau khi channel và authority đã đủ nghiệm thu.
 
 ## Phase 2 policy conflicts
 
@@ -156,3 +156,18 @@ Chủ dự án xác nhận D01–D16 trong Phase 3. Các mã này thuộc decisi
 | D14 Storage/scanner | **Approved technical evaluation.** | S3-compatible abstraction, MinIO dev, scanner adapter như ClamAV, private objects và Pending/Ready/Quarantine. | Provider/region/quota/retention cần technical review. Không phát sinh dịch vụ trả phí hoặc config production. |
 | D15 Recovery/support | **Approved principles.** | MFA recovery codes và verified audited support/break-glass khi mất mọi factor. Teacher dùng độc lập verified channel hoặc verified support. | Runbook, threat model, authority và acceptance trước mở recovery production. Password/email-only không cấp đường tắt MFA. |
 | D16 Privacy/retention | **Approved architecture-first.** | Data minimization, verified export/delete, scoped disclosure, audit, backup/restore và legal hold. Giữ dữ liệu synthetic cho demo riêng. | Thị trường, age eligibility, legal notices, retention periods và production restore SLA là quyết định trước public release. Giữ no automatic purge. |
+
+## Governance owner decisions GV01–GV08
+
+Approved 05/12/2026. Canonical behavior ở [authorization.md](../../business/authorization.md); đây là decision register/acceptance trace, không phải specification thứ hai. Approval không đồng nghĩa implemented hoặc Verified.
+
+| ID | Approved scope | Acceptance gate |
+|---|---|---|
+| GV01 | Seven-capability Super Admin union; structural vs operational; controlled bootstrap | Post-mutation structural eligibility, two-admin race, no zero-admin backfill |
+| GV02 | Stable role lifecycle/revision; protected capabilities; explicit grantable allowlist; no self/transitive delegation | Active role projection, stale revision, self-edit/assign, dormant claims, audit rollback |
+| GV03 | AllLearners/AllTeachers explicit scope; Admin protection by effective admin.access; suspend/reinstate | Stamp/epoch, old cookies, linked isolation, last-admin, current MFA/step-up |
+| GV04 | Shared lock order and atomic affected-user epoch invalidation | Concurrent grant/revoke, stale proof, role edits across memberships, content revocation |
+| GV05 | Exact MFA parameters, secure factor/recovery, bound session proof | SQL replay/race, HTTP and actual Chromium enrollment/rotation/step-up |
+| GV06 | Actual reject/approve, separate Teacher, unique link, 72h one-use activation/reissue | Exact revision, no linked self-review, replay/expiry/rollback, separate login/workspace |
+| GV07 | Controlled provisioning, independent verified Teacher recovery email; support/break-glass operational gate | Verified operator/runbook and audited recovery before public; no bypass |
+| GV08 | Approved 29-code catalogue; activation distinct from membership | Exact matching, dormant claims reconciled, no automatic grants, per-action scope/MFA/tests/audit |

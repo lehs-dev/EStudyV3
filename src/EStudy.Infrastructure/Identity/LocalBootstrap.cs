@@ -1,5 +1,6 @@
 using System.Security.Claims;
 using EStudy.Application.Identity;
+using EStudy.Infrastructure.Persistence;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.Extensions.DependencyInjection;
 
@@ -18,6 +19,8 @@ public static class LocalBootstrap
             string.Equals(email, teacherReviewAdminEmail, StringComparison.OrdinalIgnoreCase)))
             throw new InvalidOperationException("Use a distinct account for local Teacher application review.");
         using var scope = services.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<StudyDbContext>();
+        await using var tx = await GovernanceSecurityTransaction.BeginAsync(db, CancellationToken.None);
         var users = scope.ServiceProvider.GetRequiredService<UserManager<IdentityUser<Guid>>>();
         var roles = scope.ServiceProvider.GetRequiredService<RoleManager<IdentityRole<Guid>>>();
         var creator = await users.FindByEmailAsync(creatorEmail) ?? throw new InvalidOperationException("Register the creator account first.");
@@ -42,6 +45,7 @@ public static class LocalBootstrap
             if (!await users.IsInRoleAsync(teacherReviewer, "TeacherApplicationReviewer"))
                 Check(await users.AddToRoleAsync(teacherReviewer, "TeacherApplicationReviewer"));
         }
+        await tx.CommitAsync();
         async Task EnsureRole(string name, string[] codes)
         {
             var role = await roles.FindByNameAsync(name);

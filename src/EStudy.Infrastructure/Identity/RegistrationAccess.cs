@@ -18,7 +18,7 @@ internal sealed class RegistrationAccess(StudyDbContext db, UserManager<Identity
         var user = new IdentityUser<Guid> { Id = Guid.NewGuid(), UserName = input.Email, Email = input.Email, LockoutEnabled = true };
         try
         {
-            await using var tx = await db.Database.BeginTransactionAsync(ct);
+            await using var tx = await GovernanceSecurityTransaction.BeginAsync(db, ct);
             var learnerRole = await roles.FindByNameAsync("Learner");
             if (learnerRole is null ||
                 (await roles.GetClaimsAsync(learnerRole)).Count != 0)

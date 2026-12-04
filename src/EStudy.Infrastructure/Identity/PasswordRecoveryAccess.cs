@@ -46,6 +46,7 @@ internal sealed class PasswordRecoveryAccess(UserManager<IdentityUser<Guid>> use
         string decoded;
         try { decoded = Encoding.UTF8.GetString(WebEncoders.Base64UrlDecode(token)); }
         catch (FormatException) { return null; }
+        await using var tx = await GovernanceSecurityTransaction.BeginAsync(db, ct);
         var user = await users.FindByIdAsync(userId.ToString());
         if (user is null || !await EligibleAsync(user, ct)) return null;
 
@@ -53,7 +54,9 @@ internal sealed class PasswordRecoveryAccess(UserManager<IdentityUser<Guid>> use
         // hash and a new security stamp using the concurrency stamp. A concurrent stale
         // reset fails rather than overwriting the winning password.
         var result = await users.ResetPasswordAsync(user, decoded, password);
-        return result.Succeeded ? user.Email : null;
+        if (!result.Succeeded) return null;
+        await tx.CommitAsync(ct);
+        return user.Email;
     }
 
     private async Task<bool> EligibleAsync(IdentityUser<Guid> user, CancellationToken ct)
