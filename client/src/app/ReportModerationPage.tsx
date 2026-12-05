@@ -6,7 +6,7 @@ import type { Actor } from '../shared/api';
 type Item = { id: string; kind: string; courseId: string; stage: string; assignedToMe: boolean; revision: string; createdAt: string; resolvedAt: string | null };
 type Page = { items: Item[]; total: number; page: number; pageSize: number };
 type Detail = { item: Item; reason: string | null; decisionReason: string | null; outcome: string | null; candidates: {id: string; label: string}[];
-  canAssign: boolean; canInvestigate: boolean; canResolve: boolean; canDismiss: boolean };
+  canAssign: boolean; canInvestigate: boolean; canResolve: boolean; canDismiss: boolean; remediations: { action: string; targetRevision: string }[] };
 const root = '/admin/reports';
 const states = ['Open', 'Assigned', 'Resolved', 'Dismissed'];
 const actions = ['Assign', 'Investigate', 'Resolve', 'Dismiss'];
@@ -19,7 +19,7 @@ export function ReportModerationPage({ actor }: { actor: Actor }) {
   const [queue, setQueue] = useState<Page | null>(null), [detail, setDetail] = useState<Detail | null>(null);
   const [reload, setReload] = useState(0), [selected, setSelected] = useState('');
   const [error, setError] = useState(''), [busy, setBusy] = useState(false);
-  const [action, setAction] = useState('');
+  const [action, setAction] = useState(''), [remediation, setRemediation] = useState('');
   const request = useRef<{ fingerprint: string; key: string } | null>(null);
   const lock = useRef(false), alive = useRef(false);
   const permissions = actor.permissions.join('|');
@@ -40,7 +40,7 @@ export function ReportModerationPage({ actor }: { actor: Actor }) {
     void load(); return () => abort.abort();
   }, [page, stage, actor.id, permissions, reload]);
   useEffect(() => {
-    setDetail(null); setAction('');
+    setDetail(null); setAction(''); setRemediation('');
     if (!selected) return;
     const abort = new AbortController();
     async function load() {
@@ -59,7 +59,9 @@ export function ReportModerationPage({ actor }: { actor: Actor }) {
     const form = new FormData(e.currentTarget);
     const input = { expectedAccountId: actor.id, expectedRevision: detail.item.revision, action,
       reason: String(form.get('reason') ?? '').trim(), outcome: action === 'Resolve' || action === 'Dismiss' ? String(form.get('outcome') ?? '').trim() : null,
-      assigneeId: action === 'Assign' ? String(form.get('assignee') ?? '') : null };
+      assigneeId: action === 'Assign' ? String(form.get('assignee') ?? '') : null,
+      remediation: action === 'Resolve' && remediation ? remediation : null,
+      expectedTargetRevision: action === 'Resolve' && remediation ? detail.remediations.find(x => x.action === remediation)?.targetRevision ?? null : null };
     const fingerprint = JSON.stringify({ id: detail.item.id, ...input });
     if (request.current?.fingerprint !== fingerprint) request.current = { fingerprint, key: crypto.randomUUID() };
     lock.current = true; setBusy(true); setError('');
@@ -79,10 +81,15 @@ export function ReportModerationPage({ actor }: { actor: Actor }) {
       <button disabled={busy || page <= 1} onClick={() => setPage(x => x - 1)}>Trang trước</button><button disabled={busy || page * queue.pageSize >= queue.total} onClick={() => setPage(x => x + 1)}>Trang sau</button></>}
     {detail && <article className="panel"><h3>Hồ sơ {detail.item.id.slice(0,8)}</h3><p>{label[detail.item.stage]}</p>
       {detail.reason && <p className="breakable">Nội dung riêng tư: {detail.reason}</p>}
+      {detail.decisionReason && <p className="breakable">Lý do quyết định: {detail.decisionReason}</p>}
       {detail.outcome && <p className="breakable">Kết quả: {detail.outcome}</p>}
       {allowed.length > 0 && <form onSubmit={e => void submit(e)} key={detail.item.revision}>
-        <label>Thao tác kiểm duyệt<select required value={action} onChange={e => setAction(e.target.value)}><option value="">Chọn thao tác</option>{allowed.map(a => <option key={a} value={a}>{label[a]}</option>)}</select></label>
+        <label>Thao tác kiểm duyệt<select required value={action} onChange={e => { setAction(e.target.value); setRemediation(''); }}><option value="">Chọn thao tác</option>{allowed.map(a => <option key={a} value={a}>{label[a]}</option>)}</select></label>
         {action === 'Assign' && <label>Người xử lý<select required name="assignee"><option value="">Chọn người xử lý</option>{detail.candidates.map(c => <option key={c.id} value={c.id}>{c.label}</option>)}</select></label>}
+        {action === 'Resolve' && detail.remediations.length > 0 && <label>Biện pháp xử lý tranh chấp<select value={remediation} onChange={e => setRemediation(e.target.value)}>
+          <option value="">Không thay đổi tài nguyên</option>
+          {detail.remediations.map(x => <option key={x.action} value={x.action}>{({EndRelationship:'Kết thúc quan hệ hướng dẫn',CloseOffering:'Đóng offering',HideProfile:'Ẩn hồ sơ Teacher',SuspendTeacher:'Đình chỉ Teacher'} as Record<string,string>)[x.action] ?? x.action}</option>)}
+        </select></label>}
         <label>Lý do quyết định<textarea required name="reason" maxLength={2000} /></label>
         {(action === 'Resolve' || action === 'Dismiss') && <label>Kết quả xử lý<textarea required name="outcome" maxLength={2000} /></label>}
         <button disabled={busy || !action}>Xác nhận quyết định</button>

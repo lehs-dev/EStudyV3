@@ -84,7 +84,8 @@ public static class DependencyInjection
         services.AddScoped<IEngagementModerationAuthority>(s => s.GetRequiredService<EngagementModerationAuthority>());
         services.AddScoped<EngagementModerationStore>();
         services.AddScoped<IGovernedModeration, GovernedModeration>();
-        services.AddScoped<IGovernanceMutations, GovernanceMutationStore>();
+        services.AddScoped<GovernanceMutationStore>();
+        services.AddScoped<IGovernanceMutations>(s => s.GetRequiredService<GovernanceMutationStore>());
         services.AddScoped<IGovernanceQueries, GovernanceQueries>();
         services.AddScoped<IGovernedAdminRead, GovernedAdminRead>();
         services.AddScoped<IAdminMfa, AdminMfaService>();

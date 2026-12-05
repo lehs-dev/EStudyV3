@@ -80,6 +80,11 @@ public sealed class LearningRelationship
         EndCore(expected, next, actor, note, actor == LearnerId ? "LearnerEnded" : "TeacherEnded", now);
     }
 
+    // The moderator and private reason are persisted in the assigned report
+    // transaction/audit. Do not disclose private intake text to either party.
+    public void EndForDispute(Guid expected, Guid next, DateTimeOffset now) =>
+        EndCore(expected, next, null, "moderation_dispute", "Revoked", now);
+
     public void Revoke(Guid next, DateTimeOffset now) =>
         EndCore(Revision, next, null, "authorization_changed", "Revoked", now);
 

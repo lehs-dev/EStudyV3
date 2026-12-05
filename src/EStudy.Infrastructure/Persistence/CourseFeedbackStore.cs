@@ -8,6 +8,7 @@ using EStudy.Application.Identity;
 using EStudy.Domain.Common;
 using EStudy.Domain.Content;
 using EStudy.Domain.Governance;
+using EStudy.Domain.Identity;
 using EStudy.Domain.Learning;
 using EStudy.Infrastructure.Identity;
 using Microsoft.EntityFrameworkCore;
@@ -17,6 +18,7 @@ namespace EStudy.Infrastructure.Persistence;
 internal sealed class CourseFeedbackStore(StudyDbContext db, MfaSessionContext session, IIdentityAccess identity,
     LearnerOnboarding learners, CoursePublicationStore publications, StudyDayStore studyDays,
     CourseReviewEligibilityStore eligibility, CourseReviewUseCases reviews, GovernanceAuthority authority,
+    GovernanceMutationStore governance,
     TimeProvider clock) : ICourseFeedback
 {
     private const int PageSize = 20;
@@ -173,9 +175,10 @@ internal sealed class CourseFeedbackStore(StudyDbContext db, MfaSessionContext s
                 if (await EligibleAsync(candidate, report, ct))
                     candidates.Add(new(candidate, candidate == actor.UserId ? "Tôi" : "Moderator " + candidate.ToString("D")[..8]));
         }
+        var remediations = canResolve ? await RemediationsAsync(report, actor, ct) : Array.Empty<DisputeRemediation>();
         await tx.CommitAsync(ct);
         return new(Item(report, actor.UserId), detail ? report.Reason : null, detail ? report.DecisionReason : null,
-            detail ? report.Outcome : null, candidates, canAssign, canInvestigate, canResolve, canDismiss);
+            detail ? report.Outcome : null, candidates, canAssign, canInvestigate, canResolve, canDismiss, remediations);
     }
 
     public async Task<ModerationItem> DecideAsync(Guid id, ModerationInput input, CancellationToken ct)
@@ -194,10 +197,17 @@ internal sealed class CourseFeedbackStore(StudyDbContext db, MfaSessionContext s
         var actor = await authority.RequireAsync(permission, false, true, ct);
         if (!actor.Grants.Contains(Permissions.ReadReports)) throw GovernanceAuthority.Denied();
         Expect(actor.UserId, input.ExpectedAccountId, input.RequestKey);
-        var report = await Scoped(actor.UserId).SingleOrDefaultAsync(r => r.Id == id, ct) ?? throw Missing();
+        if (!await Scoped(actor.UserId).AnyAsync(r => r.Id == id, ct)) throw Missing();
+        var report = await Reports.AsTracking().SingleAsync(r => r.Id == id, ct);
         if (actor.UserId == report.ReporterId || action != ModerationAction.Assign && report.AssigneeId != actor.UserId) throw Missing();
         var decision = Domain(() => ModerationDecision.Create(action, input.ExpectedRevision, input.Reason, input.Outcome, input.AssigneeId));
-        var hash = Hash(new { id, input.ExpectedRevision, action, decision.Reason, decision.Outcome, decision.AssigneeId });
+        if (input.Remediation is not null && (action != ModerationAction.Resolve ||
+            input.Remediation is not ("EndRelationship" or "CloseOffering" or "HideProfile" or "SuspendTeacher") ||
+            !input.ExpectedTargetRevision.HasValue || input.ExpectedTargetRevision == Guid.Empty) ||
+            input.Remediation is null && input.ExpectedTargetRevision.HasValue)
+            throw new UseCaseException(400, "reports.invalid_remediation", "Explicit resolution action and target revision required.");
+        var hash = Hash(new { id, input.ExpectedRevision, action, decision.Reason, decision.Outcome, decision.AssigneeId,
+            input.Remediation, input.ExpectedTargetRevision });
         var replay = await MutationReceipts.AsNoTracking().SingleOrDefaultAsync(r => r.ActorId == actor.UserId && r.RequestKey == input.RequestKey, ct);
         if (replay is not null)
         {
@@ -210,12 +220,89 @@ internal sealed class CourseFeedbackStore(StudyDbContext db, MfaSessionContext s
             throw new UseCaseException(400, "reports.ineligible_assignee", "Assignee is not eligible for this course.");
         var now = clock.GetUtcNow();
         Domain(() => { report.Apply(decision, actor.UserId, Guid.NewGuid(), now); return true; });
+        if (input.Remediation is not null)
+            await RemediateAsync(report, actor, input.Remediation, input.ExpectedTargetRevision!.Value, decision.Reason, now, ct);
         MutationReceipts.Add(new(actor.UserId, input.RequestKey, id, hash, report.Revision, now));
         db.Set<GovernanceAuditLog>().Add(new(actor.UserId, "reports." + action.ToString().ToLowerInvariant(), "Report", id, now,
             report.Revision, new { report.CourseId, kind = report.Kind.ToString(), stage = report.Stage.ToString(), report.AssigneeId, requestKey = input.RequestKey }));
         await db.SaveChangesAsync(ct);
+        if (input.Remediation == "SuspendTeacher") await authority.RequireLastEligibleAsync(ct);
         await tx.CommitAsync(ct);
         return Item(report, actor.UserId);
+    }
+
+    private async Task<DisputeRemediation[]> RemediationsAsync(ReportCase report, CurrentGovernanceActor actor, CancellationToken ct)
+    {
+        if (report.RelationshipId is not Guid rid || report.Kind != ReportTargetKind.GuidedRelationship) return [];
+        var relation = await db.Set<LearningRelationship>().AsNoTracking().SingleOrDefaultAsync(r => r.Id == rid &&
+            r.CourseVersionId == report.TargetVersionId, ct);
+        if (relation is null) return [];
+        var options = new List<DisputeRemediation>();
+        if (relation.EndedAt == null) options.Add(new("EndRelationship", relation.Revision));
+        var offering = await db.Set<TeacherOffering>().AsNoTracking().SingleOrDefaultAsync(o => o.Id == relation.OfferingId &&
+            o.TeacherId == relation.TeacherId && o.CourseId == report.CourseId, ct);
+        if (offering?.IsOpen == true) options.Add(new("CloseOffering", offering.Revision));
+        // Global profile/account changes additionally require the independent
+        // Teacher-wide authority, not merely one course case.
+        if (actor.Scopes.Contains(UserManagementScope.AllTeachers) && actor.Grants.Contains(Permissions.TeacherProfileReview))
+        {
+            var profile = await db.Set<TeacherPublicProfile>().AsNoTracking().SingleOrDefaultAsync(x => x.TeacherId == relation.TeacherId, ct);
+            if (profile is not null && (profile.VisibleEpoch.HasValue || profile.Status == TeacherProfileStatus.Pending))
+                options.Add(new("HideProfile", profile.Revision));
+        }
+        if (actor.Scopes.Contains(UserManagementScope.AllTeachers) && actor.Grants.Contains(Permissions.SuspendUsers))
+        {
+            var state = await db.AccountStates.AsNoTracking().SingleOrDefaultAsync(x => x.UserId == relation.TeacherId &&
+                x.AccountKind == "Teacher" && x.ActivationState == "Active" && !x.IsSuspended, ct);
+            if (state is not null && !(await CurrentIdentityGrants.ReadGovernanceAsync(db, state.UserId, ct)).Contains(Permissions.AdminAccess))
+                options.Add(new("SuspendTeacher", state.Rev));
+        }
+        return options.ToArray();
+    }
+
+    private async Task RemediateAsync(ReportCase report, CurrentGovernanceActor actor, string action, Guid expected,
+        string reason, DateTimeOffset now, CancellationToken ct)
+    {
+        var options = await RemediationsAsync(report, actor, ct);
+        if (!options.Any(x => x.Action == action)) throw Missing();
+        if (!options.Any(x => x.Action == action && x.TargetRevision == expected))
+            throw new UseCaseException(409, "reports.target_changed", "Remediation target changed. Refresh the case.");
+        var relation = await db.Set<LearningRelationship>().AsTracking().SingleAsync(r => r.Id == report.RelationshipId &&
+            r.CourseVersionId == report.TargetVersionId, ct);
+        await studyDays.AcquireAsync(relation.LearnerId, ct);
+        await publications.AcquireAsync(report.CourseId, PublicationLock.Shared, ct);
+        var next = Guid.NewGuid();
+        Guid target; string type;
+        switch (action)
+        {
+            case "EndRelationship":
+                Domain(() => { relation.EndForDispute(expected, next, now); return true; });
+                target = relation.Id; type = "LearningRelationship";
+                break;
+            case "CloseOffering":
+                var offering = await db.Set<TeacherOffering>().AsTracking().SingleAsync(x => x.Id == relation.OfferingId &&
+                    x.CourseId == report.CourseId && x.TeacherId == relation.TeacherId, ct);
+                Domain(() => { offering.Change(expected, next, offering.Capacity, false); return true; });
+                target = offering.Id; type = "TeacherOffering";
+                break;
+            case "HideProfile":
+                var profile = await db.Set<TeacherPublicProfile>().AsTracking().SingleAsync(x => x.TeacherId == relation.TeacherId, ct);
+                Domain(() => { profile.Hide(expected, next); return true; });
+                target = profile.Id; type = "TeacherPublicProfile";
+                break;
+            case "SuspendTeacher":
+                // Do not copy private dispute details into a broadly visible
+                // account field. The exact reason is on the assigned case.
+                var suspension = await governance.StageSuspensionAsync(actor, relation.TeacherId, expected, true,
+                    "Resolved guided dispute " + report.Id.ToString("D"), ct);
+                next = suspension.Revision;
+                target = relation.TeacherId; type = "Account";
+                break;
+            default:
+                throw Missing();
+        }
+        db.Set<GovernanceAuditLog>().Add(new(actor.UserId, "reports.remediation." + action, type, target, now, next,
+            new { reportId = report.Id, report.CourseId, expectedRevision = expected, revision = next }));
     }
 
     private IQueryable<ReportCase> Scoped(Guid moderatorId) => Reports.Where(r =>
@@ -280,7 +367,7 @@ internal sealed class CourseFeedbackStore(StudyDbContext db, MfaSessionContext s
         try { return action(); }
         catch (DomainException ex)
         {
-            throw new UseCaseException(ex.Code is "reports.concurrent_update" or "reports.terminal_state" or "reports.invalid_transition" ? 409 : 400, ex.Code, ex.Message);
+            throw new UseCaseException(ex.Code is "reports.concurrent_update" or "reports.terminal_state" or "reports.invalid_transition" or "guided.relationship_conflict" or "guided.stale_offering" or "teacher_profile.conflict" ? 409 : 400, ex.Code, ex.Message);
         }
     }
     private static UseCaseException Missing() => new(404, "reports.not_found", "Resource unavailable.");

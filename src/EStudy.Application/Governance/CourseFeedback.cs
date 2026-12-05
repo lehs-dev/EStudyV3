@@ -10,10 +10,11 @@ public sealed record ModerationItem(Guid Id, string Kind, Guid CourseId, string 
     Guid Revision, DateTimeOffset CreatedAt, DateTimeOffset? ResolvedAt);
 public sealed record ModerationPage(IReadOnlyList<ModerationItem> Items, int Total, int Page, int PageSize);
 public sealed record ModeratorCandidate(Guid Id, string Label);
+public sealed record DisputeRemediation(string Action, Guid TargetRevision);
 public sealed record ModerationDetail(ModerationItem Item, string? Reason, string? DecisionReason, string? Outcome,
-    IReadOnlyList<ModeratorCandidate> Candidates, bool CanAssign, bool CanInvestigate, bool CanResolve, bool CanDismiss);
+    IReadOnlyList<ModeratorCandidate> Candidates, bool CanAssign, bool CanInvestigate, bool CanResolve, bool CanDismiss, IReadOnlyList<DisputeRemediation> Remediations);
 public sealed record ModerationInput(Guid ExpectedAccountId, Guid RequestKey, Guid ExpectedRevision, string? Action,
-    string? Reason, string? Outcome, Guid? AssigneeId);
+    string? Reason, string? Outcome, Guid? AssigneeId, string? Remediation = null, Guid? ExpectedTargetRevision = null);
 
 public interface ICourseFeedback
 {
