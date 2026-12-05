@@ -95,8 +95,11 @@ def main():
             OR NOT EXISTS (SELECT 1 FROM learning.Enrollments WHERE Id='{enrollment}' AND UserId='{user}'
                 AND CourseVersionId='{version}' AND Status='Active' AND Revision='{revision}')
             THROW 51005, 'Published content or enrollment changed.', 1;
+        IF (SELECT COUNT(*) FROM ops.PolicyVersions)<>1 OR NOT EXISTS (SELECT 1 FROM ops.PolicyVersions
+            WHERE VersionNumber=1 AND PassThreshold=80 AND Status='Active' AND CreatedBy IS NULL AND ApprovedBy IS NULL)
+            THROW 51008, 'Missing explicit scoring baseline or fabricated actor.', 1;
         IF NOT EXISTS (SELECT 1 FROM learning.Sessions WHERE Id='{session}' AND EnrollmentId='{enrollment}' AND LessonId='{lesson}'
-            AND Revision='{revision}' AND Status='Active' AND LessonInstruction='Legacy instruction' AND EffectivePassThreshold=80)
+            AND Revision='{revision}' AND Status='Active' AND LessonInstruction='Legacy instruction' AND EffectivePassThreshold=80 AND ScorePolicyId IS NULL)
             OR NOT EXISTS (SELECT 1 FROM learning.SessionStartRequests WHERE Id='{request_id}' AND SessionId='{session}' AND RequestKey='{request_key}')
             THROW 51006, 'Session or idempotency record changed.', 1;
         """)

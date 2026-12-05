@@ -1213,6 +1213,171 @@ def admin_analytics_acceptance(db,env,database,base,data,tid,username):
     print("PASS UC30 Admin analytics SQL/HTTP/Chromium: committed facts, exact UTC boundaries, no PII, 7/30/custom, scope/MFA/current-grant denial, controlled upgrade rollback and revoke",flush=True)
 
 
+
+def scoring_policy_acceptance(db,base,data,tid,username):
+    from playwright.sync_api import expect,sync_playwright
+    from uc12_dictionary_live import attach_cookies
+    from admin_mfa_acceptance import clone
+    owner_client,owner_login,owner,other,other_login,other_id,_,admin_login,uid,recovery,_=data
+    root="/admin/scoring-policies"
+    teacher=teacher_login(username)
+    guest=m0.Session(URL)
+    guest.request(root,H.UNAUTHORIZED)
+    teacher.request(root,H.FORBIDDEN)
+    admin=fresh(admin_login)
+    admin.request(root,H.FORBIDDEN)
+    verify(admin,uid,start(admin,uid),recovery[8],"recovery")
+    baseline=admin.request(root)["active"]
+    assert baseline["versionNumber"]==1 and baseline["config"]["passThreshold"]==80
+    assert "analytics.read" not in admin.request("/auth/me")["permissions"] # independently revoked
+    common={"expectedAccountId":str(uid),"reason":"Actual versioned scoring acceptance"}
+    config={"policyType":"GlobalScoringThreshold","schemaVersion":1,"config":{"passThreshold":0}}
+    for bad in (config|{"policyType":"XP"},config|{"schemaVersion":2},
+                config|{"config":{"passThreshold":100.000001}},config|{"config":{"passThreshold":1.1234567}},
+                config|{"config":{"passThreshold":80,"unknown":True}},config|{"effectiveAt":"2099-01-01T00:00:00Z"}):
+        admin.post(root+"/drafts",common|bad,H.BAD_REQUEST)
+    teacher.post(root+"/drafts",common|config,H.FORBIDDEN)
+    admin.post(root+"/drafts",common|config|{"expectedAccountId":str(owner)},H.FORBIDDEN)
+
+    path,payload=publish_body(prepare_original(teacher,admin,"P01 global inherited course"))
+    published=admin.post(path,payload)
+    learner,_,_=register_and_confirm(URL)
+    learner.post("/profile/me",m0.profile_input(learner))
+    enrollment=learner.post("/enrollments",{"courseVersionId":published["id"]})
+    start_body={"enrollmentId":enrollment["id"],"lessonId":published["lessons"][0]["id"],
+        "mode":"Study","requestKey":str(uuid4()),"forceNew":False}
+    old=learner.post("/sessions",start_body)
+    assert old["effectivePassThreshold"]==80 and old["thresholdSource"]=="Global" and old["scorePolicyId"]==baseline["id"]
+    draft=clone_version(teacher,published)
+    route="/studio/courses/"+draft["id"]
+    override={"expectedAccountId":str(tid),"revision":draft["revision"],"passThreshold":0}
+    teacher.post(route+"/scoring",override,H.FORBIDDEN)
+    role=admin.post(ROOT+"/roles",{"expectedAccountId":str(uid),"name":"Explicit scoring grant","permissions":["content.scoring.configure"]})
+    account=admin.request(ROOT+"/accounts/"+tid)
+    membership=admin.post(ROOT+"/accounts/"+tid+"/membership",{"expectedAccountId":str(uid),"roleId":role["roleId"],
+        "roleRevision":role["revision"],"expectedEpoch":account["epoch"],"assign":True})
+    assert "content.scoring.configure" in teacher.request("/auth/me")["permissions"]
+    teacher.post(route+"/scoring",override|{"expectedAccountId":str(owner)},H.FORBIDDEN)
+    teacher.post(route+"/scoring",override|{"passThreshold":-1},H.BAD_REQUEST)
+    teacher.post(route+"/scoring",override|{"revision":str(uuid4())},H.CONFLICT)
+    teacher.post("/studio/courses/"+published["id"]+"/scoring",override|{"revision":published["revision"]},H.CONFLICT)
+    foreign=other.request(PART)["teacher"]
+    foreign_teacher=teacher_login(foreign["username"])
+    foreign_teacher.post(route+"/scoring",override|{"expectedAccountId":foreign["teacherId"]},H.FORBIDDEN)
+    with sync_playwright() as playwright:
+        browser=playwright.chromium.launch()
+        ctx=browser.new_context(viewport={"width":1280,"height":900})
+        attach_cookies(ctx,teacher,base)
+        page=ctx.new_page()
+        page.goto(base)
+        page.get_by_role("button",name="Teacher Studio",exact=True).click()
+        pane=page.get_by_role("article").filter(has=page.get_by_role("heading",name=draft["title"],exact=True)).filter(has=page.get_by_label("Ngưỡng đạt khóa học (%)",exact=True))
+        pane.get_by_label("Ngưỡng đạt khóa học (%)",exact=True).fill("0")
+        with page.expect_response(lambda response:response.request.method=="POST" and response.url.endswith(route+"/scoring")) as saved:
+            pane.locator("form").filter(has=page.get_by_label("Ngưỡng đạt khóa học (%)",exact=True)).get_by_role("button",name="Lưu ngưỡng đạt",exact=True).click()
+        assert saved.value.ok
+        draft=saved.value.json()
+        assert draft["passThresholdOverride"]==0
+        ctx.close()
+        browser.close()
+    lid=draft["lessons"][0]["id"]
+    draft=teacher.post(route+"/lessons/"+lid+"/scoring",override|{"revision":draft["revision"],"passThreshold":100})
+    assert draft["lessons"][0]["passThresholdOverride"]==100
+    draft=teacher.post(route+"/lessons",{"revision":draft["revision"],"title":"Course inherited lesson","instruction":"Course threshold fixture"})
+    course_lesson=next(x for x in draft["lessons"] if x["id"]!=lid)
+    second=route+"/lessons/"+course_lesson["id"]
+    draft=teacher.post(second+"/instruction-blocks",{"revision":draft["revision"],"text":"Acknowledge rule.","requiresAcknowledgment":True})
+    draft=teacher.post(second+"/exercises",{"revision":draft["revision"],"type":"typing","prompt":{"prompt":"Type the example."},
+        "answer":{"expected":"Correct answer."},"maxPoints":1,"required":True})
+    path,payload=publish_body(approve_version(teacher,admin,draft),published["id"])
+    successor=admin.post(path,payload)
+    assert successor["passThresholdOverride"]==0 and successor["lessons"][0]["passThresholdOverride"]==100
+    e=learner.post("/enrollments",{"courseVersionId":successor["id"]})
+    lesson=start_lesson(learner,e["id"],successor)
+    course=learner.post("/sessions",{"enrollmentId":e["id"],"lessonId":course_lesson["id"],"mode":"Study","requestKey":str(uuid4()),"forceNew":False})
+    assert lesson["thresholdSource"]=="Lesson" and lesson["effectivePassThreshold"]==100
+    assert course["thresholdSource"]=="Course" and course["effectivePassThreshold"]==0
+    assert lesson["scorePolicyId"]==course["scorePolicyId"]==baseline["id"]
+
+    # Create/approve two candidates, verify immutable payload and exact revision.
+    candidate=admin.post(root+"/drafts",common|config)
+    other_candidate=admin.post(root+"/drafts",common|config|{"config":{"passThreshold":0}})
+    def approve(p):
+        return admin.post(root+"/"+p["id"]+"/approve",common|{"revision":p["revision"]})
+    approved=approve(candidate)
+    approved_other=approve(other_candidate)
+    admin.post(root+"/"+approved["id"]+"/edit",common|config|{"revision":approved["revision"]},H.CONFLICT)
+    def activate(p):
+        return common|{"revision":p["revision"],"expectedActiveId":baseline["id"],"expectedActiveRevision":baseline["revision"]}
+    db("ALTER TABLE governance.AuditLogs WITH NOCHECK ADD CONSTRAINT CK_ScoringActivationTest CHECK (Action <> 'policy.scoring.activate');")
+    try:
+        admin.post(root+"/"+approved["id"]+"/activate",activate(approved),H.INTERNAL_SERVER_ERROR)
+        assert admin.request(root)["active"]==baseline
+    finally:
+        db("ALTER TABLE governance.AuditLogs DROP CONSTRAINT CK_ScoringActivationTest;")
+    # Race distinct approved rows against the same active revision.
+    from threading import Barrier
+    barrier=Barrier(2)
+    def race(p):
+        client=clone(admin)
+        token=client.csrf()
+        barrier.wait(timeout=15)
+        return client.request(root+"/"+p["id"]+"/activate",(H.OK,H.CONFLICT),activate(p),token)
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        outcomes=list(pool.map(race,[approved,approved_other]))
+    assert sum(x.get("status")=="Active" for x in outcomes)==1,outcomes
+    active=admin.request(root)["active"]
+    assert active["config"]["passThreshold"]==0 and active["id"]!=baseline["id"]
+    db(f"""IF (SELECT COUNT(*) FROM ops.PolicyVersions WHERE Status='Active')<>1
+      OR NOT EXISTS(SELECT 1 FROM ops.PolicyVersions WHERE Id='{UUID(baseline["id"])}' AND Status='Retired')
+      OR (SELECT COUNT(*) FROM governance.AuditLogs WHERE Action='policy.scoring.activate')<>1
+      THROW 51000,'Policy race/audit not atomic',1;""")
+    replay=learner.post("/sessions",start_body)
+    assert replay["id"]==old["id"] and replay["scorePolicyId"]==baseline["id"] and replay["effectivePassThreshold"]==80
+    def wrong(client,state,expected):
+        target="/sessions/"+state["id"]
+        instruction,=[x for x in state["activities"] if x["type"]=="Instruction" and x["required"]]
+        exercise,=[x for x in state["activities"] if x["type"]=="Exercise"]
+        ack=client.post(target+"/instructions/"+instruction["blockId"]+"/acknowledge",{"revision":state["revision"],"requestKey":str(uuid4())})
+        answer=client.post(target+"/answers",{"revision":ack["revision"],"exerciseId":exercise["exerciseId"],"requestKey":str(uuid4()),"answer":{"text":"Wrong fixture"}})
+        assert not answer["correct"]
+        result=client.post(target+"/complete",{"revision":answer["revision"],"requestKey":str(uuid4())})
+        assert result["passed"] is expected and result["effectivePassThreshold"]==state["effectivePassThreshold"]
+        return result
+    old_result=wrong(learner,replay,False)
+    wrong(learner,lesson,False)
+    wrong(learner,course,True)
+    retake=learner.post("/sessions",start_body|{"requestKey":str(uuid4()),"forceNew":True})
+    assert retake["scorePolicyId"]==active["id"] and retake["effectivePassThreshold"]==0
+    wrong(learner,retake,True)
+    assert learner.request("/sessions/"+old["id"]+"/result")==old_result
+    db(f"""IF NOT EXISTS(SELECT 1 FROM learning.Sessions WHERE Id='{UUID(old["id"])}' AND ScorePolicyId='{UUID(baseline["id"])}' AND EffectivePassThreshold=80)
+      OR NOT EXISTS(SELECT 1 FROM learning.Sessions WHERE Id='{UUID(retake["id"])}' AND ScorePolicyId='{UUID(active["id"])}' AND EffectivePassThreshold=0)
+      THROW 51000,'Pinned scoring provenance changed',1;""")
+    with sync_playwright() as playwright:
+        browser=playwright.chromium.launch()
+        ctx=browser.new_context(viewport={"width":390,"height":900})
+        attach_cookies(ctx,admin,base)
+        page=ctx.new_page()
+        page.goto(base)
+        page.get_by_role("button",name="Admin · Chính sách điểm đạt",exact=True).click()
+        pane=page.get_by_role("region",name="Chính sách điểm đạt",exact=True)
+        expect(pane.get_by_role("status")).to_have_text(f'Đang hoạt động: v{active["versionNumber"]} · 0%')
+        pane.get_by_label("Ngưỡng toàn hệ thống (%)",exact=True).fill("79.123456")
+        pane.get_by_label("Lý do thay đổi",exact=True).fill("Actual Admin draft UI")
+        with page.expect_response(lambda response:response.request.method=="POST" and response.url.endswith(root+"/drafts")) as created:
+            pane.get_by_role("button",name="Tạo bản nháp",exact=True).click()
+        assert created.value.ok and created.value.json()["config"]["passThreshold"]==79.123456
+        assert page.evaluate("document.documentElement.scrollWidth <= window.innerWidth + 1")
+        ctx.close()
+        browser.close()
+    account=admin.request(ROOT+"/accounts/"+tid)
+    admin.post(ROOT+"/accounts/"+tid+"/membership",{"expectedAccountId":str(uid),"roleId":role["roleId"],
+        "roleRevision":membership["roleRevision"],"expectedEpoch":account["epoch"],"assign":False})
+    teacher.post(route+"/scoring",override|{"revision":successor["revision"]},H.FORBIDDEN)
+    print("PASS UC30 P01 SQL/HTTP/Chromium: version lifecycle, exact schema, concurrency/audit rollback, independent grants, actual Studio overrides, pinned replay/completion and unchanged old result",flush=True)
+
+
 def main():
     parser=argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--sql-container",required=True)
@@ -1283,8 +1448,18 @@ def main():
             course_assignment_acceptance(db,env,args.database,args.browser_base,data,tid,username)
         with m0.run_api(URL,env):
             teacher_analytics_acceptance(db,env,args.database,args.browser_base,data,tid,username)
+        db("ALTER TABLE governance.AuditLogs WITH NOCHECK ADD CONSTRAINT CK_ScoringUpgradeTest CHECK (Action <> 'identity.bootstrap.upgrade.p01.scoring.v1');")
+        try:
+            upgrade(env,args.database,"p01-scoring/v1",ok=False)
+            db("IF EXISTS (SELECT 1 FROM [identity].GovernedRoleGrants WHERE PermissionCode='content.scoring.configure') THROW 51000,'Partial scoring activation',1;")
+        finally:
+            db("ALTER TABLE governance.AuditLogs DROP CONSTRAINT CK_ScoringUpgradeTest;")
+        upgrade(env,args.database,"p01-scoring/v1")
+        upgrade(env,args.database,"p01-scoring/v1")
         with m0.run_api(URL,env):
             admin_analytics_acceptance(db,env,args.database,args.browser_base,data,tid,username)
+        with m0.run_api(URL,env):
+            scoring_policy_acceptance(db,args.browser_base,data,tid,username)
 
 if __name__=="__main__":
     main()
