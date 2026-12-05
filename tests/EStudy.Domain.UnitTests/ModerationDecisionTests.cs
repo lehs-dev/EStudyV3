@@ -10,8 +10,6 @@ public sealed class ModerationDecisionTests
     [InlineData(ModerationStage.Assigned, ModerationAction.Assign, ModerationStage.Assigned)]
     [InlineData(ModerationStage.Assigned, ModerationAction.Investigate, ModerationStage.Assigned)]
     [InlineData(ModerationStage.Assigned, ModerationAction.Resolve, ModerationStage.Resolved)]
-    [InlineData(ModerationStage.Assigned, ModerationAction.Resolve, ModerationStage.Resolved)]
-    [InlineData(ModerationStage.Assigned, ModerationAction.Dismiss, ModerationStage.Dismissed)]
     [InlineData(ModerationStage.Assigned, ModerationAction.Dismiss, ModerationStage.Dismissed)]
     public void AllowedTransitions(ModerationStage from, ModerationAction action, ModerationStage to)
     {
@@ -40,8 +38,6 @@ public sealed class ModerationDecisionTests
     [Theory]
     [InlineData(ModerationStage.Open, ModerationAction.Investigate)]
     [InlineData(ModerationStage.Open, ModerationAction.Resolve)]
-    [InlineData(ModerationStage.Assigned, ModerationAction.Assign)]
-    [InlineData(ModerationStage.Assigned, ModerationAction.Investigate)]
     public void InvalidTransitionsAreRejected(ModerationStage stage, ModerationAction action)
     {
         var decision = Decision(action);
