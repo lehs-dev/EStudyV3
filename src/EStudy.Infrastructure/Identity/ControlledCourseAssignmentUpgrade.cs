@@ -14,6 +14,8 @@ internal static class ControlledCourseAssignmentUpgrade
     internal const string Version = "course-assignment/v1";
     internal const string AnalyticsVersion = "uc25/v1";
     internal const string AdminAnalyticsVersion = "uc30-analytics/v1";
+    internal const string ScoringVersion = "p01-scoring/v1";
+    internal const string ScoringAction = "identity.bootstrap.upgrade.p01.scoring.v1";
     internal const string AdminAnalyticsAction = "identity.bootstrap.upgrade.uc30.analytics.v1";
     private const string AssignmentAction = "identity.bootstrap.upgrade.course-assignment.v1";
     internal const string AnalyticsAction = "identity.bootstrap.upgrade.uc25.v1";
@@ -24,6 +26,7 @@ internal static class ControlledCourseAssignmentUpgrade
             Version => (AssignmentAction, Permissions.AssignTeachers),
             AnalyticsVersion => (AnalyticsAction, Permissions.ReadTeacherAnalytics),
             AdminAnalyticsVersion => (AdminAnalyticsAction, Permissions.ReadAnalytics),
+            ScoringVersion => (ScoringAction, Permissions.ConfigureScoring),
             _ => throw Invalid()
         };
         using var scope = services.CreateScope();
@@ -49,6 +52,7 @@ internal static class ControlledCourseAssignmentUpgrade
         if (await audits.AnyAsync(a => a.Action == AssignmentAction, ct)) original.Add(Permissions.AssignTeachers);
         if (await audits.AnyAsync(a => a.Action == AnalyticsAction, ct)) original.Add(Permissions.ReadTeacherAnalytics);
         if (await audits.AnyAsync(a => a.Action == AdminAnalyticsAction, ct)) original.Add(Permissions.ReadAnalytics);
+        if (await audits.AnyAsync(a => a.Action == ScoringAction, ct)) original.Add(Permissions.ConfigureScoring);
         var normalizer = sp.GetRequiredService<ILookupNormalizer>();
         var role = await db.Roles.SingleOrDefaultAsync(r => r.Id == roleId && r.NormalizedName == normalizer.NormalizeName("ControlledInitialAdministrator"), ct) ?? throw Invalid();
         if (!await db.Set<RoleGovernanceState>().AnyAsync(s => s.RoleId == roleId && s.ArchivedAt == null, ct) ||

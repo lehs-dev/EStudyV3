@@ -9,10 +9,10 @@ namespace EStudy.Application.Content;
 public sealed record ExerciseDto(Guid Id, string Type, string EvaluatorVersion, JsonElement Answer, string? Feedback, bool Required, int MaxPoints, string? Hint = null);
 public sealed record ContentBlockDto(Guid Id, string Type, int Position, string SchemaVersion, JsonElement Payload,
     ExerciseDto? Exercise, bool RequiresAcknowledgment = false);
-public sealed record LessonDto(Guid Id, Guid SectionId, string Title, int Position, IReadOnlyList<ContentBlockDto> Blocks);
+public sealed record LessonDto(Guid Id, Guid SectionId, string Title, int Position, IReadOnlyList<ContentBlockDto> Blocks, decimal? PassThresholdOverride = null);
 public sealed record SectionDto(Guid Id, string Title, string? Objective, int Position, bool IsDefault, IReadOnlyList<LessonDto> Lessons);
 public sealed record TopicDto(string Slug, string Name);
-public sealed record CourseDto(Guid Id, Guid CourseId, string Title, string Level, string Status, Guid Revision, string? ReviewNote, IReadOnlyList<LessonDto> Lessons, string? Summary = null, string? Objective = null, IReadOnlyList<TopicDto>? Topics = null, IReadOnlyList<SectionDto>? Sections = null, int VersionNumber = 1, Guid? BasedOnVersionId = null);
+public sealed record CourseDto(Guid Id, Guid CourseId, string Title, string Level, string Status, Guid Revision, string? ReviewNote, IReadOnlyList<LessonDto> Lessons, string? Summary = null, string? Objective = null, IReadOnlyList<TopicDto>? Topics = null, IReadOnlyList<SectionDto>? Sections = null, int VersionNumber = 1, Guid? BasedOnVersionId = null, decimal? PassThresholdOverride = null);
 public sealed record CatalogItem(Guid Id, string Title, string Level, DateTimeOffset? PublishedAt);
 public sealed record CatalogFilter(ProficiencyLevel? Level, string? Search, int Page, string? TopicSlug = null);
 public sealed record CatalogPage(IReadOnlyList<CatalogItem> Items, int Total, int Page, int PageSize, int TotalPages);
@@ -298,6 +298,15 @@ public sealed class CourseUseCases(ICourseRepository repository, ICourseQueries 
     private Task<CourseDto> MutateAsync(Actor actor, Guid id, Guid revision, string permission, bool ownerOnly, Action<CourseVersion> change, CancellationToken ct, bool reorderCommit = false) =>
         security.ExecuteAsync(actor, permission, current => MutateCoreAsync(current, id, revision, permission, ownerOnly, change, ct, reorderCommit), ct);
 
+    public Task<CourseDto> ConfigureScoringAsync(Actor actor, Guid id, Guid? lessonId, Guid expectedAccountId, Guid revision, decimal? threshold, CancellationToken ct) =>
+        security.ExecuteAsync(actor, Permissions.Create, current =>
+        {
+            if (current.Id != expectedAccountId || current.AccountKind != "Teacher" || current.Has(Permissions.AdminAccess) || !current.Has(Permissions.ConfigureScoring))
+                throw new UseCaseException(403, "access.denied", "Current Teacher scoring authority is required.");
+            return MutateCoreAsync(current, id, revision, Permissions.ConfigureScoring, true,
+                course => course.ConfigurePassThreshold(lessonId, threshold, Guid.NewGuid()), ct);
+        }, ct);
+
     private async Task<CourseDto> MutateCoreAsync(Actor actor, Guid id, Guid revision, string permission, bool ownerOnly, Action<CourseVersion> change, CancellationToken ct, bool reorderCommit = false)
     {
         if (ownerOnly) Require(actor, permission); else RequireAdmin(actor, permission);
@@ -317,7 +326,7 @@ public sealed class CourseUseCases(ICourseRepository repository, ICourseQueries 
             var status = ex.Code switch
             {
                 "content.not_found" => 404,
-                "content.invalid_exercise" or "content.invalid_block" => 400,
+                "content.invalid_exercise" or "content.invalid_block" or "content.invalid_threshold" => 400,
                 _ => 409
             };
             throw new UseCaseException(status, ex.Code, ex.Message);
@@ -338,11 +347,11 @@ public sealed class CourseUseCases(ICourseRepository repository, ICourseQueries 
     private static LessonDto ToLessonDto(Lesson l) => new(l.Id, l.SectionId, l.Title, l.Position,
         l.Blocks.OrderBy(b => b.Position).Select(b => new ContentBlockDto(b.Id, b.Type.ToString(), b.Position, b.SchemaVersion, Json(b.Payload),
             b.Exercise is null ? null : new ExerciseDto(b.Exercise.Id, b.SchemaVersion.Split('/')[0], b.Exercise.EvaluatorVersion,
-                Json(b.Exercise.AnswerJson), b.Exercise.Feedback, b.Exercise.Required, b.Exercise.MaxPoints, b.Exercise.Hint), b.RequiresAcknowledgment)).ToArray());
+                Json(b.Exercise.AnswerJson), b.Exercise.Feedback, b.Exercise.Required, b.Exercise.MaxPoints, b.Exercise.Hint), b.RequiresAcknowledgment)).ToArray(), l.PassThresholdOverride);
     private static JsonElement Json(string json) => JsonDocument.Parse(json).RootElement.Clone();
     public static CourseDto ToDto(CourseVersion c) => new(c.Id, c.CourseId, c.Title, c.Level.ToString(), c.Status.ToString(), c.Revision, c.ReviewNote,
         c.Sections.OrderBy(s => s.Position).SelectMany(s => s.Lessons.OrderBy(l => l.Position)).Select(ToLessonDto).ToArray(),
         c.Summary, c.Objective, c.Topics.OrderBy(t => t.Slug).Select(t => new TopicDto(t.Slug, t.Name)).ToArray(),
         c.Sections.OrderBy(s => s.Position).Select(s => new SectionDto(s.Id, s.Title, s.Objective, s.Position, s.IsDefault,
-            s.Lessons.OrderBy(l => l.Position).Select(ToLessonDto).ToArray())).ToArray(), c.Number, c.BasedOnVersionId);
+            s.Lessons.OrderBy(l => l.Position).Select(ToLessonDto).ToArray())).ToArray(), c.Number, c.BasedOnVersionId, c.PassThresholdOverride);
 }

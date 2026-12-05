@@ -453,6 +453,16 @@ studio.AddEndpointFilter(async (context, next) =>
 studio.MapGet("", async (ClaimsPrincipal user, IIdentityAccess identity, CourseUseCases useCases, CancellationToken ct) => await useCases.OwnAsync(await GetActor(user, identity, ct), ct));
 studio.MapPost("", async (CreateCourse input, ClaimsPrincipal user, IIdentityAccess identity, CourseUseCases useCases, CancellationToken ct) =>
     Results.Ok(await useCases.CreateAsync(await GetActor(user, identity, ct), input.Title, input.Level, ct, input.Summary, input.Objective, input.Topics)));
+studio.MapPost("/{id:guid}/scoring", async (Guid id, JsonElement input, ClaimsPrincipal user, IIdentityAccess identity, CourseUseCases useCases, CancellationToken ct) =>
+{
+    var command = ScoringPolicyInput.ParseOverride(input);
+    return await useCases.ConfigureScoringAsync(await GetActor(user, identity, ct), id, null, command.AccountId, command.Revision, command.Threshold, ct);
+});
+studio.MapPost("/{id:guid}/lessons/{lessonId:guid}/scoring", async (Guid id, Guid lessonId, JsonElement input, ClaimsPrincipal user, IIdentityAccess identity, CourseUseCases useCases, CancellationToken ct) =>
+{
+    var command = ScoringPolicyInput.ParseOverride(input);
+    return await useCases.ConfigureScoringAsync(await GetActor(user, identity, ct), id, lessonId, command.AccountId, command.Revision, command.Threshold, ct);
+});
 studio.MapPost("/{id:guid}/clone", async (Guid id, RevisionInput input, ClaimsPrincipal user, IIdentityAccess identity, CourseUseCases useCases, CancellationToken ct) =>
     Results.Json(await useCases.CloneAsync(await GetActor(user, identity, ct), id, input.Revision, ct), statusCode: StatusCodes.Status201Created));
 studio.MapPost("/{id:guid}/lessons", async (Guid id, AddLesson input, ClaimsPrincipal user, IIdentityAccess identity, CourseUseCases useCases, CancellationToken ct) =>
@@ -498,6 +508,7 @@ CourseFeedbackEndpoints.Map(api);
 TeacherCourseScopeEndpoints.Map(api);
 TeacherAnalyticsEndpoints.Map(api);
 AdminAnalyticsEndpoints.Map(api);
+ScoringPolicyEndpoints.Map(api);
 var admin = api.MapGroup("/admin/courses").RequireAuthorization();
 admin.MapGet("/published", async (int? page, HttpContext http, ClaimsPrincipal user, IIdentityAccess identity, CourseTakedownUseCases useCases, IGovernedAdminRead read, CancellationToken ct) =>
 {
