@@ -165,9 +165,126 @@ function ScopedProgressPanel({ accountId, relationshipId, onClose }: { accountId
   </section>;
 }
 
-export function GuidedRelationships({ accountId, teacher, showProgress = false, onStart }: { accountId: string; teacher: boolean; showProgress?: boolean; onStart?: (enrollment: string, lesson: string) => void }) {
+type Assignment = { id: string; relationshipId: string; lessonId: string; lessonTitle: string; instructions: string;
+  assignedAt: string; dueAt: string | null; requirePass: boolean; revision: string; previousAssignmentId: string | null;
+  status: 'Pending' | 'Overdue' | 'Completed' | 'Late' | 'Cancelled' | 'Unavailable'; completedAt: string | null;
+  completionSessionId: string | null; cancelledAt: string | null; cancelReason: string | null; feedback: string | null; feedbackAt: string | null; available: boolean };
+const assignmentLabels: Record<Assignment['status'], string> = { Pending: 'Chưa hoàn thành', Overdue: 'Quá hạn', Completed: 'Đã hoàn thành',
+  Late: 'Hoàn thành muộn', Cancelled: 'Đã hủy', Unavailable: 'Không khả dụng' };
+
+function AssignmentPanel({ accountId, relationship, teacher, timeZone, onStart }: {
+  accountId: string; relationship: Relationship; teacher: boolean; timeZone?: string; onStart?: (enrollment: string, lesson: string) => void;
+}) {
+  const path = (teacher ? '/teacher/guidance/relationships/' : '/guided/relationships/') + relationship.id + '/assignments';
+  const [page, setPage] = useState(1);
+  const [data, setData] = useState<Page<Assignment> | null>(null);
+  const [refresh, setRefresh] = useState(0);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+  const request = useRef<{ fingerprint: string; id: string } | null>(null);
+  const lifetime = useRef(false);
+  const lock = useRef(false);
+  const zone = timeZone ?? Intl.DateTimeFormat().resolvedOptions().timeZone;
+  function date(value: string | null) {
+    return value ? new Date(value).toLocaleString('vi-VN', { timeZone: zone }) : 'Không đặt hạn';
+  }
+  useEffect(() => { lifetime.current = true; return () => { lifetime.current = false; }; }, []);
+  useEffect(() => {
+    const controller = new AbortController(); setData(null); setError('');
+    async function load() {
+      try {
+        const result = await api<Page<Assignment>>(path + '?page=' + page, undefined, controller.signal);
+        const actor = await api<Actor>('/auth/me', undefined, controller.signal);
+        if (controller.signal.aborted) return;
+        if (actor.id !== accountId || (teacher && (!actor.permissions.includes('teachers.assignments.manage-scoped') ||
+            !actor.permissions.includes('teachers.relationships.manage-own'))) || result.items.some(a => a.relationshipId !== relationship.id)) {
+          setError('Tài khoản hoặc quyền đã thay đổi.'); return;
+        }
+        setData(result);
+      } catch (e) { if (!controller.signal.aborted) setError(errorText(e)); }
+    }
+    void load();
+    return () => controller.abort();
+  }, [path, accountId, relationship.id, teacher, page, refresh]);
+
+  async function perform(action: () => Promise<unknown>) {
+    if (lock.current) return;
+    lock.current = true; setBusy(true); setError('');
+    try {
+      await action();
+      if (lifetime.current) { request.current = null; setData(null); setRefresh(n => n + 1); }
+    } catch (e) { if (lifetime.current) { setData(null); setError(errorText(e)); } }
+    finally { lock.current = false; if (lifetime.current) setBusy(false); }
+  }
+  function create(event: FormEvent<HTMLFormElement>, previous?: Assignment) {
+    event.preventDefault();
+    const d = new FormData(event.currentTarget);
+    const raw = String(d.get('dueAt') ?? '');
+    const due = raw ? new Date(raw) : null;
+    if (due && !Number.isFinite(due.getTime())) { setError('Hạn không hợp lệ.'); return; }
+    const input = { expectedAccountId: accountId, expectedRelationshipRevision: relationship.revision,
+      lessonId: previous?.lessonId ?? String(d.get('lessonId') ?? ''), instructions: String(d.get('instructions') ?? '').trim(),
+      dueAt: due?.toISOString() ?? null, requirePass: d.get('requirePass') === 'on',
+      previousAssignmentId: previous?.id ?? null, expectedPreviousRevision: previous?.revision ?? null };
+    const fingerprint = JSON.stringify(input);
+    if (request.current?.fingerprint !== fingerprint) request.current = { fingerprint, id: crypto.randomUUID() };
+    const requestId = request.current.id;
+    void perform(() => api(path, { ...input, requestId }));
+  }
+  function change(event: FormEvent<HTMLFormElement>, item: Assignment, feedback: boolean) {
+    event.preventDefault();
+    const d = new FormData(event.currentTarget);
+    void perform(() => api(path + '/' + item.id + (feedback ? '/feedback' : '/cancel'),
+      { expectedAccountId: accountId, expectedRevision: item.revision, text: String(d.get('text') ?? '') }));
+  }
+  function createForm(previous?: Assignment) {
+    return <form onSubmit={e => create(e, previous)}>
+      {!previous && <label>Bài học giao<select name="lessonId" required>{relationship.lessons.map(l => <option key={l.id} value={l.id}>{l.title}</option>)}</select></label>}
+      <label>Hướng dẫn bài giao<textarea name="instructions" required maxLength={2000} /></label>
+      <label>Hạn bài giao ({zone})<input name="dueAt" type="datetime-local" /></label>
+      <label><input name="requirePass" type="checkbox" /> Yêu cầu đạt điểm (chỉ bài có chấm điểm)</label>
+      <button disabled={busy}>{previous ? 'Giao lại bài' : 'Giao bài'}</button>
+    </form>;
+  }
+  return <section className="panel" aria-label={teacher ? 'Quản lý bài giao' : 'Thông báo bài được giao'}>
+    <h4>{teacher ? 'Quản lý bài giao' : 'Thông báo bài được giao'}</h4>
+    <button className="secondary" disabled={busy} onClick={() => { setData(null); setRefresh(x => x + 1); }}>Tải lại bài giao</button>
+    {error && <p role="alert">{error}</p>}
+    {!data && !error && <p role="status">Đang tải bài giao...</p>}
+    {data && <>
+      {teacher && relationship.status === 'Active' && relationship.lessons.length > 0 && page === 1 && createForm()}
+      {data.total === 0 && <p>Chưa có bài được giao.</p>}
+      {data.items.map(item => <div className="panel" key={item.revision}>
+        <h5>{item.lessonTitle} · {assignmentLabels[item.status]}</h5>
+        <p className="breakable">{item.instructions}</p>
+        <p>Đã giao: {date(item.assignedAt)} · Hạn: {date(item.dueAt)} · {item.requirePass ? 'Cần đạt điểm' : 'Cần hoàn thành'}</p>
+        {item.completedAt && <p>Hoàn thành: {date(item.completedAt)}</p>}
+        {item.cancelReason && <p>Lý do hủy: {item.cancelReason}</p>}
+        {item.feedback && <p>Nhận xét gia sư: {item.feedback}</p>}
+        {!teacher && item.available && (item.status === 'Pending' || item.status === 'Overdue') && <>
+          <p>Chỉ phiên bắt đầu sau lúc giao mới được tính. Nếu có phiên cũ, hoàn thành hoặc chủ động bắt đầu lại bằng công cụ học chung.</p>
+          <button disabled={busy} onClick={() => onStart?.(relationship.enrollmentId, item.lessonId)}>Học bài được giao</button>
+        </>}
+        {teacher && item.available && (item.status === 'Pending' || item.status === 'Overdue') &&
+          <form onSubmit={e => change(e, item, false)}><label>Lý do hủy bài giao<textarea name="text" maxLength={500} /></label>
+            <button disabled={busy}>Hủy bài giao (giữ lịch sử)</button></form>}
+        {teacher && item.available && (item.status === 'Completed' || item.status === 'Late') &&
+          <form onSubmit={e => change(e, item, true)}><label>Nhận xét bài giao<textarea name="text" required maxLength={1000} defaultValue={item.feedback ?? ''} /></label>
+            <button disabled={busy}>Lưu nhận xét</button></form>}
+        {teacher && item.status === 'Cancelled' && !data.items.some(x => x.previousAssignmentId === item.id) && createForm(item)}
+      </div>)}
+      <button disabled={busy || page <= 1} onClick={() => setPage(x => x - 1)}>Trang bài giao trước</button>
+      <button disabled={busy || page * data.pageSize >= data.total} onClick={() => setPage(x => x + 1)}>Trang bài giao sau</button>
+    </>}
+  </section>;
+}
+
+export function GuidedRelationships({ accountId, teacher, showProgress = false, showAssignments = false, timeZone, onStart }: {
+  accountId: string; teacher: boolean; showProgress?: boolean; showAssignments?: boolean; timeZone?: string; onStart?: (enrollment: string, lesson: string) => void;
+}) {
   const path = teacher ? '/teacher/guidance/relationships' : '/guided/relationships';
   const [selectedProgress, setSelectedProgress] = useState<string | null>(null);
+  const [selectedAssignments, setSelectedAssignments] = useState<string | null>(null);
   const [data, setData] = useState<Page<Relationship> | null>(null);
   const [page, setPage] = useState(1);
   const [error, setError] = useState('');
@@ -180,11 +297,11 @@ export function GuidedRelationships({ accountId, teacher, showProgress = false, 
     return () => { active = false; };
   }, [path, accountId, page, refresh]);
   useEffect(() => {
-    const revalidate = () => { setSelectedProgress(null); setData(null); setRefresh(x => x + 1); };
+    const revalidate = () => { setSelectedProgress(null); setSelectedAssignments(null); setData(null); setRefresh(x => x + 1); };
     window.addEventListener("focus", revalidate);
     return () => window.removeEventListener("focus", revalidate);
   }, [accountId]);
-  useEffect(() => { setSelectedProgress(null); }, [accountId, showProgress, page, refresh]);
+  useEffect(() => { setSelectedProgress(null); setSelectedAssignments(null); }, [accountId, showProgress, showAssignments, page, refresh]);
   async function end(event: FormEvent<HTMLFormElement>, item: Relationship) {
     event.preventDefault(); const d = new FormData(event.currentTarget); setSelectedProgress(null); setBusy(true); setError('');
     try {
@@ -204,6 +321,9 @@ export function GuidedRelationships({ accountId, teacher, showProgress = false, 
         {teacher && showProgress && item.status === 'Active' && <button className="secondary" onClick={() => setSelectedProgress(item.id)}>Xem tiến độ</button>}
         {teacher && showProgress && selectedProgress === item.id && item.status === 'Active' &&
           <ScopedProgressPanel key={accountId + ':' + item.id} accountId={accountId} relationshipId={item.id} onClose={() => setSelectedProgress(null)} />}
+        {teacher && showAssignments && item.status === 'Active' && <button className="secondary" onClick={() => setSelectedAssignments(x => x === item.id ? null : item.id)}>Quản lý bài giao</button>}
+        {((teacher && showAssignments && selectedAssignments === item.id && item.status === 'Active') || !teacher) &&
+          <AssignmentPanel key={accountId + ':' + item.id} accountId={accountId} relationship={item} teacher={teacher} timeZone={timeZone} onStart={onStart} />}
         {item.status === 'Active' && <form onSubmit={e => void end(e,item)}>{teacher && <label>Lý do kết thúc<textarea name="reason" required maxLength={1000} /></label>}
           <button disabled={busy}>Kết thúc hướng dẫn</button></form>}
       </article>)}

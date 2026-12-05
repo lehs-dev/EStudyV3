@@ -311,7 +311,7 @@ internal sealed class TeacherGuidanceStore(StudyDbContext db, MfaSessionContext 
         var query = Assignments.AsNoTracking().Where(a => a.RelationshipId == relation.Id);
         var total = await query.CountAsync(ct);
         var rows = await query.OrderByDescending(a => a.AssignedAt).ThenBy(a => a.Id).Skip((page - 1) * Size).Take(Size).ToArrayAsync(ct);
-        var views = await AssignmentViewsAsync(relation, rows, ct);
+        var views = await AssignmentViewsAsync(relation, rows, teacher, ct);
         await tx.CommitAsync(ct);
         return new(views, total, page, Size);
     }
@@ -334,7 +334,7 @@ internal sealed class TeacherGuidanceStore(StudyDbContext db, MfaSessionContext 
         {
             if (!replay.MatchesRequest(relation.Id, input.ExpectedRelationshipRevision, input.LessonId, input.Instructions,
                 input.DueAt, input.RequirePass, input.PreviousAssignmentId)) throw Conflict("guided.request_conflict");
-            var result = (await AssignmentViewsAsync(relation, [replay], ct))[0];
+            var result = (await AssignmentViewsAsync(relation, [replay], true, ct))[0];
             await tx.CommitAsync(ct);
             return result;
         }
@@ -352,7 +352,7 @@ internal sealed class TeacherGuidanceStore(StudyDbContext db, MfaSessionContext 
         Audit(actor.Id, "teachers.assignment.create", "TeacherAssignment", assignment.Id, assignment.Revision,
             new { relationshipId, lessonId = assignment.LessonId, previousAssignmentId = assignment.PreviousAssignmentId, requirePass = assignment.RequirePass });
         await SaveAsync(ct);
-        var view = (await AssignmentViewsAsync(relation, [assignment], ct))[0];
+        var view = (await AssignmentViewsAsync(relation, [assignment], true, ct))[0];
         await tx.CommitAsync(ct);
         return view;
     }
@@ -373,12 +373,12 @@ internal sealed class TeacherGuidanceStore(StudyDbContext db, MfaSessionContext 
         Audit(actor.Id, feedback ? "teachers.assignment.feedback" : "teachers.assignment.cancel", "TeacherAssignment",
             assignment.Id, assignment.Revision, new { relationshipId, revision = assignment.Revision });
         await SaveAsync(ct);
-        var view = (await AssignmentViewsAsync(relation, [assignment], ct))[0];
+        var view = (await AssignmentViewsAsync(relation, [assignment], true, ct))[0];
         await tx.CommitAsync(ct);
         return view;
     }
 
-    private async Task<AssignmentView[]> AssignmentViewsAsync(LearningRelationship relation, TeacherAssignment[] rows, CancellationToken ct)
+    private async Task<AssignmentView[]> AssignmentViewsAsync(LearningRelationship relation, TeacherAssignment[] rows, bool teacher, CancellationToken ct)
     {
         var ids = rows.Select(a => a.Id).ToArray();
         var lessons = rows.Select(a => a.LessonId).Distinct().ToArray();
@@ -400,7 +400,7 @@ internal sealed class TeacherGuidanceStore(StudyDbContext db, MfaSessionContext 
                 a.DueAt.HasValue && now > a.DueAt.Value ? "Overdue" : "Pending";
             return new AssignmentView(a.Id, a.RelationshipId, a.LessonId, titles.GetValueOrDefault(a.LessonId, "Unavailable"),
                 a.Instructions, a.AssignedAt, a.DueAt, a.RequirePass, a.Revision, a.PreviousAssignmentId, status,
-                fact?.CompletedAt, fact?.SessionId, a.CancelledAt, a.CancelReason, a.Feedback, a.FeedbackAt, available);
+                fact?.CompletedAt, teacher ? null : fact?.SessionId, a.CancelledAt, a.CancelReason, a.Feedback, a.FeedbackAt, available);
         }).ToArray();
     }
 
