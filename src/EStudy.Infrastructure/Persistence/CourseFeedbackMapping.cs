@@ -42,7 +42,7 @@ internal static class CourseFeedbackMapping
         {
             b.ToTable("Reports", "governance", t => {
                 t.HasCheckConstraint("CK_Reports_Target", "([Kind]='Course' AND [RelationshipId] IS NULL) OR ([Kind]='GuidedRelationship' AND [RelationshipId] IS NOT NULL)");
-                t.HasCheckConstraint("CK_Reports_State", "([Stage]='Open' AND [AssigneeId] IS NULL AND [InvestigatedAt] IS NULL AND [ResolvedAt] IS NULL AND [DecisionReason] IS NULL AND [Outcome] IS NULL) OR ([Stage]='Assigned' AND [AssigneeId] IS NOT NULL AND [ResolvedAt] IS NULL AND [DecisionReason] IS NULL AND [Outcome] IS NULL) OR ([Stage] IN ('Resolved','Dismissed') AND [AssigneeId] IS NOT NULL AND [ResolvedAt]>=[CreatedAt] AND LEN([DecisionReason]) BETWEEN 1 AND 2000 AND LEN([Outcome]) BETWEEN 1 AND 2000)");
+                t.HasCheckConstraint("CK_Reports_State", "([Stage]='Open' AND [AssigneeId] IS NULL AND [InvestigatedAt] IS NULL AND [ResolvedAt] IS NULL AND [DecisionReason] IS NULL AND [Outcome] IS NULL) OR ([Stage]='Assigned' AND [AssigneeId] IS NOT NULL AND [ResolvedAt] IS NULL AND [DecisionReason] IS NULL AND [Outcome] IS NULL) OR ([Stage] IN ('Resolved','Dismissed') AND [AssigneeId] IS NOT NULL AND [ResolvedAt] IS NOT NULL AND [ResolvedAt]>=[CreatedAt] AND [DecisionReason] IS NOT NULL AND [Outcome] IS NOT NULL AND LEN([DecisionReason]) BETWEEN 1 AND 2000 AND LEN([Outcome]) BETWEEN 1 AND 2000)");
                 t.HasCheckConstraint("CK_Reports_Reason", "LEN([Reason]) BETWEEN 1 AND 2000");
             });
             b.HasKey(x => x.Id); b.Property(x => x.Id).ValueGeneratedNever();

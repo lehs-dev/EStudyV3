@@ -68,6 +68,9 @@ internal sealed class CourseFeedbackStore(StudyDbContext db, MfaSessionContext s
         }
         var now = clock.GetUtcNow();
         if (await ReviewReceipts.CountAsync(r => r.UserId == actor.Id && r.CreatedAt > now.AddMinutes(-10), ct) >= 10) throw Limited();
+        var currentRevision = await db.Set<CourseReview>().Where(r => r.UserId == actor.Id && r.CourseId == courseId)
+            .Select(r => (Guid?)r.Revision).SingleOrDefaultAsync(ct);
+        if (currentRevision != input.ExpectedRevision) throw new UseCaseException(409, "reviews.concurrent_update", "Reload the review before saving.");
         var result = await reviews.UpsertAsync(actor, input.ExpectedAccountId, versionId, input.Rating, body, input.ExpectedRevision, ct);
         ReviewReceipts.Add(new(actor.Id, input.RequestKey, courseId, result.Id, hash, now));
         db.Set<GovernanceAuditLog>().Add(new(actor.Id, "reviews.save", "CourseReview", result.Id, now, result.Revision, new { courseId, input.RequestKey }));
@@ -167,7 +170,7 @@ internal sealed class CourseFeedbackStore(StudyDbContext db, MfaSessionContext s
             var ids = await db.Set<ReportModeratorScope>().Where(s => s.CourseId == report.CourseId)
                 .OrderBy(s => s.ModeratorId).Select(s => s.ModeratorId).ToArrayAsync(ct);
             foreach (var candidate in ids)
-                if (candidate != report.ReporterId && await EligibleAsync(candidate, report.CourseId, ct))
+                if (await EligibleAsync(candidate, report, ct))
                     candidates.Add(new(candidate, candidate == actor.UserId ? "Tôi" : "Moderator " + candidate.ToString("D")[..8]));
         }
         await tx.CommitAsync(ct);
@@ -203,7 +206,7 @@ internal sealed class CourseFeedbackStore(StudyDbContext db, MfaSessionContext s
             return Item(report, actor.UserId);
         }
         if (action == ModerationAction.Assign && (decision.AssigneeId == report.ReporterId ||
-            !await EligibleAsync(decision.AssigneeId!.Value, report.CourseId, ct)))
+            !await EligibleAsync(decision.AssigneeId!.Value, report, ct)))
             throw new UseCaseException(400, "reports.ineligible_assignee", "Assignee is not eligible for this course.");
         var now = clock.GetUtcNow();
         Domain(() => { report.Apply(decision, actor.UserId, Guid.NewGuid(), now); return true; });
@@ -215,12 +218,18 @@ internal sealed class CourseFeedbackStore(StudyDbContext db, MfaSessionContext s
         return Item(report, actor.UserId);
     }
 
-    private IQueryable<ReportCase> Scoped(Guid moderatorId) => Reports.Where(r => db.Set<ReportModeratorScope>()
-        .Any(s => s.ModeratorId == moderatorId && s.CourseId == r.CourseId));
+    private IQueryable<ReportCase> Scoped(Guid moderatorId) => Reports.Where(r =>
+        db.Set<ReportModeratorScope>().Any(s => s.ModeratorId == moderatorId && s.CourseId == r.CourseId) &&
+        r.ReporterId != moderatorId &&
+        !db.Set<EStudy.Domain.Identity.TeacherAccountLink>().Any(l => l.LearnerId == moderatorId && l.TeacherId == r.ReporterId) &&
+        !db.CourseVersions.Any(v => v.CourseId == r.CourseId && (v.AuthorId == moderatorId ||
+            db.Set<EStudy.Domain.Identity.TeacherAccountLink>().Any(l => l.LearnerId == moderatorId && l.TeacherId == v.AuthorId))) &&
+        !db.Set<LearningRelationship>().Any(x => x.Id == r.RelationshipId && (x.LearnerId == moderatorId || x.TeacherId == moderatorId ||
+            db.Set<EStudy.Domain.Identity.TeacherAccountLink>().Any(l => l.LearnerId == moderatorId && l.TeacherId == x.TeacherId))));
 
-    private async Task<bool> EligibleAsync(Guid candidate, Guid courseId, CancellationToken ct)
+    private async Task<bool> EligibleAsync(Guid candidate, ReportCase report, CancellationToken ct)
     {
-        if (!await db.Set<ReportModeratorScope>().AnyAsync(s => s.ModeratorId == candidate && s.CourseId == courseId, ct)) return false;
+        if (!await Scoped(candidate).AnyAsync(r => r.Id == report.Id, ct)) return false;
         var actor = await identity.GetActorAsync(candidate, ct);
         return actor is not null && actor.Has(Permissions.AdminAccess) && actor.Has(Permissions.ReadReports) &&
             actor.Has(Permissions.InvestigateReports) && (actor.Has(Permissions.ResolveReports) || actor.Has(Permissions.DismissReports)) &&
