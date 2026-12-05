@@ -1674,6 +1674,93 @@ namespace EStudy.Infrastructure.Persistence.Migrations
                     b.ToTable("SessionStartRequests", "learning");
                 });
 
+            modelBuilder.Entity("EStudy.Domain.Learning.TeacherAssignment", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<DateTimeOffset>("AssignedAt")
+                        .HasColumnType("datetimeoffset");
+
+                    b.Property<string>("CancelReason")
+                        .HasMaxLength(500)
+                        .HasColumnType("nvarchar(500)");
+
+                    b.Property<DateTimeOffset?>("CancelledAt")
+                        .HasColumnType("datetimeoffset");
+
+                    b.Property<Guid>("CourseVersionId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<DateTimeOffset?>("DueAt")
+                        .HasColumnType("datetimeoffset");
+
+                    b.Property<Guid>("EnrollmentId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<string>("Feedback")
+                        .HasMaxLength(1000)
+                        .HasColumnType("nvarchar(1000)");
+
+                    b.Property<DateTimeOffset?>("FeedbackAt")
+                        .HasColumnType("datetimeoffset");
+
+                    b.Property<string>("Instructions")
+                        .IsRequired()
+                        .HasMaxLength(2000)
+                        .HasColumnType("nvarchar(2000)");
+
+                    b.Property<Guid>("LessonId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<Guid?>("PreviousAssignmentId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<Guid>("RelationshipId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<Guid>("RelationshipRevisionAtAssignment")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<bool>("RequirePass")
+                        .HasColumnType("bit");
+
+                    b.Property<Guid>("Revision")
+                        .IsConcurrencyToken()
+                        .HasColumnType("uniqueidentifier");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("PreviousAssignmentId")
+                        .IsUnique()
+                        .HasFilter("[PreviousAssignmentId] IS NOT NULL");
+
+                    b.HasIndex("CourseVersionId", "LessonId");
+
+                    b.HasIndex("RelationshipId", "LessonId")
+                        .IsUnique()
+                        .HasFilter("[PreviousAssignmentId] IS NULL");
+
+                    b.HasIndex("EnrollmentId", "DueAt", "Id");
+
+                    b.HasIndex("PreviousAssignmentId", "RelationshipId", "LessonId");
+
+                    b.HasIndex("RelationshipId", "AssignedAt", "Id");
+
+                    b.HasIndex("RelationshipId", "EnrollmentId", "CourseVersionId");
+
+                    b.ToTable("TeacherAssignments", "learning", t =>
+                        {
+                            t.HasCheckConstraint("CK_TeacherAssignments_Cancel", "([CancelledAt] IS NULL AND [CancelReason] IS NULL) OR ([CancelledAt] IS NOT NULL AND [CancelledAt]>=[AssignedAt])");
+
+                            t.HasCheckConstraint("CK_TeacherAssignments_Feedback", "([Feedback] IS NULL AND [FeedbackAt] IS NULL) OR ([Feedback] IS NOT NULL AND LEN([Feedback]) BETWEEN 1 AND 1000 AND [FeedbackAt] IS NOT NULL AND [FeedbackAt]>=[AssignedAt] AND [CancelledAt] IS NULL)");
+
+                            t.HasCheckConstraint("CK_TeacherAssignments_Instruction", "LEN([Instructions]) BETWEEN 1 AND 2000");
+
+                            t.HasCheckConstraint("CK_TeacherAssignments_Previous", "[PreviousAssignmentId] IS NULL OR [PreviousAssignmentId]<>[Id]");
+                        });
+                });
+
             modelBuilder.Entity("EStudy.Domain.Learning.TeacherOffering", b =>
                 {
                     b.Property<Guid>("Id")
@@ -3397,6 +3484,29 @@ namespace EStudy.Infrastructure.Persistence.Migrations
                     b.HasOne("EStudy.Domain.Learning.Session", null)
                         .WithMany()
                         .HasForeignKey("SessionId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("EStudy.Domain.Learning.TeacherAssignment", b =>
+                {
+                    b.HasOne("EStudy.Domain.Content.Lesson", null)
+                        .WithMany()
+                        .HasForeignKey("CourseVersionId", "LessonId")
+                        .HasPrincipalKey("CourseVersionId", "Id")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("EStudy.Domain.Learning.TeacherAssignment", null)
+                        .WithMany()
+                        .HasForeignKey("PreviousAssignmentId", "RelationshipId", "LessonId")
+                        .HasPrincipalKey("Id", "RelationshipId", "LessonId")
+                        .OnDelete(DeleteBehavior.Restrict);
+
+                    b.HasOne("EStudy.Domain.Learning.LearningRelationship", null)
+                        .WithMany()
+                        .HasForeignKey("RelationshipId", "EnrollmentId", "CourseVersionId")
+                        .HasPrincipalKey("Id", "EnrollmentId", "CourseVersionId")
                         .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired();
                 });
