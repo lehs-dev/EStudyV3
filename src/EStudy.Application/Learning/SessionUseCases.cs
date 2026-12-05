@@ -18,7 +18,7 @@ public sealed record SessionDto(
     DateTimeOffset StartedAt, DateTimeOffset LastActivityAt,
     int? SnapshotVersion = null, int ActivityCount = 0, SessionActivityDto? CurrentActivity = null,
     SessionModeSettingsDto? ModeSettings = null, DateTimeOffset? PausedAt = null, Guid Revision = default,
-    IReadOnlyList<SessionActivityDto>? Activities = null, IReadOnlyList<AnswerResultDto>? LatestAttempts = null)
+    IReadOnlyList<SessionActivityDto>? Activities = null, IReadOnlyList<AnswerResultDto>? LatestAttempts = null, Guid? ScorePolicyId = null)
 {
     // Shared by start, replay, resume and the owner-scoped read.
     public static SessionDto FromSession(Session session)
@@ -41,12 +41,15 @@ public sealed record SessionDto(
             {
                 var attempt = g.MaxBy(a => a.AttemptNumber)!;
                 return AnswerResultDto.From(attempt, session.Mode, session.EffectiveEarnedPoints(attempt));
-            }).ToArray());
+            }).ToArray(), session.ScorePolicyId);
     }
 }
 
+public sealed record ScoringPolicyPin(Guid Id, decimal PassThreshold);
+
 public interface ISessionRepository
 {
+    Task<ScoringPolicyPin> ReadActiveScoringPolicyAsync(CancellationToken ct);
     // Open lookup is tracked: starting over abandons the session it finds.
     Task<Session?> FindOpenAsync(Guid enrollmentId, Guid lessonId, CancellationToken ct);
     Task<Session?> FindByIdAsync(Guid sessionId, CancellationToken ct);
@@ -75,9 +78,6 @@ public sealed partial class SessionUseCases(
     IStudyActivityCommit studyActivity,
     CourseVersionAccess access)
 {
-    // FR-05 default pass threshold, source Global: no per-course or
-    // per-lesson override exists yet (CourseVersion has no threshold field).
-    private const decimal DefaultPassThreshold = 80m;
 
     // UC-06 (FR-05, BR-019–020, BR-025; P-02): start a lesson session
     // pinned to the enrollment + lesson version. A retry with the same
@@ -133,8 +133,12 @@ public sealed partial class SessionUseCases(
             var resolved = await CommitResolvingKeyConflict(enrollmentId, key, payloadHash, ct);
             return resolved ?? ToDto(open);
         }
+        var policy = await repository.ReadActiveScoringPolicyAsync(ct);
+        var threshold = lesson.PassThresholdOverride ?? version!.PassThresholdOverride ?? policy.PassThreshold;
+        var source = lesson.PassThresholdOverride.HasValue ? ThresholdSource.Lesson :
+            version!.PassThresholdOverride.HasValue ? ThresholdSource.Course : ThresholdSource.Global;
         var session = Session.CreateFromLesson(Guid.NewGuid(), enrollmentId, version!, lesson, sessionMode,
-            key, payloadHash, DefaultPassThreshold, ThresholdSource.Global, Guid.NewGuid(), now);
+            key, payloadHash, threshold, source, Guid.NewGuid(), now, policy.Id);
         if (open is not null) open.Abandon(now, Guid.NewGuid());
         repository.Add(session);
         repository.AddRequest(SessionStartRequest.Create(Guid.NewGuid(), enrollmentId, key, session.Id, payloadHash, now));

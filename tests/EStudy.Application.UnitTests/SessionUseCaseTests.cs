@@ -541,6 +541,7 @@ public sealed class SessionUseCaseTests
         Task<Enrollment?> IEnrollmentRepository.FindByIdAsync(Guid enrollmentId, CancellationToken ct) =>
             Task.FromResult(Enrollments.SingleOrDefault(e => e.Id == enrollmentId));
         void IEnrollmentRepository.Add(Enrollment enrollment) => Enrollments.Add(enrollment);
+        public Task<ScoringPolicyPin> ReadActiveScoringPolicyAsync(CancellationToken ct) => Task.FromResult(new ScoringPolicyPin(Guid.Parse("86df126a-470f-4d41-9a40-14c5a088ab17"), 80m));
         public Task<Session?> FindOpenAsync(Guid enrollmentId, Guid lessonId, CancellationToken ct) =>
             Task.FromResult(_findOpenCalls++ == 0 && RaceWinner is not null
                 ? null

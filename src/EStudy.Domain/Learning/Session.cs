@@ -34,6 +34,7 @@ public sealed class Session
     public int Cursor { get; private set; }
     public decimal EffectivePassThreshold { get; private set; }
     public ThresholdSource ThresholdSource { get; private set; }
+    public Guid? ScorePolicyId { get; private set; }
     public string LessonTitle { get; private set; } = null!;
     public string LessonInstruction { get; private set; } = null!;
     public string StartRequestKey { get; private set; } = null!;
@@ -54,7 +55,7 @@ public sealed class Session
     public static Session Create(
         Guid id, Guid enrollmentId, Guid courseVersionId, Guid lessonId, SessionMode mode,
         string lessonTitle, string lessonInstruction, string requestKey, string payloadHash,
-        decimal threshold, Guid revision, DateTimeOffset now, ThresholdSource thresholdSource = ThresholdSource.Global)
+        decimal threshold, Guid revision, DateTimeOffset now, ThresholdSource thresholdSource = ThresholdSource.Global, Guid? scorePolicyId = null)
     {
         if (id == Guid.Empty || enrollmentId == Guid.Empty || courseVersionId == Guid.Empty
             || lessonId == Guid.Empty || revision == Guid.Empty)
@@ -65,7 +66,7 @@ public sealed class Session
             throw new DomainException("learning.invalid_request_key", "A request key is required.");
         if (string.IsNullOrWhiteSpace(payloadHash) || payloadHash.Length > 64)
             throw new DomainException("learning.invalid_request", "A payload hash is required.");
-        if (threshold is < 0 or > 100 || !Enum.IsDefined(thresholdSource))
+        if (!ScoringPolicyVersion.IsThresholdValid(threshold) || !Enum.IsDefined(thresholdSource) || scorePolicyId == Guid.Empty)
             throw new DomainException("learning.invalid_threshold", "Pass threshold must be 0-100.");
         return new Session
         {
@@ -78,6 +79,7 @@ public sealed class Session
             Cursor = 0,
             EffectivePassThreshold = threshold,
             ThresholdSource = thresholdSource,
+            ScorePolicyId = scorePolicyId,
             LessonTitle = RequireText(lessonTitle, 160),
             LessonInstruction = RequireText(lessonInstruction, 4000),
             StartRequestKey = requestKey.Trim(),
@@ -93,7 +95,7 @@ public sealed class Session
     // mutable authoring DTO. Only approved settings are pinned (P-01/02/03/06).
     public static Session CreateFromLesson(Guid id, Guid enrollmentId, CourseVersion version, Lesson lesson,
         SessionMode mode, string requestKey, string payloadHash, decimal threshold, ThresholdSource thresholdSource,
-        Guid revision, DateTimeOffset now)
+        Guid revision, DateTimeOffset now, Guid? scorePolicyId = null)
     {
         if (!version.Lessons.Contains(lesson))
             throw new DomainException("learning.invalid_snapshot", "Lesson does not belong to the version.");
@@ -105,7 +107,7 @@ public sealed class Session
                 != blocks.Count(b => b.Exercise is not null))
             throw new DomainException("learning.invalid_snapshot", "Lesson activity order is invalid.");
         var session = Create(id, enrollmentId, version.Id, lesson.Id, mode, lesson.Title,
-            lesson.InstructionText, requestKey, payloadHash, threshold, revision, now, thresholdSource);
+            lesson.InstructionText, requestKey, payloadHash, threshold, revision, now, thresholdSource, scorePolicyId);
         session._activities.AddRange(blocks.Select(b => SessionActivity.Capture(id, b)));
         session.SnapshotVersion = 1;
         session.IdleTimeoutSeconds = 120;
