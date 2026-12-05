@@ -72,6 +72,14 @@ def acceptance(db, base, data, tid, username, entries):
 
     draft = version(teacher, "Owned video acceptance fixture", False)
     block = draft["lessons"][0]["blocks"][0]["id"]
+    exercise_prompt = "Media regression exercise: select blue."
+    option_ids = [str(uuid4()), str(uuid4())]
+    draft = teacher.post("/studio/courses/"+draft["id"]+"/lessons/"+draft["lessons"][0]["id"]+"/exercises", {
+        "revision": draft["revision"], "type": "mcq",
+        "prompt": {"prompt": exercise_prompt, "options": [
+            {"id": option_ids[0], "text": "Blue"}, {"id": option_ids[1], "text": "Red"}]},
+        "answer": {"correctOptionIds": [option_ids[0]]}, "maxPoints": 1, "required": False})
+    assert draft["lessons"][0]["blocks"][0]["id"] == block
     route = "/studio/courses/"+draft["id"]+"/video/"+block
     video_bytes = entries[0][0].read_bytes()
     request_id = str(uuid4())
@@ -104,7 +112,13 @@ def acceptance(db, base, data, tid, username, entries):
         page.goto(base)
         page.get_by_role("button",name="Teacher Studio",exact=True).click()
         pane=page.get_by_role("article").filter(has=page.get_by_role("heading",name=draft["title"],exact=True))
-        form=pane.get_by_role("group",name="Video Development")
+        instruction=pane.locator("li").filter(has=page.get_by_text("UC26 read-only content.",exact=True))
+        exercise=pane.locator("li").filter(has=page.get_by_text(exercise_prompt,exact=True))
+        expect(instruction).to_have_count(1)
+        expect(exercise).to_have_count(1)
+        expect(exercise.get_by_role("group",name="Video Development")).to_have_count(0)
+        form=instruction.get_by_role("group",name="Video Development",exact=True)
+        expect(pane.get_by_role("group",name="Video Development",exact=True)).to_have_count(1)
         expect(form).to_be_visible()
         for label,(file,_) in zip(("Video WebM","Phụ đề WebVTT","Bản chép lời UTF-8"),entries):
             form.get_by_label(label,exact=True).set_input_files(str(file))
@@ -120,7 +134,10 @@ def acceptance(db, base, data, tid, username, entries):
             form.get_by_role("button",name="Tải lên, kiểm tra và gắn video",exact=True).click()
         assert attached.value.ok, attached.value.status
         draft=attached.value.json()
-        expect(pane.get_by_text("Đã gắn video có phụ đề và bản chép lời.",exact=True)).to_be_visible()
+        expect(instruction.get_by_role("status").filter(has_text="Đã gắn video có phụ đề và bản chép lời.")).to_be_visible()
+        expect(pane.get_by_text("Đã gắn video có phụ đề và bản chép lời.",exact=True)).to_have_count(1)
+        expect(exercise.get_by_text("Đã gắn video có phụ đề và bản chép lời.",exact=True)).to_have_count(0)
+        expect(pane.get_by_role("group",name="Video Development",exact=True)).to_have_count(0)
         assert page.evaluate("document.documentElement.scrollWidth <= window.innerWidth + 1")
         assert len(posted)==3
         asset_ids=[str(UUID(x["id"])) for x in posted]
@@ -160,6 +177,7 @@ def acceptance(db, base, data, tid, username, entries):
     partial,headers=raw(learner,descriptor+"/content",H.PARTIAL_CONTENT,headers={"Range":"bytes=0-31"})
     assert partial==video_bytes[:32] and headers["content-range"]==f"bytes 0-31/{len(video_bytes)}"
     assert "no-store" in headers["cache-control"] and headers["x-content-type-options"]=="nosniff"
+    raw(learner,descriptor+"/content",H.REQUESTED_RANGE_NOT_SATISFIABLE,headers={"Range":f"bytes={len(video_bytes)}-"})
     assert raw(learner,descriptor+"/captions")[0]==entries[1][0].read_bytes()
     # Missing/corrupt private bytes: fail closed; restore exact fixture only in this isolated database.
     db(f"DELETE FROM content.PrivateMediaPayloads WHERE AssetId='{video_id}';")
@@ -168,6 +186,15 @@ def acceptance(db, base, data, tid, username, entries):
         raw(learner,descriptor+"/content",H.NOT_FOUND)
     finally:
         db(f"INSERT INTO content.PrivateMediaPayloads(AssetId,Bytes) VALUES('{video_id}',0x{video_bytes.hex()});")
+    assert learner.request(descriptor)["state"]=="Ready"
+    corrupt = bytes([video_bytes[0] ^ 1]) + video_bytes[1:]
+    db(f"UPDATE content.PrivateMediaPayloads SET Bytes=0x{corrupt.hex()} WHERE AssetId='{video_id}';")
+    try:
+        assert learner.request(descriptor)["state"]=="Unavailable"
+        raw(learner,descriptor+"/content",H.NOT_FOUND)
+        raw(learner,descriptor+"/captions",H.NOT_FOUND)
+    finally:
+        db(f"UPDATE content.PrivateMediaPayloads SET Bytes=0x{video_bytes.hex()} WHERE AssetId='{video_id}';")
     assert learner.request(descriptor)["state"]=="Ready"
     # Actual browser session from Catalog, with real video/captions HTTP requests.
     with sync_playwright() as p:
@@ -190,6 +217,12 @@ def acceptance(db, base, data, tid, username, entries):
             expect(player.locator("video")).to_be_visible()
             player.get_by_role("button",name="Phát video",exact=True).click()
             expect(player.get_by_role("button",name="Tạm dừng video",exact=True)).to_be_visible()
+            page.wait_for_function("""() => {
+                const video = document.querySelector('section[aria-label="Video học tập"] video');
+                const track = video?.querySelector('track');
+                return video && video.currentTime > 0.1 && !video.error &&
+                    track?.readyState === 2 && track.track.cues?.length > 0;
+            }""")
             assert page.evaluate("document.documentElement.scrollWidth <= window.innerWidth + 1")
             context.close()
         browser.close()
