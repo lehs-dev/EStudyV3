@@ -1,5 +1,7 @@
 using EStudy.Application.Common;
 using EStudy.Application.Content;
+using EStudy.Application.Identity;
+using EStudy.Infrastructure.Identity;
 using EStudy.Domain.Content;
 using EStudy.Domain.Identity;
 using Microsoft.Data.SqlClient;
@@ -10,6 +12,11 @@ namespace EStudy.Infrastructure.Persistence;
 internal sealed class CourseStore(StudyDbContext db, CourseVersionAccessStore access) : ICourseRepository, ICourseQueries, IUnitOfWork, ICourseReviewAuditWriter
 {
     public Task<CourseVersion?> FindAsync(Guid id, CancellationToken ct) => db.CourseVersions.Include(c => c.Lessons).Include(c => c.Sections).ThenInclude(s => s.Lessons).ThenInclude(l => l.Blocks).ThenInclude(b => b.Exercise).Include(c => c.Topics).Include(c => c.ReviewRequests).Include(c => c.Contributors).SingleOrDefaultAsync(c => c.Id == id, ct);
+    public Task<bool> CanAuthorAsync(CourseVersion version, Actor actor, CancellationToken ct) =>
+        version.AuthorId == actor.Id ? Task.FromResult(true) : actor.AccountKind != "Teacher" || actor.Has(Permissions.AdminAccess) ? Task.FromResult(false) :
+        db.CourseVersions.AnyAsync(v => v.Id == version.Id && TeacherAccessQuery.EligibleTeachers(db, Permissions.ManageOwnTeacherProfile).Contains(actor.Id) &&
+            db.Set<TeacherCourseScope>().Any(scope => scope.TeacherId == actor.Id && scope.CourseId == v.CourseId && scope.Authoring) &&
+            !db.CourseVersions.Any(other => other.CourseId == v.CourseId && (other.AuthorId != v.AuthorId || !other.ContributorProvenanceComplete)), ct);
     public Task<Guid?> FindLinkedAccountAsync(Guid userId, CancellationToken ct) =>
         db.Set<TeacherAccountLink>().AsNoTracking()
             .Where(x => x.LearnerId == userId || x.TeacherId == userId)
@@ -174,7 +181,10 @@ internal sealed class CourseStore(StudyDbContext db, CourseVersionAccessStore ac
             && db.Set<PublicationWindow>().Any(window => window.CourseVersionId == version.Id && window.EndedAt == null)
             && !db.Set<CourseVersionAccessBlock>().Any(block => block.CourseVersionId == version.Id));
 
-    public Task<IReadOnlyList<CourseDto>> OwnAsync(Guid authorId, CancellationToken ct) => ReadAsync(db.CourseVersions.Where(c => c.AuthorId == authorId), ct);
+    public Task<IReadOnlyList<CourseDto>> OwnAsync(Guid authorId, CancellationToken ct) => ReadAsync(db.CourseVersions.Where(c => c.AuthorId == authorId ||
+        (TeacherAccessQuery.EligibleTeachers(db, Permissions.ManageOwnTeacherProfile).Contains(authorId) &&
+         db.Set<TeacherCourseScope>().Any(scope => scope.TeacherId == authorId && scope.CourseId == c.CourseId && scope.Authoring) &&
+         !db.CourseVersions.Any(other => other.CourseId == c.CourseId && (other.AuthorId != c.AuthorId || !other.ContributorProvenanceComplete)))), ct);
     public Task<IReadOnlyList<CourseDto>> PendingAsync(CancellationToken ct) => ReadAsync(db.CourseVersions.Where(c => c.Status == PublicationStatus.InReview || c.Status == PublicationStatus.Approved), ct);
     private static async Task<IReadOnlyList<CourseDto>> ReadAsync(IQueryable<CourseVersion> source, CancellationToken ct)
     {

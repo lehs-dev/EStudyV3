@@ -10,6 +10,7 @@ namespace EStudy.Application.Content;
 public interface IDraftPreviewReader
 {
     Task<CourseVersion?> FindAsync(Guid id, CancellationToken ct);
+    Task<bool> CanAuthorAsync(CourseVersion version, Actor actor, CancellationToken ct) => Task.FromResult(version.AuthorId == actor.Id);
 }
 
 public sealed record DraftLessonPreviewDto(Guid CourseVersionId, Guid LessonId, Guid Revision,
@@ -59,7 +60,7 @@ public sealed class DraftPreviewUseCases(IDraftPreviewReader reader)
         if (!actor.Has(Permissions.Create))
             throw new UseCaseException(403, "access.denied", "Permission denied.");
         var course = await reader.FindAsync(versionId, ct);
-        if (course is null || course.AuthorId != actor.Id)
+        if (course is null || !await reader.CanAuthorAsync(course, actor, ct))
             throw new UseCaseException(404, "content.not_found", "Course not found.");
         if (course.Revision != revision)
             throw new UseCaseException(409, "content.stale_revision", "Refresh the course and retry.");

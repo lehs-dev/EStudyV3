@@ -314,6 +314,8 @@ internal sealed class CourseFeedbackStore(StudyDbContext db, MfaSessionContext s
         !db.Set<EStudy.Domain.Identity.TeacherAccountLink>().Any(l => l.LearnerId == moderatorId && l.TeacherId == r.ReporterId) &&
         !db.CourseVersions.Any(v => v.CourseId == r.CourseId && (v.AuthorId == moderatorId ||
             db.Set<EStudy.Domain.Identity.TeacherAccountLink>().Any(l => l.LearnerId == moderatorId && l.TeacherId == v.AuthorId))) &&
+        !db.CourseVersions.Any(v => v.CourseId == r.CourseId && v.Contributors.Any(c => c.UserId == moderatorId ||
+            db.Set<TeacherAccountLink>().Any(l => l.LearnerId == moderatorId && l.TeacherId == c.UserId))) &&
         !db.Set<LearningRelationship>().Any(x => x.Id == r.RelationshipId && (x.LearnerId == moderatorId || x.TeacherId == moderatorId ||
             db.Set<EStudy.Domain.Identity.TeacherAccountLink>().Any(l => l.LearnerId == moderatorId && l.TeacherId == x.TeacherId))));
 

@@ -2,7 +2,7 @@ import { ReportForm } from './CourseFeedbackPanel';
 import { useEffect, useRef, useState } from 'react';
 import type { FormEvent } from 'react';
 import { api, ApiError } from '../shared/api';
-import type { Actor, Course } from '../shared/api';
+import type { Actor } from '../shared/api';
 
 type Page<T> = { items: T[]; total: number; page: number; pageSize: number };
 type Offering = { id: string; courseId: string; title: string; level: string; revision: string; open: boolean; capacity: number | null; activeRelationships: number; activeVersionId: string | null };
@@ -21,7 +21,7 @@ function capacity(data: FormData) {
 }
 
 export function TeacherOfferings({ accountId }: { accountId: string }) {
-  const [courses, setCourses] = useState<Course[]>([]);
+  const [courses, setCourses] = useState<{ courseId: string; title: string }[]>([]);
   const [data, setData] = useState<Page<Offering> | null>(null);
   const [page, setPage] = useState(1);
   const [refresh, setRefresh] = useState(0);
@@ -29,7 +29,7 @@ export function TeacherOfferings({ accountId }: { accountId: string }) {
   const [error, setError] = useState('');
   useEffect(() => {
     let active = true; setData(null); setCourses([]); setError('');
-    Promise.all([api<Page<Offering>>('/teacher/guidance/offerings?page=' + page), api<Course[]>('/studio/courses')])
+    Promise.all([api<Page<Offering>>('/teacher/guidance/offerings?page=' + page), api<{ courseId: string; title: string }[]>('/teacher/guidance/courses')])
       .then(([rows, owned]) => { if (active) { setData(rows); setCourses(owned); } })
       .catch(e => { if (active) setError(errorText(e)); });
     return () => { active = false; };
@@ -47,11 +47,11 @@ export function TeacherOfferings({ accountId }: { accountId: string }) {
   }
   const logical = Array.from(new Map(courses.map(c => [c.courseId, c])).values());
   return <section className="panel"><h2>Khóa học hướng dẫn</h2>
-    <p>Mở đăng ký trên khóa học do bạn sở hữu, với hồ sơ công khai đã duyệt. Đóng đăng ký không kết thúc quan hệ hiện hữu.</p>
+    <p>Mở đăng ký trên khóa học do bạn sở hữu hoặc được phân công hướng dẫn, với hồ sơ công khai đã duyệt. Đóng đăng ký không kết thúc quan hệ hiện hữu.</p>
     <button className="secondary" disabled={busy} onClick={() => setRefresh(x => x + 1)}>Tải lại offering</button>
     {error && <p role="alert">{error}</p>}{!data && !error && <p role="status">Đang tải...</p>}
     {data && <>
-      {logical.length === 0 ? <p>Chưa có khóa học sở hữu. Tạo và gửi duyệt qua Teacher Studio.</p> : <form onSubmit={e => void save(e)}>
+      {logical.length === 0 ? <p>Chưa có khóa học được phép hướng dẫn.</p> : <form onSubmit={e => void save(e)}>
         <label htmlFor="teacher-offering-course">Khóa học</label><select id="teacher-offering-course" name="courseId" required>{logical.map(c => <option value={c.courseId} key={c.courseId}>{c.title}</option>)}</select>
         <label>Số chỗ (để trống = không giới hạn)<input name="capacity" type="number" min={1} step={1} /></label>
         <label><input name="open" type="checkbox" /> Mở đăng ký</label>
@@ -280,11 +280,54 @@ function AssignmentPanel({ accountId, relationship, teacher, timeZone, onStart }
   </section>;
 }
 
+type TransferChoice = { id: string; teacherName: string; courseTitle: string; courseVersionId: string; revision: string; hasSeat: boolean };
+function TransferPanel({ accountId, previous, onDone }: { accountId: string; previous: Relationship; onDone: () => void }) {
+  const [data, setData] = useState<Page<TransferChoice> | null>(null), [page, setPage] = useState(1);
+  const [error, setError] = useState(''), [busy, setBusy] = useState(false);
+  const request = useRef<{ fingerprint: string; id: string } | null>(null), alive = useRef(true), locked = useRef(false);
+  useEffect(() => { alive.current = true; return () => { alive.current = false; }; }, []);
+  useEffect(() => {
+    const controller = new AbortController(); setData(null); setError('');
+    api<Page<TransferChoice>>('/guided/relationships/' + previous.id + '/transfer-options?page=' + page, undefined, controller.signal)
+      .then(value => { if (!controller.signal.aborted) setData(value); }).catch(e => { if (!controller.signal.aborted) setError(errorText(e)); });
+    return () => controller.abort();
+  }, [accountId, previous.id, previous.revision, page]);
+  async function submit(e: FormEvent<HTMLFormElement>, item: TransferChoice) {
+    e.preventDefault(); if (locked.current) return;
+    const form = new FormData(e.currentTarget);
+    const body = { expectedAccountId: accountId, expectedCourseVersionId: item.courseVersionId, expectedOfferingRevision: item.revision,
+      previousRelationshipId: previous.id, expectedPreviousRevision: previous.revision, consent: form.get('consent') === 'on',
+      sharingPolicyVersion: 'guided/1', alias: String(form.get('alias') ?? '').trim() };
+    const fingerprint = JSON.stringify([item.id,body]);
+    if (request.current?.fingerprint !== fingerprint) request.current = { fingerprint, id: crypto.randomUUID() };
+    locked.current = true; setBusy(true); setError('');
+    try {
+      const receipt = await api<JoinReceipt>('/guided/offerings/' + item.id + '/join', { ...body, requestId: request.current.id });
+      const actor = await api<Actor>('/auth/me');
+      if (actor.id !== accountId || receipt.enrollmentId !== previous.enrollmentId || receipt.courseVersionId !== previous.courseVersionId) throw new Error('Thông tin tài khoản hoặc ghi danh đã thay đổi.');
+      if (alive.current) onDone();
+    } catch (e) { if (alive.current) setError(errorText(e)); }
+    finally { locked.current = false; if (alive.current) setBusy(false); }
+  }
+  return <section aria-label="Chuyển gia sư"><h4>Chọn gia sư mới</h4>
+    <p>Giữ khóa học, phiên bản và lịch sử của bạn. Gia sư mới chỉ được xem hoạt động đủ điều kiện từ lúc bạn đồng ý lại; không nhận lịch sử, nhận xét hay alias cũ.</p>
+    {error && <p role="alert">{error}</p>}
+    {data && <>{data.items.length === 0 && <p>Chưa có gia sư khác khả dụng.</p>}
+      {data.items.map(item => <form key={item.id} onSubmit={e => void submit(e,item)}><h4>{item.teacherName} · {item.courseTitle}</h4>
+        {item.hasSeat ? <><label>Tên chia sẻ mới<input name="alias" required maxLength={80}/></label>
+          <label><input name="consent" type="checkbox" required/> Tôi đồng ý chia sẻ phạm vi hướng dẫn từ lần đăng ký mới.</label>
+          <button disabled={busy}>Xác nhận chuyển gia sư</button></> : <p>Hết chỗ</p>}</form>)}
+      <button disabled={busy || page <= 1} onClick={() => setPage(p => p - 1)}>Trang trước</button>
+      <button disabled={busy || page * data.pageSize >= data.total} onClick={() => setPage(p => p + 1)}>Trang sau</button></>}
+  </section>;
+}
+
 export function GuidedRelationships({ accountId, teacher, showProgress = false, showAssignments = false, timeZone, onStart }: {
   accountId: string; teacher: boolean; showProgress?: boolean; showAssignments?: boolean; timeZone?: string; onStart?: (enrollment: string, lesson: string) => void;
 }) {
   const path = teacher ? '/teacher/guidance/relationships' : '/guided/relationships';
   const [selectedProgress, setSelectedProgress] = useState<string | null>(null);
+  const [selectedTransfer, setSelectedTransfer] = useState<string | null>(null);
   const [selectedAssignments, setSelectedAssignments] = useState<string | null>(null);
   const [data, setData] = useState<Page<Relationship> | null>(null);
   const [page, setPage] = useState(1);
@@ -298,11 +341,11 @@ export function GuidedRelationships({ accountId, teacher, showProgress = false, 
     return () => { active = false; };
   }, [path, accountId, page, refresh]);
   useEffect(() => {
-    const revalidate = () => { setSelectedProgress(null); setSelectedAssignments(null); setData(null); setRefresh(x => x + 1); };
+    const revalidate = () => { setSelectedProgress(null); setSelectedAssignments(null); setSelectedTransfer(null); setData(null); setRefresh(x => x + 1); };
     window.addEventListener("focus", revalidate);
     return () => window.removeEventListener("focus", revalidate);
   }, [accountId]);
-  useEffect(() => { setSelectedProgress(null); setSelectedAssignments(null); }, [accountId, showProgress, showAssignments, page, refresh]);
+  useEffect(() => { setSelectedProgress(null); setSelectedAssignments(null); setSelectedTransfer(null); }, [accountId, showProgress, showAssignments, page, refresh]);
   async function end(event: FormEvent<HTMLFormElement>, item: Relationship) {
     event.preventDefault(); const d = new FormData(event.currentTarget); setSelectedProgress(null); setBusy(true); setError('');
     try {
@@ -326,6 +369,9 @@ export function GuidedRelationships({ accountId, teacher, showProgress = false, 
         {((teacher && showAssignments && selectedAssignments === item.id && item.status === 'Active') || !teacher) &&
           <AssignmentPanel key={accountId + ':' + item.id} accountId={accountId} relationship={item} teacher={teacher} timeZone={timeZone} onStart={onStart} />}
         {(!teacher || item.status === 'Active') && <ReportForm key={'dispute:' + accountId + ':' + item.id} accountId={accountId} dispute path={(teacher ? '/teacher/feedback/relationships/' : '/feedback/relationships/') + item.id + '/dispute'} />}
+        {!teacher && item.endedAt && <button className="secondary" onClick={() => setSelectedTransfer(x => x === item.id ? null : item.id)}>Chuyển gia sư</button>}
+        {!teacher && selectedTransfer === item.id && item.endedAt && <TransferPanel key={accountId + item.id} accountId={accountId} previous={item}
+          onDone={() => { setSelectedTransfer(null); setData(null); setRefresh(x => x + 1); }}/>}
         {item.status === 'Active' && <form onSubmit={e => void end(e,item)}>{teacher && <label>Lý do kết thúc<textarea name="reason" required maxLength={1000} /></label>}
           <button disabled={busy}>Kết thúc hướng dẫn</button></form>}
       </article>)}

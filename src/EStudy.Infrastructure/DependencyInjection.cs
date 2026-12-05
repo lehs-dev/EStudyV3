@@ -114,6 +114,8 @@ public static class DependencyInjection
         services.AddScoped<ICourseReviewAuditWriter>(s => s.GetRequiredService<CourseStore>());
         services.AddScoped<IUnitOfWork>(s => s.GetRequiredService<CourseStore>());
         services.AddScoped<CourseUseCases>();
+        services.AddScoped<ITeacherCourseScopes, TeacherCourseScopeStore>();
+        services.AddScoped<TeacherCourseScopeUseCases>();
         services.AddScoped<IDraftPreviewReader, DraftPreviewReader>();
         services.AddScoped<DraftPreviewUseCases>();
         services.AddScoped<IAdminReviewQueries, AdminReviewStore>();

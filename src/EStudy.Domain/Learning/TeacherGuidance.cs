@@ -36,12 +36,19 @@ public sealed class LearningRelationship
     public const string SharingPolicy = "guided/1";
 
     public LearningRelationship(Guid id, TeacherOffering offering, Enrollment enrollment, Guid expectedOfferingRevision,
-        Guid requestId, string alias, string teacherDisplayName, long teacherEpoch, long learnerEpoch, DateTimeOffset now)
+        Guid requestId, string alias, string teacherDisplayName, long teacherEpoch, long learnerEpoch, DateTimeOffset now,
+        LearningRelationship? previous = null)
     {
         if (id == Guid.Empty || requestId == Guid.Empty || expectedOfferingRevision != offering.Revision ||
             enrollment.UserId == offering.TeacherId || enrollment.Status == EnrollmentStatus.Withdrawn ||
             teacherEpoch < 0 || learnerEpoch < 0 || now < enrollment.EnrolledAt)
             throw new DomainException("guided.invalid_relationship", "Eligible pinned enrollment and consent are required.");
+        if (previous is not null && (previous.EndedAt is null || previous.EndedAt > now ||
+            previous.Id == id || previous.EnrollmentId != enrollment.Id || previous.CourseVersionId != enrollment.CourseVersionId ||
+            previous.LearnerId != enrollment.UserId || previous.TeacherId == offering.TeacherId))
+            throw new DomainException("guided.invalid_transfer", "Transfer requires ended consent and the same pinned enrollment with a different Teacher.");
+        TransferFromRelationshipId = previous?.Id;
+        TransferFromRevision = previous?.Revision;
         Id = id; OfferingId = offering.Id; TeacherId = offering.TeacherId; LearnerId = enrollment.UserId;
         EnrollmentId = enrollment.Id; CourseVersionId = enrollment.CourseVersionId;
         OfferingRevisionAtJoin = expectedOfferingRevision; JoinRequestId = requestId;
@@ -58,6 +65,8 @@ public sealed class LearningRelationship
     public Guid CourseVersionId { get; private set; }
     public Guid OfferingRevisionAtJoin { get; private set; }
     public Guid JoinRequestId { get; private set; }
+    public Guid? TransferFromRelationshipId { get; private set; }
+    public Guid? TransferFromRevision { get; private set; }
     public string Alias { get; private set; } = null!;
     public string TeacherDisplayName { get; private set; } = null!;
     public string SharingPolicyVersion { get; private set; } = null!;

@@ -484,6 +484,47 @@ namespace EStudy.Infrastructure.Persistence.Migrations
                         });
                 });
 
+            modelBuilder.Entity("EStudy.Domain.Content.TeacherCourseScope", b =>
+                {
+                    b.Property<Guid>("TeacherId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<Guid>("CourseId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<bool>("Analytics")
+                        .HasColumnType("bit");
+
+                    b.Property<Guid>("AnchorVersionId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<bool>("Authoring")
+                        .HasColumnType("bit");
+
+                    b.Property<DateTimeOffset>("ChangedAt")
+                        .HasColumnType("datetimeoffset");
+
+                    b.Property<Guid>("ChangedBy")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<bool>("Guidance")
+                        .HasColumnType("bit");
+
+                    b.Property<Guid>("Revision")
+                        .IsConcurrencyToken()
+                        .HasColumnType("uniqueidentifier");
+
+                    b.HasKey("TeacherId", "CourseId");
+
+                    b.HasIndex("ChangedBy");
+
+                    b.HasIndex("CourseId", "AnchorVersionId");
+
+                    b.HasIndex("CourseId", "TeacherId");
+
+                    b.ToTable("TeacherCourseScopes", "content");
+                });
+
             modelBuilder.Entity("EStudy.Domain.Content.Topic", b =>
                 {
                     b.Property<Guid>("Id")
@@ -1458,6 +1499,12 @@ namespace EStudy.Infrastructure.Persistence.Migrations
                     b.Property<Guid>("TeacherId")
                         .HasColumnType("uniqueidentifier");
 
+                    b.Property<Guid?>("TransferFromRelationshipId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<Guid?>("TransferFromRevision")
+                        .HasColumnType("uniqueidentifier");
+
                     b.HasKey("Id");
 
                     b.HasIndex("CourseVersionId");
@@ -1471,9 +1518,15 @@ namespace EStudy.Infrastructure.Persistence.Migrations
                     b.HasIndex("JoinRequestId")
                         .IsUnique();
 
+                    b.HasIndex("TransferFromRelationshipId")
+                        .IsUnique()
+                        .HasFilter("[TransferFromRelationshipId] IS NOT NULL");
+
                     b.HasIndex("OfferingId", "EndedAt");
 
                     b.HasIndex("OfferingId", "TeacherId");
+
+                    b.HasIndex("TransferFromRelationshipId", "EnrollmentId");
 
                     b.HasIndex("EnrollmentId", "LearnerId", "CourseVersionId");
 
@@ -1486,6 +1539,8 @@ namespace EStudy.Infrastructure.Persistence.Migrations
                             t.HasCheckConstraint("CK_LearningRelationships_Consent", "[TeacherId]<>[LearnerId] AND [SharingPolicyVersion]='guided/1' AND [ConsentedAt]=[ActivatedAt] AND [TeacherEpochAtActivation]>=0 AND [LearnerEpochAtActivation]>=0 AND LEN([Alias]) BETWEEN 1 AND 80");
 
                             t.HasCheckConstraint("CK_LearningRelationships_End", "([EndedAt] IS NULL AND [EndedBy] IS NULL AND [EndReason] IS NULL AND [EndKind] IS NULL) OR ([EndedAt]>=[ActivatedAt] AND (([EndKind]='Revoked' AND [EndedBy] IS NULL AND [EndReason] IS NOT NULL) OR ([EndKind]='LearnerEnded' AND [EndedBy]=[LearnerId]) OR ([EndKind]='TeacherEnded' AND [EndedBy]=[TeacherId] AND [EndReason] IS NOT NULL)))");
+
+                            t.HasCheckConstraint("CK_LearningRelationships_Transfer", "([TransferFromRelationshipId] IS NULL AND [TransferFromRevision] IS NULL) OR ([TransferFromRelationshipId] IS NOT NULL AND [TransferFromRevision] IS NOT NULL AND [TransferFromRelationshipId]<>[Id])");
                         });
                 });
 
@@ -3387,6 +3442,29 @@ namespace EStudy.Infrastructure.Persistence.Migrations
                         .IsRequired();
                 });
 
+            modelBuilder.Entity("EStudy.Domain.Content.TeacherCourseScope", b =>
+                {
+                    b.HasOne("Microsoft.AspNetCore.Identity.IdentityUser<System.Guid>", null)
+                        .WithMany()
+                        .HasForeignKey("ChangedBy")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("EStudy.Domain.Identity.TeacherAccountLink", null)
+                        .WithMany()
+                        .HasForeignKey("TeacherId")
+                        .HasPrincipalKey("TeacherId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("EStudy.Domain.Content.CourseVersion", null)
+                        .WithMany()
+                        .HasForeignKey("CourseId", "AnchorVersionId")
+                        .HasPrincipalKey("CourseId", "Id")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+                });
+
             modelBuilder.Entity("EStudy.Domain.Curricula.CurriculumChapter", b =>
                 {
                     b.HasOne("EStudy.Domain.Curricula.CurriculumVersion", null)
@@ -3685,6 +3763,12 @@ namespace EStudy.Infrastructure.Persistence.Migrations
                         .HasPrincipalKey("Id", "TeacherId")
                         .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired();
+
+                    b.HasOne("EStudy.Domain.Learning.LearningRelationship", null)
+                        .WithMany()
+                        .HasForeignKey("TransferFromRelationshipId", "EnrollmentId")
+                        .HasPrincipalKey("Id", "EnrollmentId")
+                        .OnDelete(DeleteBehavior.Restrict);
 
                     b.HasOne("EStudy.Domain.Learning.Enrollment", null)
                         .WithMany()

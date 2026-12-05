@@ -21,6 +21,7 @@ public sealed record CoursePreview(Guid Id, Guid CourseId, string Title, string 
 public interface ICourseRepository
 {
     Task<CourseVersion?> FindAsync(Guid id, CancellationToken ct);
+    Task<bool> CanAuthorAsync(CourseVersion version, Actor actor, CancellationToken ct) => Task.FromResult(version.AuthorId == actor.Id);
     Task<int?> FindLatestOwnedVersionNumberAsync(Guid courseId, Guid authorId, CancellationToken ct);
     void Add(CourseVersion version);
     Task<Guid?> FindLinkedAccountAsync(Guid userId, CancellationToken ct);
@@ -110,12 +111,12 @@ public sealed class CourseUseCases(ICourseRepository repository, ICourseQueries 
         return await publications.InTransactionAsync(courseId, PublicationLock.Exclusive, async () =>
         {
             var source = await repository.FindAsync(sourceId, ct);
-            if (source is null || source.AuthorId != actor.Id)
+            if (source is null || !await repository.CanAuthorAsync(source, actor, ct))
                 throw new UseCaseException(404, "content.not_found", "Course not found.");
             if (source.Revision != revision)
                 throw new UseCaseException(409, "content.stale_revision", "Refresh the course and retry.");
 
-            var latest = await repository.FindLatestOwnedVersionNumberAsync(courseId, actor.Id, ct)
+            var latest = await repository.FindLatestOwnedVersionNumberAsync(courseId, source.AuthorId, ct)
                 ?? throw new UseCaseException(409, "content.ownership_recovery_required", "The course ownership history requires review.");
             if (latest == int.MaxValue)
                 throw new UseCaseException(409, "content.version_limit", "No further version numbers are available.");
@@ -136,7 +137,7 @@ public sealed class CourseUseCases(ICourseRepository repository, ICourseQueries 
             }
 
             CourseVersion draft;
-            try { draft = source.CloneAsDraft(latest + 1, Guid.NewGuid(), ids); }
+            try { draft = source.CloneAsDraft(latest + 1, Guid.NewGuid(), ids); draft.RecordContribution(actor.Id); }
             catch (DomainException ex) { throw new UseCaseException(409, ex.Code, ex.Message); }
             repository.Add(draft);
             await unitOfWork.CommitAsync(ct);
@@ -220,7 +221,8 @@ public sealed class CourseUseCases(ICourseRepository repository, ICourseQueries 
             throw new UseCaseException(400, "content.invalid_order", "The ordered list must contain each item exactly once.");
     }
     public Task<CourseDto> SubmitAsync(Actor actor, Guid id, Guid revision, CancellationToken ct) =>
-        MutateAsync(actor, id, revision, Permissions.Create, true, c => c.SubmitForReview(Guid.NewGuid(), Guid.NewGuid(), clock.GetUtcNow()), ct);
+        security.ExecuteAsync(actor, Permissions.Create, current => MutateCoreAsync(current, id, revision, Permissions.Create, true,
+            c => c.SubmitForReview(Guid.NewGuid(), Guid.NewGuid(), clock.GetUtcNow(), current.Id), ct), ct);
     public Task<CourseDto> ApproveAsync(Actor actor, Guid id, Guid revision, CancellationToken ct, Guid? requestId = null) =>
         security.ExecuteAsync(actor, Permissions.Approve, current =>
             RecordReviewAsync(current, id, revision, Permissions.Approve, CourseReviewAction.Approve,
@@ -300,7 +302,7 @@ public sealed class CourseUseCases(ICourseRepository repository, ICourseQueries 
     {
         if (ownerOnly) Require(actor, permission); else RequireAdmin(actor, permission);
         var course = await repository.FindAsync(id, ct);
-        if (course is null || (ownerOnly && course.AuthorId != actor.Id)) throw new UseCaseException(404, "content.not_found", "Course not found.");
+        if (course is null || (ownerOnly && !await repository.CanAuthorAsync(course, actor, ct))) throw new UseCaseException(404, "content.not_found", "Course not found.");
         if (revision != course.Revision) throw new UseCaseException(409, "content.stale_revision", "Refresh the course and retry.");
         if (!ownerOnly) await RequireLinkedIndependenceAsync(course, actor.Id, "content.self_review", ct);
         try

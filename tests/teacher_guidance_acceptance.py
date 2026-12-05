@@ -704,6 +704,206 @@ def feedback_acceptance(db, env, database, base, data, tid, username, result):
     print("PASS E2E-11 TG04 UC17/29 SQL/HTTP: intake privacy, logical review, rates, scope activation/revoke, assignment/replay, audited atomic remedies and history preserved",flush=True)
 
 
+
+def course_assignment_acceptance(db,env,database,base,data,tid,username):
+    from playwright.sync_api import expect,sync_playwright
+    from uc12_dictionary_live import attach_cookies
+    owner_client,owner_login,owner,other,other_login,other_id,_,admin_login,uid,recovery,_=data
+    root="/admin/teacher-course-scopes"
+    old_admin=fresh(admin_login)
+    old_admin.request(root+"?teacherId="+tid+"&versionId="+str(uuid4()),H.FORBIDDEN)
+    db("ALTER TABLE governance.AuditLogs WITH NOCHECK ADD CONSTRAINT CK_CourseScopeUpgradeTest CHECK (Action <> 'identity.bootstrap.upgrade.course-assignment.v1');")
+    try:
+        upgrade(env,database,"course-assignment/v1",ok=False)
+        db("IF EXISTS (SELECT 1 FROM [identity].GovernedRoleGrants WHERE PermissionCode='teachers.assign') THROW 51000,'Partial course assignment activation',1;")
+    finally:
+        db("ALTER TABLE governance.AuditLogs DROP CONSTRAINT CK_CourseScopeUpgradeTest;")
+    upgrade(env,database,"course-assignment/v1")
+    upgrade(env,database,"course-assignment/v1")
+    old_admin.request(root+"?teacherId="+tid+"&versionId="+str(uuid4()),H.FORBIDDEN)
+    admin=fresh(admin_login)
+    verify(admin,uid,start(admin,uid),recovery[4],"recovery")
+    target=admin.request(ROOT+"/accounts/"+tid)
+    admin.post(ROOT+"/accounts/"+tid+"/suspension",{"expectedAccountId":str(uid),"revision":target["revision"],
+        "suspend":False,"reason":"Fresh explicit assignment acceptance"})
+    assigned_teacher=teacher_login(username)
+    foreign=other.request(PART)["teacher"]
+    source_id=foreign["teacherId"]
+    source_teacher=teacher_login(foreign["username"])
+    source_profile=publish(source_teacher,admin,source_id,uid,source_teacher.request(OWN),name="Source tutor for transfer")
+    path,payload=publish_body(prepare_original(source_teacher,admin,"Pinned transfer course"))
+    original=admin.post(path,payload)
+    source_offer=source_teacher.post(OFFERINGS,offering_input(source_id,original,capacity=2))
+    guest=m0.Session(URL)
+    learners=[register_and_confirm(URL),register_and_confirm(URL)]
+    receipts=[]
+    for learner,login,lid in learners:
+        learner.post("/profile/me",m0.profile_input(learner))
+        choice=public_offer(guest,source_profile,source_offer)
+        receipt=join(learner,choice,join_input(lid,choice,"Private old alias"))
+        assert receipt["courseVersionId"]==original["id"]
+        session=start_lesson(learner,receipt["enrollmentId"],original)
+        complete_lesson(learner,session,"Typed answer version 1.",1)
+        receipts.append((receipt,session["id"]))
+    for receipt,_ in receipts:
+        assert source_teacher.request(ROSTER+"/"+receipt["relationshipId"]+"/progress")["lessons"]["items"][0]["completed"]
+        assigned_teacher.request(ROSTER+"/"+receipt["relationshipId"]+"/progress",H.NOT_FOUND)
+    route=root+"?teacherId="+tid+"&versionId="+original["id"]
+    guest.request(route,H.UNAUTHORIZED)
+    learners[0][0].request(route,H.FORBIDDEN)
+    assigned_teacher.request(route,H.FORBIDDEN)
+    assert admin.request(route)=={}
+    assigned_teacher.post(OFFERINGS,offering_input(tid,original),H.NOT_FOUND)
+    assigned_teacher.post("/studio/courses/"+original["id"]+"/clone",{"revision":original["revision"]},H.NOT_FOUND)
+    body={"expectedAccountId":str(uid),"teacherId":tid,"anchorVersionId":original["id"],"expectedRevision":None,
+        "authoring":True,"guidance":False,"analytics":False,"reason":"Explicit authoring only"}
+    admin.post(root,body|{"expectedAccountId":str(owner)},H.CONFLICT)
+    admin.post(root,body|{"teacherId":str(owner)},H.NOT_FOUND)
+    db("ALTER TABLE governance.AuditLogs WITH NOCHECK ADD CONSTRAINT CK_CourseScopeTest CHECK (Action <> 'teachers.course_scope.change');")
+    try:
+        admin.post(root,body,H.INTERNAL_SERVER_ERROR)
+        assert admin.request(route)=={}
+    finally:
+        db("ALTER TABLE governance.AuditLogs DROP CONSTRAINT CK_CourseScopeTest;")
+    with sync_playwright() as playwright:
+        browser=playwright.chromium.launch()
+        context=browser.new_context(viewport={"width":1280,"height":900})
+        attach_cookies(context,admin,base)
+        page=context.new_page()
+        page.goto(base)
+        page.get_by_role("button",name="Admin · Phân công Teacher",exact=True).click()
+        pane=page.get_by_role("region",name="Phân công Teacher theo khóa học")
+        pane.get_by_label("Teacher ID",exact=True).fill(tid)
+        pane.get_by_label("Course version ID",exact=True).fill(original["id"])
+        pane.get_by_role("button",name="Tải phân công",exact=True).click()
+        pane.get_by_label("Authoring",exact=True).check()
+        pane.get_by_label("Lý do phân công",exact=True).fill("Authoring from actual Admin UI")
+        page.once("dialog",lambda dialog:dialog.accept())
+        with page.expect_response(lambda r:r.request.method=="POST" and r.url.endswith(root)) as saved:
+            pane.get_by_role("button",name="Lưu phân công",exact=True).click()
+        assert saved.value.ok
+        scope=saved.value.json()
+        assert scope["authoring"] and not scope["guidance"] and not scope["analytics"]
+        assert page.evaluate("document.documentElement.scrollWidth <= window.innerWidth + 1")
+        context.close()
+        browser.close()
+    assert admin.request(route)==scope
+    assert any(c["id"]==original["id"] for c in assigned_teacher.request("/studio/courses"))
+    assert not any(c["courseId"]==original["courseId"] for c in assigned_teacher.request("/teacher/guidance/courses"))
+    assigned_teacher.post(OFFERINGS,offering_input(tid,original),H.NOT_FOUND)
+    draft=clone_version(assigned_teacher,original)
+    lesson=draft["lessons"][0]
+    preview="/studio/courses/"+draft["id"]+"/lessons/"+lesson["id"]+"/preview?revision="+draft["revision"]
+    assert assigned_teacher.request(preview)["lessonId"]==lesson["id"]
+    draft=assigned_teacher.post("/studio/courses/"+draft["id"]+"/lessons/"+lesson["id"]+"/edit",
+        {"revision":draft["revision"],"title":"Successor edited by assigned Teacher","instruction":"Preserve owner and actual contributor."})
+    path,payload=publish_body(approve_version(assigned_teacher,admin,draft),original["id"])
+    successor=admin.post(path,payload)
+    db(f"""
+        IF EXISTS(SELECT 1 FROM content.CourseVersions WHERE CourseId='{original["courseId"]}' AND AuthorId<>'{source_id}')
+          THROW 51000,'Assignment transferred ownership',1;
+        IF NOT EXISTS(SELECT 1 FROM content.CourseContributors WHERE CourseVersionId='{successor["id"]}' AND UserId='{tid}')
+          OR NOT EXISTS(SELECT 1 FROM content.ReviewRequests WHERE CourseVersionId='{successor["id"]}' AND SubmittedBy='{tid}')
+          THROW 51000,'Missing assigned editor/submitter provenance',1;
+    """)
+    command=body|{"expectedRevision":scope["revision"],"authoring":False,"guidance":True,"reason":"Switch to guidance only"}
+    admin.post(root,command|{"expectedRevision":str(uuid4())},H.CONFLICT)
+    scope=admin.post(root,command)
+    assert not scope["authoring"] and scope["guidance"] and not scope["analytics"]
+    assert not any(c["courseId"]==original["courseId"] for c in assigned_teacher.request("/studio/courses"))
+    assigned_teacher.post("/studio/courses/"+successor["id"]+"/clone",{"revision":successor["revision"]},H.NOT_FOUND)
+    assert any(c["courseId"]==original["courseId"] for c in assigned_teacher.request("/teacher/guidance/courses"))
+    assert not assigned_teacher.request(OWN)["visible"]
+    assigned_profile=publish(assigned_teacher,admin,tid,uid,assigned_teacher.request(OWN),name="Destination tutor for transfer")
+    destination=assigned_teacher.post(OFFERINGS,offering_input(tid,successor,capacity=1))
+    assert destination["activeVersionId"]==successor["id"]
+    ended=[]
+    for (learner,login,lid),(receipt,session_id) in zip(learners,receipts):
+        learner.request(RELATIONS+"/"+receipt["relationshipId"]+"/transfer-options",H.CONFLICT)
+        item=next(x for x in learner.request(RELATIONS)["items"] if x["id"]==receipt["relationshipId"])
+        terminal=learner.post(RELATIONS+"/"+item["id"]+"/end",{"expectedAccountId":str(lid),"expectedRevision":item["revision"],"reason":None})
+        source_teacher.request(ROSTER+"/"+item["id"]+"/progress",H.NOT_FOUND)
+        choices=learner.request(RELATIONS+"/"+item["id"]+"/transfer-options")
+        choice,=choices["items"]
+        assert choice["id"]==destination["id"] and choice["courseVersionId"]==original["id"] and choice["hasSeat"]
+        payload=join_input(lid,choice,"Fresh transfer alias")|{"previousRelationshipId":item["id"],"expectedPreviousRevision":terminal["revision"]}
+        ended.append((terminal,choice,payload))
+    learners[1][0].request(RELATIONS+"/"+ended[0][0]["id"]+"/transfer-options",H.NOT_FOUND)
+    learner=learners[0][0]
+    old,choice,payload=ended[0]
+    join(learner,choice,payload|{"consent":False},H.BAD_REQUEST)
+    join(learner,choice,payload|{"expectedCourseVersionId":successor["id"]},H.CONFLICT)
+    join(learner,choice,payload|{"expectedPreviousRevision":str(uuid4())},H.CONFLICT)
+    db("ALTER TABLE governance.AuditLogs WITH NOCHECK ADD CONSTRAINT CK_TransferAuditTest CHECK (Action <> 'teachers.relationship.transfer');")
+    try:
+        join(learner,choice,payload,H.INTERNAL_SERVER_ERROR)
+        assert not assigned_teacher.request(ROSTER)["items"]
+        assert learner.request(RELATIONS+"/"+old["id"]+"/transfer-options")["items"][0]["hasSeat"]
+    finally:
+        db("ALTER TABLE governance.AuditLogs DROP CONSTRAINT CK_TransferAuditTest;")
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        outcomes=list(pool.map(lambda i:join(learners[i][0],ended[i][1],ended[i][2],(H.OK,H.CONFLICT)),range(2)))
+    winners=[i for i,x in enumerate(outcomes) if "relationshipId" in x]
+    assert len(winners)==1
+    win=winners[0]; lose=1-win
+    receipt=outcomes[win]
+    wclient,_,wid=learners[win]
+    assert receipt["enrollmentId"]==receipts[win][0]["enrollmentId"] and receipt["courseVersionId"]==original["id"]
+    assert join(wclient,ended[win][1],ended[win][2])==receipt
+    join(wclient,ended[win][1],ended[win][2]|{"alias":"Changed replay"},H.CONFLICT)
+    assert not learners[lose][0].request(RELATIONS+"/"+ended[lose][0]["id"]+"/transfer-options")["items"][0]["hasSeat"]
+    newrel=receipt["relationshipId"]
+    progress=assigned_teacher.request(ROSTER+"/"+newrel+"/progress")
+    assert progress["alias"]=="Fresh transfer alias"
+    assert not progress["lessons"]["items"][0]["completed"] and progress["lessons"]["items"][0]["bestScorePercent"] is None
+    assigned_teacher.request(ROSTER+"/"+receipts[win][0]["relationshipId"]+"/progress",H.NOT_FOUND)
+    assigned_teacher.request(ROSTER+"/"+receipts[win][0]["relationshipId"]+"/assignments",H.NOT_FOUND)
+    source_teacher.request(ROSTER+"/"+newrel+"/progress",H.NOT_FOUND)
+    assert wclient.request("/sessions/"+receipts[win][1])["id"]==receipts[win][1]
+    now=start_lesson(wclient,receipt["enrollmentId"],original)
+    complete_lesson(wclient,now,"Typed answer version 1.",1)
+    assert assigned_teacher.request(ROSTER+"/"+newrel+"/progress")["lessons"]["items"][0]["completed"]
+    item=next(x for x in wclient.request(RELATIONS)["items"] if x["id"]==newrel)
+    wclient.post(RELATIONS+"/"+newrel+"/end",{"expectedAccountId":str(wid),"expectedRevision":item["revision"],"reason":None})
+    with sync_playwright() as playwright:
+        browser=playwright.chromium.launch()
+        page=browser.new_page(base_url=base,viewport={"width":390,"height":900})
+        page.goto(base)
+        browser_login(page,learners[lose][1],learners[lose][2],expect)
+        page.get_by_role("button",name="Khóa học với gia sư",exact=True).click()
+        page.get_by_role("button",name="Chuyển gia sư",exact=True).click()
+        pane=page.get_by_role("region",name="Chuyển gia sư")
+        expect(pane.get_by_role("heading",name="Destination tutor for transfer · Pinned transfer course",exact=True)).to_be_visible()
+        pane.get_by_label("Tên chia sẻ mới").fill("Browser new consent")
+        pane.get_by_label("Tôi đồng ý chia sẻ phạm vi hướng dẫn từ lần đăng ký mới.").check()
+        with page.expect_response(lambda r:r.request.method=="POST" and r.url.endswith("/join")) as transferred:
+            pane.get_by_role("button",name="Xác nhận chuyển gia sư",exact=True).click()
+        assert transferred.value.ok
+        browser_receipt=transferred.value.json()
+        assert browser_receipt["enrollmentId"]==receipts[lose][0]["enrollmentId"] and browser_receipt["courseVersionId"]==original["id"]
+        assert page.evaluate("document.documentElement.scrollWidth <= window.innerWidth + 1")
+        browser.close()
+    revoke=command|{"expectedRevision":scope["revision"],"guidance":False,"reason":"Revoke assigned course scope"}
+    admin.post(root,revoke)
+    assert assigned_teacher.request(ROSTER)["total"]==0
+    assigned_teacher.request(ROSTER+"/"+browser_receipt["relationshipId"]+"/progress",H.NOT_FOUND)
+    assert not next(x for x in assigned_teacher.request(OFFERINGS)["items"] if x["id"]==destination["id"])["open"]
+    loser=learners[lose][0]
+    assert next(x for x in loser.request(RELATIONS)["items"] if x["id"]==browser_receipt["relationshipId"])["status"]=="Revoked"
+    assert loser.request("/sessions/"+receipts[lose][1])["id"]==receipts[lose][1]
+    db(f"""
+        IF (SELECT COUNT(*) FROM learning.LearningRelationships WHERE TransferFromRelationshipId IN ('{receipts[0][0]["relationshipId"]}','{receipts[1][0]["relationshipId"]}'))<>2
+          THROW 51000,'Missing or duplicated transfer provenance',1;
+        IF EXISTS(SELECT 1 FROM learning.LearningRelationships WHERE TransferFromRelationshipId IN ('{receipts[0][0]["relationshipId"]}','{receipts[1][0]["relationshipId"]}') AND CourseVersionId<>'{original["id"]}')
+          THROW 51000,'Transfer changed pinned version',1;
+        IF NOT EXISTS(SELECT 1 FROM content.CourseContributors WHERE CourseVersionId='{successor["id"]}' AND UserId='{tid}')
+          THROW 51000,'Revocation removed historical contributor',1;
+        IF EXISTS(SELECT 1 FROM governance.AuditLogs WHERE Action='teachers.relationship.transfer' AND SafeDetails LIKE '%Private old alias%')
+          THROW 51000,'Private prior alias leaked',1;
+    """)
+    print("PASS Teacher course assignment and transfer SQL/HTTP/Chromium: explicit MFA scope, separate authoring/guidance, contributor provenance, pinned transfer, rollback/race/replay, fresh consent and revoke",flush=True)
+
+
 def main():
     parser=argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--sql-container",required=True)
@@ -769,6 +969,9 @@ def main():
         with m0.run_api(URL,env):
             browser_flow(args.browser_base,data,username,result)
             feedback_acceptance(db,env,args.database,args.browser_base,data,tid,username,result)
+        # Independent fixture host: retain DB and keys, not prior scenario's login rate bucket.
+        with m0.run_api(URL,env):
+            course_assignment_acceptance(db,env,args.database,args.browser_base,data,tid,username)
 
 if __name__=="__main__":
     main()

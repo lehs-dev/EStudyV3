@@ -25,6 +25,7 @@ internal static class TeacherGuidanceMapping
             b.ToTable("LearningRelationships", "learning", t =>
             {
                 t.HasCheckConstraint("CK_LearningRelationships_Consent", "[TeacherId]<>[LearnerId] AND [SharingPolicyVersion]='guided/1' AND [ConsentedAt]=[ActivatedAt] AND [TeacherEpochAtActivation]>=0 AND [LearnerEpochAtActivation]>=0 AND LEN([Alias]) BETWEEN 1 AND 80");
+                t.HasCheckConstraint("CK_LearningRelationships_Transfer", "([TransferFromRelationshipId] IS NULL AND [TransferFromRevision] IS NULL) OR ([TransferFromRelationshipId] IS NOT NULL AND [TransferFromRevision] IS NOT NULL AND [TransferFromRelationshipId]<>[Id])");
                 t.HasCheckConstraint("CK_LearningRelationships_End", "([EndedAt] IS NULL AND [EndedBy] IS NULL AND [EndReason] IS NULL AND [EndKind] IS NULL) OR ([EndedAt]>=[ActivatedAt] AND (([EndKind]='Revoked' AND [EndedBy] IS NULL AND [EndReason] IS NOT NULL) OR ([EndKind]='LearnerEnded' AND [EndedBy]=[LearnerId]) OR ([EndKind]='TeacherEnded' AND [EndedBy]=[TeacherId] AND [EndReason] IS NOT NULL)))");
             });
             b.HasKey(x => x.Id); b.Property(x => x.Id).ValueGeneratedNever();
@@ -34,6 +35,10 @@ internal static class TeacherGuidanceMapping
             b.Property(x => x.SharingPolicyVersion).HasMaxLength(32);
             b.Property(x => x.EndReason).HasMaxLength(1000);
             b.Property(x => x.EndKind).HasMaxLength(16);
+            b.HasAlternateKey(x => new { x.Id, x.EnrollmentId });
+            b.HasOne<LearningRelationship>().WithMany().HasForeignKey(x => new { x.TransferFromRelationshipId, x.EnrollmentId })
+                .HasPrincipalKey(x => new { x.Id, x.EnrollmentId }).OnDelete(DeleteBehavior.Restrict);
+            b.HasIndex(x => x.TransferFromRelationshipId).IsUnique().HasFilter("[TransferFromRelationshipId] IS NOT NULL");
             b.HasIndex(x => x.JoinRequestId).IsUnique();
             b.HasIndex(x => x.EnrollmentId).IsUnique().HasFilter("[EndedAt] IS NULL");
             b.HasIndex(x => new { x.OfferingId, x.EndedAt });
