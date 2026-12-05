@@ -112,8 +112,9 @@ def acceptance(db, base, data, tid, username, entries):
         page.goto(base)
         page.get_by_role("button",name="Teacher Studio",exact=True).click()
         pane=page.get_by_role("article").filter(has=page.get_by_role("heading",name=draft["title"],exact=True))
-        instruction=pane.locator("li").filter(has=page.get_by_text("UC26 read-only content.",exact=True))
-        exercise=pane.locator("li").filter(has=page.get_by_text(exercise_prompt,exact=True))
+        # Select the block item, not its enclosing lesson <li> (also contains both texts).
+        instruction=pane.get_by_text("UC26 read-only content.",exact=True).locator("xpath=..")
+        exercise=pane.get_by_text(exercise_prompt,exact=True).locator("xpath=../..")
         expect(instruction).to_have_count(1)
         expect(exercise).to_have_count(1)
         expect(exercise.get_by_role("group",name="Video Development")).to_have_count(0)
