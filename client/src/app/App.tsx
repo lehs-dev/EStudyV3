@@ -32,6 +32,7 @@ import { LeaderboardPage, leaderboardPath } from './LeaderboardPage';
 import { DueReviewPage } from './DueReviewPage';
 import type { ProfileView } from './LearningProfilePage';
 import type { LoginInput, ModalMode } from './AuthPage';
+import { StudioMediaForm } from './StudioMediaForm';
 import { api, ApiError } from '../shared/api';
 import { ActivityRenderer } from '../shared/ActivityRenderer';
 import type { ActivityAnswer } from '../shared/ActivityRenderer';
@@ -117,13 +118,15 @@ function AddExerciseForm({ course, lesson, busy, mutate }: { course: Course; les
     <button disabled={busy}>Thêm exercise</button>
   </form>;
 }
-function LessonBlocks({ course, lesson, editable, busy, mutate, onPreview }: { course: Course; lesson: CourseLesson; editable: boolean; busy: boolean; mutate: (path: string, body: object) => void; onPreview?: (target: PreviewTarget) => void }) {
+function LessonBlocks({ course, lesson, editable, busy, mutate, onPreview, mediaAccountId }: { course: Course; lesson: CourseLesson; mediaAccountId?: string; editable: boolean; busy: boolean; mutate: (path: string, body: object) => void; onPreview?: (target: PreviewTarget) => void }) {
   return <>
     <ol>{(lesson.blocks ?? []).map(b => <li key={b.id}>
       {b.type === 'Instruction' ? <p className="breakable">{String(b.payload?.text ?? '')}</p> : <div>
         <span className="tag">{exerciseLabel(b.exercise?.type ?? '')} · {b.exercise?.maxPoints} điểm{b.exercise?.required ? '' : ' · không bắt buộc'}</span>
         <p className="breakable">{String(b.payload?.prompt ?? '')}</p>
-        {Array.isArray(b.payload?.options) && <ol>{b.payload.options.map((o: { id: string; text: string }) => <li key={o.id}>{o.text}{b.exercise && Array.isArray(b.exercise.answer?.correctOptionIds) && b.exercise.answer.correctOptionIds.includes(o.id) ? ' ✓' : ''}</li>)}</ol>}
+        {Array.isArray(b.payload?.options) && <ol>{b.payload.options.map((o: { id: string; text: string }) => <li key={o.id}>{o.text}{b.exercise && Array.isArray(b.exercise.answer?.correctOptionIds) && b.exercise.answer.correctOptionIds.includes(o.id) ? ' ✓' : ''}{b.type === 'Instruction' && b.payload?.hasVideo && <p role="status">Đã gắn video có phụ đề và bản chép lời.</p>}
+      {editable && mediaAccountId && b.type === 'Instruction' && !b.payload?.hasVideo && <StudioMediaForm key={mediaAccountId + ':' + course.revision + ':' + b.id} accountId={mediaAccountId} versionId={course.id} revision={course.revision} blockId={b.id} busy={busy} onAttach={mutate} />}
+    </li>)}</ol>}
         {b.exercise && <p className="muted">Đáp án (chỉ creator thấy): {b.exercise.type === 'mcq' ? (Array.isArray(b.payload?.options) ? b.payload.options.filter((o: { id: string }) => b.exercise!.answer?.correctOptionIds?.includes(o.id)).map((o: { text: string }) => o.text).join(', ') : '') : b.exercise.type === 'fill-blank' ? (b.exercise.answer?.acceptedAnswers ?? []).map((a: string[]) => a.join(' / ')).join(' | ') : b.exercise.answer?.expected ?? ''}</p>}
         {b.exercise?.feedback && <p className="muted">Phản hồi: {b.exercise.feedback}</p>}
       </div>}
@@ -145,7 +148,7 @@ function LessonBlocks({ course, lesson, editable, busy, mutate, onPreview }: { c
     </>}
   </>;
 }
-function CourseSections({ course, busy, mutate, onPreview, scoringAccountId }: { course: Course; busy: boolean; mutate: (path: string, body: object) => void; onPreview?: (target: PreviewTarget) => void; scoringAccountId?: string }) {
+function CourseSections({ course, busy, mutate, onPreview, scoringAccountId, mediaAccountId }: { course: Course; busy: boolean; mutate: (path: string, body: object) => void; onPreview?: (target: PreviewTarget) => void; scoringAccountId?: string; mediaAccountId?: string }) {
   const editable = ['Draft', 'ChangesRequested'].includes(course.status);
   const moveItem = (list: { id: string }[], index: number, delta: number, url: string) => {
     const next = [...list];
@@ -159,7 +162,7 @@ function CourseSections({ course, busy, mutate, onPreview, scoringAccountId }: {
       <h4>{s.position}. {s.title}{s.isDefault ? ' (mặc định)' : ''}</h4>
       {s.objective && <p className="breakable">{s.objective}</p>}
       <ol>{s.lessons.map((l, li) => <li key={l.id}><strong>{l.title}</strong>
-        <LessonBlocks course={course} lesson={l} editable={editable} busy={busy} mutate={mutate} onPreview={onPreview} />
+        <LessonBlocks course={course} lesson={l} editable={editable} busy={busy} mutate={mutate} onPreview={onPreview} mediaAccountId={mediaAccountId} />
         {editable && scoringAccountId && <ScoringOverrideForm key={course.revision + ':' + l.id} label="Ngưỡng đạt bài học (%)" value={l.passThresholdOverride} busy={busy} onSave={value => mutate(`/studio/courses/${course.id}/lessons/${l.id}/scoring`, {expectedAccountId: scoringAccountId, revision: course.revision, passThreshold: value})} />}
         {editable && <div className="actions">
           <button type="button" className="secondary" disabled={busy || li === 0} onClick={() => moveItem(s.lessons, li, -1, `/studio/courses/${course.id}/sections/${s.id}/lessons/reorder`)}>Bài lên ↑</button>
@@ -865,7 +868,7 @@ function Workspace() {
         <AdminReviewQueue key={actor.id} accountId={actor.id} permissions={actor.permissions}
           refreshKey={adminRefresh} refreshing={busy || loading} onDenied={refreshActor} />}
       {space === 'admin' && (!has('admin.access') || !has('content.review')) && <p role="alert">Bạn không có quyền kiểm duyệt.</p>}
-      {actor && space === 'studio' && has('content.create') && !draftPreview && courses.map(c => <article className="panel" key={c.id}><span className="tag">{c.level} · {statuses[c.status] ?? c.status}{c.versionNumber ? ` · Phiên bản ${c.versionNumber}` : ''}</span><h3>{c.title}</h3>{c.summary && <p className="breakable">{c.summary}</p>}{c.objective && <p className="breakable">Mục tiêu: {c.objective}</p>}{c.topics?.length > 0 && <p>{c.topics.map(t => t.name).join(' · ')}</p>}{c.reviewNote && <p>Lý do trả lại: {c.reviewNote}</p>}<CourseSections course={c} busy={busy || cloning} mutate={mutate} onPreview={setDraftPreview} scoringAccountId={isTeacher && has('content.scoring.configure') ? actor.id : undefined} />
+      {actor && space === 'studio' && has('content.create') && !draftPreview && courses.map(c => <article className="panel" key={c.id}><span className="tag">{c.level} · {statuses[c.status] ?? c.status}{c.versionNumber ? ` · Phiên bản ${c.versionNumber}` : ''}</span><h3>{c.title}</h3>{c.summary && <p className="breakable">{c.summary}</p>}{c.objective && <p className="breakable">Mục tiêu: {c.objective}</p>}{c.topics?.length > 0 && <p>{c.topics.map(t => t.name).join(' · ')}</p>}{c.reviewNote && <p>Lý do trả lại: {c.reviewNote}</p>}<CourseSections course={c} busy={busy || cloning} mutate={mutate} onPreview={setDraftPreview} scoringAccountId={isTeacher && has('content.scoring.configure') ? actor.id : undefined} mediaAccountId={isTeacher ? actor.id : undefined} />
         {c.status === 'Published' && <button type="button" className="secondary" disabled={busy || cloning || loading} onClick={() => void cloneCourse(c)}>Tạo bản nháp từ phiên bản này</button>}
         {space === 'studio' && ['Draft','ChangesRequested'].includes(c.status) && <button className="secondary" disabled={busy || !c.lessons.length} onClick={() => mutate(`/studio/courses/${c.id}/submit`, { revision: c.revision })}>Gửi duyệt</button>}
       </article>)}
