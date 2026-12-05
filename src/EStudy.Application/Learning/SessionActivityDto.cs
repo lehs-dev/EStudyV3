@@ -19,7 +19,9 @@ public sealed record SessionActivityDto(Guid? BlockId, Guid? ExerciseId, int Pos
         // Adapt the shared allowlist to the existing session wire shape.
         var payload = view.Type switch
         {
-            "instruction" => JsonSerializer.SerializeToElement(new { text = view.Text }),
+            "instruction" => ContentBlock.HasVideoPayload(activity.Payload)
+                ? JsonSerializer.SerializeToElement(new { text = view.Text, hasVideo = true })
+                : JsonSerializer.SerializeToElement(new { text = view.Text }),
             "mcq" => JsonSerializer.SerializeToElement(new
             {
                 prompt = view.Text,

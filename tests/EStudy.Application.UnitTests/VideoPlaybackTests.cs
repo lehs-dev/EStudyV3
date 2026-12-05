@@ -136,11 +136,12 @@ public sealed class VideoPlaybackTests
             Task.FromResult<VideoSessionPin?>(sessionId == Session && userId == Learner
                 ? new VideoSessionPin(Session, Enrollment, Version, Lesson, SessionStatus) : null);
 
-        public Task<VideoReadSnapshot?> ReadAuthorizedAsync(Guid actorId, Guid enrollmentId,
+        public Task<VideoReadSnapshot?> ReadAuthorizedAsync(Guid actorId, Guid sessionId, Guid enrollmentId,
             Guid courseVersionId, Guid lessonId, Guid blockId, CancellationToken ct)
         {
             Reads++;
             Assert.Equal(Learner, actorId);
+            Assert.Equal(Session, sessionId);
             Assert.Equal(Enrollment, enrollmentId);
             Assert.Equal(Version, courseVersionId);
             Assert.Equal(Lesson, lessonId);

@@ -39,6 +39,10 @@ internal sealed class PrivateMediaPayload
         AssetId == asset.Id && asset.Status == MediaStatus.Ready && Matches(asset, Bytes)
             ? Bytes.ToArray() : null;
 
+    internal byte[]? ReadForScan(MediaAsset asset) =>
+        AssetId == asset.Id && asset.Status == MediaStatus.PendingScan && Matches(asset, Bytes)
+            ? Bytes.ToArray() : null;
+
     private static bool Matches(MediaAsset asset, byte[] bytes) =>
         bytes.LongLength == asset.ByteLength && bytes.Length is > 0 and <= MaxBytes &&
         string.Equals(Convert.ToHexString(SHA256.HashData(bytes)), asset.ContentHash, StringComparison.OrdinalIgnoreCase);

@@ -1,5 +1,6 @@
 using System.Text.Json;
 using EStudy.Domain.Common;
+using EStudy.Domain.Media;
 
 namespace EStudy.Domain.Content;
 
@@ -29,15 +30,39 @@ public sealed class ContentBlock
     public string SchemaVersion { get; private set; } = null!;
     public bool RequiresAcknowledgment { get; private set; }
     public Exercise? Exercise { get; private set; }
+    public VideoAttachment? Video { get; private set; }
     internal void SetPosition(int position) => Position = position;
-    internal void UpdatePayload(string payload) => Payload = payload;
+    internal void UpdatePayload(string payload) =>
+        Payload = Video is null ? payload : VideoInstructionPayload(InstructionText(payload));
+
+    internal void AttachVideo(VideoAttachment video)
+    {
+        if (Type != BlockType.Instruction || Exercise is not null || Video is not null ||
+            video.BlockId != Id)
+            throw new DomainException("media.invalid_attachment", "An instruction block may have one immutable video attachment.");
+        Video = video;
+        Payload = VideoInstructionPayload(InstructionText(Payload));
+    }
+
+    private static string VideoInstructionPayload(string text) => JsonSerializer.Serialize(new { text, hasVideo = true });
+
+    public static bool HasVideoPayload(string payload)
+    {
+        try
+        {
+            using var doc = JsonDocument.Parse(payload);
+            return doc.RootElement.ValueKind == JsonValueKind.Object &&
+                doc.RootElement.TryGetProperty("hasVideo", out var flag) && flag.ValueKind == JsonValueKind.True;
+        }
+        catch (JsonException) { return false; }
+    }
     internal void AttachExercise(Exercise exercise) => Exercise = exercise;
 
     internal void ValidateForReview()
     {
         if (Type == BlockType.Instruction)
         {
-            if (SchemaVersion != "instruction/1" || Exercise is not null)
+            if (SchemaVersion != "instruction/1" || Exercise is not null || HasVideoPayload(Payload) != (Video is not null))
                 throw new DomainException("content.invalid_review_content", "Instruction block schema is invalid.");
             try
             {

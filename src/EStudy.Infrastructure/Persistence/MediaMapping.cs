@@ -1,4 +1,5 @@
 using EStudy.Domain.Media;
+using EStudy.Domain.Content;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.EntityFrameworkCore;
 
@@ -30,6 +31,17 @@ internal static class MediaMapping
             b.Property(x => x.Revision).IsConcurrencyToken();
             b.HasIndex(x => x.OwnerId);
             b.HasOne<IdentityUser<Guid>>().WithMany().HasForeignKey(x => x.OwnerId).OnDelete(DeleteBehavior.Restrict);
+        });
+        model.Entity<VideoAttachment>(b =>
+        {
+            b.ToTable("VideoAttachments", "content", t =>
+                t.HasCheckConstraint("CK_VideoAttachments_Distinct", "[VideoAssetId] <> [CaptionsAssetId] AND [VideoAssetId] <> [TranscriptAssetId] AND [CaptionsAssetId] <> [TranscriptAssetId]"));
+            b.HasKey(x => x.BlockId);
+            b.Property(x => x.BlockId).ValueGeneratedNever();
+            b.HasOne<ContentBlock>().WithOne(x => x.Video).HasForeignKey<VideoAttachment>(x => x.BlockId).OnDelete(DeleteBehavior.Restrict);
+            b.HasOne<MediaAsset>().WithMany().HasForeignKey(x => x.VideoAssetId).OnDelete(DeleteBehavior.Restrict);
+            b.HasOne<MediaAsset>().WithMany().HasForeignKey(x => x.CaptionsAssetId).OnDelete(DeleteBehavior.Restrict);
+            b.HasOne<MediaAsset>().WithMany().HasForeignKey(x => x.TranscriptAssetId).OnDelete(DeleteBehavior.Restrict);
         });
         model.Entity<PrivateMediaPayload>(b =>
         {

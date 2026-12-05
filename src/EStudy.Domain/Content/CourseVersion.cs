@@ -1,4 +1,5 @@
 using EStudy.Domain.Common;
+using EStudy.Domain.Media;
 
 namespace EStudy.Domain.Content;
 
@@ -161,6 +162,7 @@ public sealed class CourseVersion
                     if (block.Exercise is { } exercise)
                         newBlock.AttachExercise(new Exercise(physicalIds[exercise.Id], newBlock.Id, exercise.EvaluatorVersion,
                             exercise.AnswerJson, exercise.Feedback, exercise.Required, exercise.MaxPoints, exercise.Hint));
+                    if (block.Video is { } video) newBlock.AttachVideo(video.CopyForBlock(newBlock.Id));
                     newLesson.AddBlock(newBlock);
                 }
             }
@@ -414,6 +416,16 @@ public sealed class CourseVersion
         CheckRevision(revision);
         RequireReviewRequest(ApprovedReviewRequest, requestId);
         Status = PublicationStatus.Published; PublishedAt = now; Revision = revision;
+    }
+
+    public void AttachVideo(Guid blockId, Guid videoId, Guid captionsId, Guid transcriptId, Guid revision)
+    {
+        RequireEditable();
+        CheckRevision(revision);
+        var block = _lessons.SelectMany(l => l.Blocks).SingleOrDefault(b => b.Id == blockId)
+            ?? throw new DomainException("content.not_found", "Block not found.");
+        block.AttachVideo(VideoAttachment.Create(blockId, videoId, captionsId, transcriptId));
+        Revision = revision;
     }
 
     public void ConfigurePassThreshold(Guid? lessonId, decimal? threshold, Guid revision)

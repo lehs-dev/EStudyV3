@@ -17,7 +17,7 @@ public interface IVideoPlaybackSource
     // Null means no authorized video block. Recheck current account, enrollment,
     // version access (including takedown), block membership and immutable asset slots.
     // Never return a public bucket URL. No production implementation until UC-21/24.
-    Task<VideoReadSnapshot?> ReadAuthorizedAsync(Guid actorId, Guid enrollmentId,
+    Task<VideoReadSnapshot?> ReadAuthorizedAsync(Guid actorId, Guid sessionId, Guid enrollmentId,
         Guid courseVersionId, Guid lessonId, Guid blockId, CancellationToken ct);
 }
 
@@ -51,7 +51,7 @@ public sealed class VideoPlaybackUseCase(IVideoSessionQueries sessions, IVideoPl
         if (session is null || session.Id != sessionId ||
             session.Status is not ("Active" or "Paused"))
             throw NotFound();
-        var snapshot = await source.ReadAuthorizedAsync(actor.Id, session.EnrollmentId,
+        var snapshot = await source.ReadAuthorizedAsync(actor.Id, session.Id, session.EnrollmentId,
             session.CourseVersionId, session.LessonId, blockId, ct);
         if (snapshot is null || snapshot.CourseVersionId != session.CourseVersionId ||
             snapshot.LessonId != session.LessonId || snapshot.BlockId != blockId)
