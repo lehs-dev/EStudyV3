@@ -130,7 +130,12 @@ def verify_browser(base_url, screenshot_dir):
                     requests.append((request.method, request.url))
             page.on("request", capture)
             demo = page.get_by_role("region", name="Thử một câu tiếng Anh", exact=True)
-            answer = demo.get_by_label("Câu trả lời", exact=True)
+            # The implicit textarea label's DOM text can include its current
+            # value after React updates. Check the initial label, then scope
+            # the unique textbox to the demo region across retries.
+            expect(demo.get_by_label("Câu trả lời", exact=True)).to_have_count(1)
+            answer = demo.get_by_role("textbox")
+            expect(answer).to_have_count(1)
             check = demo.get_by_role("button", name="Kiểm tra đáp án", exact=True)
             expect(check).to_be_disabled()
             answer.fill("I read every day.")
