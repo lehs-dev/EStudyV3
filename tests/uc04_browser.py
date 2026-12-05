@@ -45,6 +45,14 @@ def verify(browser, base, width):
             items = [{k: r[k] for k in ("id", "title", "level")} for r in matches[(number - 1)*30:number*30]]
             route.fulfill(json={"items": items, "total": len(matches), "page": number,
                                 "pageSize": 30, "totalPages": (len(matches)+29)//30})
+        elif path.startswith("/catalog/") and path.endswith("/rating") and request.method == "GET":
+            version = path.split("/")[2]
+            assert any(r["id"] == version for r in rows)
+            route.fulfill(json={"count": 0, "average": None})
+        elif path.startswith("/feedback/courses/") and request.method == "GET":
+            version = path.rsplit("/", 1)[-1]
+            assert actor and any(r["id"] == version for r in rows)
+            route.fulfill(json={"courseId": "course", "canReview": False, "review": None, "rating": {"count": 0, "average": None}})
         elif path.startswith("/catalog/"):
             version = path.rsplit("/", 1)[-1]
             row = next(r for r in rows if r["id"] == version)
@@ -107,6 +115,8 @@ def verify(browser, base, width):
     expect(page.get_by_role("heading", name="Travel lesson 00")).to_be_visible()
     page.get_by_role("button", name="Xem trước").first.click()
     expect(page.get_by_text("Preview lesson", exact=True)).to_be_visible()
+    expect(page.get_by_text("Chưa có đánh giá", exact=True)).to_be_visible()
+    expect(page.get_by_role("button", name="Lưu đánh giá", exact=True)).to_have_count(0)
     page.get_by_role("button", name="← Quay lại catalog").click()
     reset.click()
     expect(topic).to_have_value("")

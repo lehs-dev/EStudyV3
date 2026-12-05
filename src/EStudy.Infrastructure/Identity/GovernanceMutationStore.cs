@@ -126,6 +126,17 @@ internal sealed class GovernanceMutationStore(StudyDbContext db, IGovernanceProo
     {
         await using var tx = await BeginAsync(ct);
         var actor = await authority.RequireAsync(suspend ? Permissions.SuspendUsers : Permissions.ReinstateUsers, false, false, ct);
+        var result = await StageSuspensionAsync(actor, userId, revision, suspend, reason, ct);
+        await CommitAsync(tx, ct);
+        return result;
+    }
+
+    // Shared mutation for both ordinary account governance and a scoped
+    // dispute resolution. Callers must hold the outer governance transaction.
+    internal async Task<GovernedSuspensionResult> StageSuspensionAsync(CurrentGovernanceActor actor, Guid userId,
+        Guid revision, bool suspend, string reason, CancellationToken ct)
+    {
+        await GovernanceSecurityTransaction.RequireHeldAsync(db, ct);
         if (actor.UserId == userId) throw GovernanceAuthority.Denied();
         var targetKind = await db.AccountStates.AsNoTracking().Where(s => s.UserId == userId).Select(s => s.AccountKind).SingleOrDefaultAsync(ct)
             ?? throw Missing();
@@ -149,7 +160,6 @@ internal sealed class GovernanceMutationStore(StudyDbContext db, IGovernanceProo
         db.Set<AccountSuspensionEvent>().Add(change);
         Audit(actor, suspend ? Permissions.SuspendUsers : Permissions.ReinstateUsers, "Account", userId,
             new { eventId = change.Id, previousRevision = revision, revision = state.Rev, authorizationEpoch = checked(epoch + 1) });
-        await CommitAsync(tx, ct);
         return new(userId, state.Rev, suspend, checked(epoch + 1));
     }
 

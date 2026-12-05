@@ -1,3 +1,4 @@
+import { ReportForm } from './CourseFeedbackPanel';
 import { useEffect, useRef, useState } from 'react';
 import type { FormEvent } from 'react';
 import { api, ApiError } from '../shared/api';
@@ -324,6 +325,7 @@ export function GuidedRelationships({ accountId, teacher, showProgress = false, 
         {teacher && showAssignments && item.status === 'Active' && <button className="secondary" onClick={() => setSelectedAssignments(x => x === item.id ? null : item.id)}>Quản lý bài giao</button>}
         {((teacher && showAssignments && selectedAssignments === item.id && item.status === 'Active') || !teacher) &&
           <AssignmentPanel key={accountId + ':' + item.id} accountId={accountId} relationship={item} teacher={teacher} timeZone={timeZone} onStart={onStart} />}
+        {(!teacher || item.status === 'Active') && <ReportForm key={'dispute:' + accountId + ':' + item.id} accountId={accountId} dispute path={(teacher ? '/teacher/feedback/relationships/' : '/feedback/relationships/') + item.id + '/dispute'} />}
         {item.status === 'Active' && <form onSubmit={e => void end(e,item)}>{teacher && <label>Lý do kết thúc<textarea name="reason" required maxLength={1000} /></label>}
           <button disabled={busy}>Kết thúc hướng dẫn</button></form>}
       </article>)}

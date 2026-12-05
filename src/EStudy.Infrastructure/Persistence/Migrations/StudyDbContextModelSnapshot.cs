@@ -829,6 +829,146 @@ namespace EStudy.Infrastructure.Persistence.Migrations
                         });
                 });
 
+            modelBuilder.Entity("EStudy.Domain.Governance.CourseReview", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<string>("Body")
+                        .HasMaxLength(2000)
+                        .HasColumnType("nvarchar(2000)");
+
+                    b.Property<Guid>("CourseId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("datetimeoffset");
+
+                    b.Property<Guid>("IntakeVersionId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<int>("Rating")
+                        .HasColumnType("int");
+
+                    b.Property<Guid>("Revision")
+                        .IsConcurrencyToken()
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<DateTimeOffset>("UpdatedAt")
+                        .HasColumnType("datetimeoffset");
+
+                    b.Property<Guid>("UserId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("CourseId", "IntakeVersionId");
+
+                    b.HasIndex("CourseId", "Rating");
+
+                    b.HasIndex("UserId", "CourseId")
+                        .IsUnique();
+
+                    b.ToTable("CourseReviews", "governance", t =>
+                        {
+                            t.HasCheckConstraint("CK_CourseReviews_Body", "[Body] IS NULL OR LEN([Body]) BETWEEN 1 AND 2000");
+
+                            t.HasCheckConstraint("CK_CourseReviews_Rating", "[Rating] BETWEEN 1 AND 5");
+
+                            t.HasCheckConstraint("CK_CourseReviews_Time", "[UpdatedAt]>=[CreatedAt]");
+                        });
+                });
+
+            modelBuilder.Entity("EStudy.Domain.Governance.ReportCase", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<Guid?>("AssigneeId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<Guid>("CourseId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("datetimeoffset");
+
+                    b.Property<string>("DecisionReason")
+                        .HasMaxLength(2000)
+                        .HasColumnType("nvarchar(2000)");
+
+                    b.Property<DateTimeOffset?>("InvestigatedAt")
+                        .HasColumnType("datetimeoffset");
+
+                    b.Property<string>("Kind")
+                        .IsRequired()
+                        .HasMaxLength(32)
+                        .HasColumnType("nvarchar(32)");
+
+                    b.Property<string>("Outcome")
+                        .HasMaxLength(2000)
+                        .HasColumnType("nvarchar(2000)");
+
+                    b.Property<string>("PayloadHash")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("nchar(64)")
+                        .IsFixedLength();
+
+                    b.Property<string>("Reason")
+                        .IsRequired()
+                        .HasMaxLength(2000)
+                        .HasColumnType("nvarchar(2000)");
+
+                    b.Property<Guid?>("RelationshipId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<Guid>("ReporterId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<Guid>("RequestKey")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<DateTimeOffset?>("ResolvedAt")
+                        .HasColumnType("datetimeoffset");
+
+                    b.Property<Guid>("Revision")
+                        .IsConcurrencyToken()
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<string>("Stage")
+                        .IsRequired()
+                        .HasMaxLength(16)
+                        .HasColumnType("nvarchar(16)");
+
+                    b.Property<Guid>("TargetVersionId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("AssigneeId");
+
+                    b.HasIndex("CourseId", "TargetVersionId");
+
+                    b.HasIndex("RelationshipId", "TargetVersionId");
+
+                    b.HasIndex("ReporterId", "CreatedAt");
+
+                    b.HasIndex("ReporterId", "RequestKey")
+                        .IsUnique();
+
+                    b.HasIndex("CourseId", "Stage", "CreatedAt", "Id");
+
+                    b.ToTable("Reports", "governance", t =>
+                        {
+                            t.HasCheckConstraint("CK_Reports_Reason", "LEN([Reason]) BETWEEN 1 AND 2000");
+
+                            t.HasCheckConstraint("CK_Reports_State", "([Stage]='Open' AND [AssigneeId] IS NULL AND [InvestigatedAt] IS NULL AND [ResolvedAt] IS NULL AND [DecisionReason] IS NULL AND [Outcome] IS NULL) OR ([Stage]='Assigned' AND [AssigneeId] IS NOT NULL AND [ResolvedAt] IS NULL AND [DecisionReason] IS NULL AND [Outcome] IS NULL) OR ([Stage] IN ('Resolved','Dismissed') AND [AssigneeId] IS NOT NULL AND [ResolvedAt] IS NOT NULL AND [ResolvedAt]>=[CreatedAt] AND [DecisionReason] IS NOT NULL AND [Outcome] IS NOT NULL AND LEN([DecisionReason]) BETWEEN 1 AND 2000 AND LEN([Outcome]) BETWEEN 1 AND 2000)");
+
+                            t.HasCheckConstraint("CK_Reports_Target", "([Kind]='Course' AND [RelationshipId] IS NULL) OR ([Kind]='GuidedRelationship' AND [RelationshipId] IS NOT NULL)");
+                        });
+                });
+
             modelBuilder.Entity("EStudy.Domain.Identity.TeacherAccountLink", b =>
                 {
                     b.Property<Guid>("LearnerId")
@@ -2354,6 +2494,38 @@ namespace EStudy.Infrastructure.Persistence.Migrations
                         });
                 });
 
+            modelBuilder.Entity("EStudy.Infrastructure.Persistence.CourseReviewReceipt", b =>
+                {
+                    b.Property<Guid>("UserId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<Guid>("RequestKey")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<Guid>("CourseId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("datetimeoffset");
+
+                    b.Property<string>("PayloadHash")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("nchar(64)")
+                        .IsFixedLength();
+
+                    b.Property<Guid>("ReviewId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.HasKey("UserId", "RequestKey");
+
+                    b.HasIndex("UserId", "CreatedAt");
+
+                    b.HasIndex("ReviewId", "UserId", "CourseId");
+
+                    b.ToTable("CourseReviewReceipts", "governance");
+                });
+
             modelBuilder.Entity("EStudy.Infrastructure.Persistence.DailyPlanReceipt", b =>
                 {
                     b.Property<Guid>("LearnerId")
@@ -2538,6 +2710,62 @@ namespace EStudy.Infrastructure.Persistence.Migrations
 
                             t.HasCheckConstraint("CK_LeaderboardModeration_Utc", "DATEPART(TZOFFSET,[OccurredAt])=0");
                         });
+                });
+
+            modelBuilder.Entity("EStudy.Infrastructure.Persistence.ReportModeratorScope", b =>
+                {
+                    b.Property<Guid>("ModeratorId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<Guid>("CourseId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<Guid>("AnchorVersionId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<DateTimeOffset>("GrantedAt")
+                        .HasColumnType("datetimeoffset");
+
+                    b.Property<Guid>("GrantedBy")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.HasKey("ModeratorId", "CourseId");
+
+                    b.HasIndex("GrantedBy");
+
+                    b.HasIndex("CourseId", "AnchorVersionId");
+
+                    b.ToTable("ReportModeratorScopes", "governance");
+                });
+
+            modelBuilder.Entity("EStudy.Infrastructure.Persistence.ReportMutationReceipt", b =>
+                {
+                    b.Property<Guid>("ActorId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<Guid>("RequestKey")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("datetimeoffset");
+
+                    b.Property<string>("PayloadHash")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("nchar(64)")
+                        .IsFixedLength();
+
+                    b.Property<Guid>("ReportId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<Guid>("Revision")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.HasKey("ActorId", "RequestKey");
+
+                    b.HasIndex("ReportId");
+
+                    b.ToTable("ReportMutationReceipts", "governance");
                 });
 
             modelBuilder.Entity("EStudy.Infrastructure.Persistence.ReviewLog", b =>
@@ -3242,6 +3470,49 @@ namespace EStudy.Infrastructure.Persistence.Migrations
                         .IsRequired();
                 });
 
+            modelBuilder.Entity("EStudy.Domain.Governance.CourseReview", b =>
+                {
+                    b.HasOne("Microsoft.AspNetCore.Identity.IdentityUser<System.Guid>", null)
+                        .WithMany()
+                        .HasForeignKey("UserId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("EStudy.Domain.Content.CourseVersion", null)
+                        .WithMany()
+                        .HasForeignKey("CourseId", "IntakeVersionId")
+                        .HasPrincipalKey("CourseId", "Id")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("EStudy.Domain.Governance.ReportCase", b =>
+                {
+                    b.HasOne("Microsoft.AspNetCore.Identity.IdentityUser<System.Guid>", null)
+                        .WithMany()
+                        .HasForeignKey("AssigneeId")
+                        .OnDelete(DeleteBehavior.Restrict);
+
+                    b.HasOne("Microsoft.AspNetCore.Identity.IdentityUser<System.Guid>", null)
+                        .WithMany()
+                        .HasForeignKey("ReporterId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("EStudy.Domain.Content.CourseVersion", null)
+                        .WithMany()
+                        .HasForeignKey("CourseId", "TargetVersionId")
+                        .HasPrincipalKey("CourseId", "Id")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("EStudy.Domain.Learning.LearningRelationship", null)
+                        .WithMany()
+                        .HasForeignKey("RelationshipId", "TargetVersionId")
+                        .HasPrincipalKey("Id", "CourseVersionId")
+                        .OnDelete(DeleteBehavior.Restrict);
+                });
+
             modelBuilder.Entity("EStudy.Domain.Identity.TeacherAccountLink", b =>
                 {
                     b.HasOne("EStudy.Infrastructure.Identity.AccountState", null)
@@ -3671,6 +3942,16 @@ namespace EStudy.Infrastructure.Persistence.Migrations
                         .IsRequired();
                 });
 
+            modelBuilder.Entity("EStudy.Infrastructure.Persistence.CourseReviewReceipt", b =>
+                {
+                    b.HasOne("EStudy.Domain.Governance.CourseReview", null)
+                        .WithMany()
+                        .HasForeignKey("ReviewId", "UserId", "CourseId")
+                        .HasPrincipalKey("Id", "UserId", "CourseId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+                });
+
             modelBuilder.Entity("EStudy.Infrastructure.Persistence.DailyPlanReceipt", b =>
                 {
                     b.HasOne("EStudy.Infrastructure.Persistence.DailyPlanRow", null)
@@ -3723,6 +4004,43 @@ namespace EStudy.Infrastructure.Persistence.Migrations
                         .HasForeignKey("LearnerId", "PreviousEventId")
                         .HasPrincipalKey("LearnerId", "Id")
                         .OnDelete(DeleteBehavior.Restrict);
+                });
+
+            modelBuilder.Entity("EStudy.Infrastructure.Persistence.ReportModeratorScope", b =>
+                {
+                    b.HasOne("Microsoft.AspNetCore.Identity.IdentityUser<System.Guid>", null)
+                        .WithMany()
+                        .HasForeignKey("GrantedBy")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("Microsoft.AspNetCore.Identity.IdentityUser<System.Guid>", null)
+                        .WithMany()
+                        .HasForeignKey("ModeratorId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("EStudy.Domain.Content.CourseVersion", null)
+                        .WithMany()
+                        .HasForeignKey("CourseId", "AnchorVersionId")
+                        .HasPrincipalKey("CourseId", "Id")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("EStudy.Infrastructure.Persistence.ReportMutationReceipt", b =>
+                {
+                    b.HasOne("Microsoft.AspNetCore.Identity.IdentityUser<System.Guid>", null)
+                        .WithMany()
+                        .HasForeignKey("ActorId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("EStudy.Domain.Governance.ReportCase", null)
+                        .WithMany()
+                        .HasForeignKey("ReportId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
                 });
 
             modelBuilder.Entity("EStudy.Infrastructure.Persistence.ReviewLog", b =>
