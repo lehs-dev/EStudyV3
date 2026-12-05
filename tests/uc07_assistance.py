@@ -330,13 +330,13 @@ def verify_browser(learner, title, course_id, screenshot_dir):
                                        activity.get_by_role("button", name="Xem đáp án", exact=True))
                 assert confirmations == [("confirm", "Xem đáp án sẽ tính 0 điểm cho hoạt động này. Bạn có muốn tiếp tục?")]
                 assert revealed["content"] == [ANSWER]
-                expect(activity.get_by_text(ANSWER, exact=False)).to_be_visible()
+                expect(activity.get_by_role("listitem").filter(has_text=ANSWER)).to_have_text(ANSWER)
                 expect(activity.get_by_text("Hoạt động này được tính 0 điểm.", exact=True)).to_be_visible()
                 expect(activity.get_by_text("5/5 điểm", exact=False)).to_have_count(0)
                 with page.expect_response(lambda r: r.request.method == "GET" and r.url.endswith(f"/api/v1/sessions/{study_id}")) as refreshed:
                     page.reload()
                 assert refreshed.value.ok and latest_attempt(refreshed.value.json(), required_id)["earnedPoints"] == 0
-                expect(activity.get_by_text(ANSWER, exact=False)).to_be_visible()
+                expect(activity.get_by_role("listitem").filter(has_text=ANSWER)).to_have_text(ANSWER)
                 expect(activity.get_by_text(HINT, exact=False)).to_be_visible()
                 expect(activity.get_by_text("Hoạt động này được tính 0 điểm.", exact=True)).to_be_visible()
                 assert page.evaluate("document.documentElement.scrollWidth <= window.innerWidth")
