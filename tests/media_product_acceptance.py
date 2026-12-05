@@ -153,14 +153,30 @@ def acceptance(db, base, data, tid, username, entries):
         expect(form).to_be_visible()
         for label,(file,_) in zip(("Video WebM","Phụ đề WebVTT","Bản chép lời UTF-8"),entries):
             form.get_by_label(label,exact=True).set_input_files(str(file))
-        posted=[]
-        scans=[]
-        def capture(response):
-            if response.ok and response.request.method=="POST" and "/studio/media?" in response.url:
-                posted.append(response.json())
-            if response.ok and response.request.method=="POST" and "/studio/media/" in response.url and response.url.endswith("/scan"):
-                scans.append(response.json())
-        page.on("response",capture)
+        # Read clones of the actual fetch responses in Chromium, before the
+        # inspector can evict their bodies. No request or response is mocked;
+        # return the original Response to Studio unchanged.
+        page.evaluate("""() => {
+            const original = window.fetch;
+            const evidence = { uploads: [], scans: [], errors: [] };
+            window.__mediaAcceptance = evidence;
+            window.fetch = async (input, init) => {
+                const response = await original.call(window, input, init);
+                const method = init?.method ?? (input instanceof Request ? input.method : 'GET');
+                const path = new URL(response.url).pathname;
+                const upload = path === '/api/v1/studio/media';
+                const scan = path.startsWith('/api/v1/studio/media/') && path.endsWith('/scan');
+                if (method.toUpperCase() === 'POST' && (upload || scan)) {
+                    try {
+                        const body = await response.clone().json();
+                        evidence[upload ? 'uploads' : 'scans'].push({ path, status: response.status, body });
+                    } catch (error) {
+                        evidence.errors.push(String(error));
+                    }
+                }
+                return response;
+            };
+        }""")
         with page.expect_response(lambda response:response.request.method=="POST" and response.url.endswith(route),timeout=90000) as attached:
             form.get_by_role("button",name="Tải lên, kiểm tra và gắn video",exact=True).click()
         assert attached.value.ok, attached.value.status
@@ -170,8 +186,20 @@ def acceptance(db, base, data, tid, username, entries):
         expect(exercise.get_by_text("Đã gắn video có phụ đề và bản chép lời.",exact=True)).to_have_count(0)
         expect(pane.get_by_role("group",name="Video Development",exact=True)).to_have_count(0)
         assert page.evaluate("document.documentElement.scrollWidth <= window.innerWidth + 1")
-        assert len(posted)==3
+        evidence=page.evaluate("window.__mediaAcceptance")
+        assert not evidence["errors"], evidence["errors"]
+        assert len(evidence["uploads"])==3 and len(evidence["scans"])==3, evidence
+        assert all(200<=x["status"]<300 for x in evidence["uploads"]+evidence["scans"]), evidence
+        posted=[x["body"] for x in evidence["uploads"]]
+        scans=[x["body"] for x in evidence["scans"]]
+        assert all(x["status"]=="PendingScan" for x in posted)
+        assert all(x["status"]=="Ready" for x in scans)
         asset_ids=[str(UUID(x["id"])) for x in posted]
+        assert len(set(asset_ids))==3 and [str(UUID(x["id"])) for x in scans]==asset_ids
+        assert [x["path"] for x in evidence["scans"]]==[f"/api/v1/studio/media/{asset}/scan" for asset in asset_ids]
+        attachment_body=attached.value.request.post_data_json
+        assert [str(UUID(attachment_body[k])) for k in ("videoAssetId","captionsAssetId","transcriptAssetId")]==asset_ids
+        assert str(UUID(attachment_body["expectedAccountId"]))==str(tid)
         context.close()
         browser.close()
     assert draft["lessons"][0]["blocks"][0]["payload"]["hasVideo"] is True
