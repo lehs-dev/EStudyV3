@@ -64,6 +64,7 @@ public sealed class StudyDbContext(DbContextOptions<StudyDbContext> options)
         builder.ConfigureCourseFeedback();
         builder.ConfigureTeacherCourseScopes();
         builder.ConfigureTeacherAnalytics();
+        builder.ConfigurePrivateMedia();
 
         builder.Entity<IdentityUser<Guid>>()
             .HasIndex(user => user.NormalizedEmail)

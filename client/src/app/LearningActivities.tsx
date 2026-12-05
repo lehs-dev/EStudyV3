@@ -1,5 +1,6 @@
 import type { AnswerResult, Session, SessionActivity } from '../shared/api';
 import { ActivityRenderer } from '../shared/ActivityRenderer';
+import { SessionVideo } from './SessionVideo';
 import type { ActivityAnswer, ActivityView } from '../shared/ActivityRenderer';
 
 function viewOf(activity: SessionActivity): ActivityView {
@@ -26,6 +27,7 @@ export function LearningActivities({ session, busy, onSubmit, onAcknowledge, onA
     return <section key={activity.blockId ?? 'legacy'} aria-label={`Hoạt động ${activity.position}`}>
       <p className="muted">Hoạt động {activity.position}/{session.activityCount ?? activities.length}</p>
       <ActivityRenderer activity={viewOf(activity)} locked={finalized} scoreCapped={!!revealed} onSubmit={busy ? undefined : onSubmit} />
+      {activity.type === 'Instruction' && activity.blockId && activity.payload.hasVideo && <SessionVideo key={session.id + ':' + activity.blockId} sessionId={session.id} blockId={activity.blockId} />}
       {blockId && (activity.acknowledgedAt
         ? <p role="status">Đã xác nhận hướng dẫn</p>
         : <button type="button" disabled={busy} onClick={() => onAcknowledge(blockId)}>Xác nhận đã đọc</button>)}

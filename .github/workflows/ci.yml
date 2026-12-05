@@ -71,6 +71,9 @@ jobs:
         with:
           ref: f5709b9d663e0ce113979407f4a2393e2b92a53a
           path: previous-guidance
+      - name: Install trusted fixture decoder for Development media acceptance
+        if: matrix.suite == 'teacher-guidance'
+        run: sudo apt-get update -qq && sudo apt-get install -y ffmpeg
       - name: Build previous TG01 candidate for controlled upgrade
         if: matrix.suite == 'teacher-guidance'
         run: dotnet build previous-guidance/EStudy.slnx -c Release
