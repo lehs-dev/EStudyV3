@@ -44,7 +44,7 @@ export function TeacherAnalyticsPage({accountId}: {accountId: string}) {
   return <section className="panel" aria-label="Teacher analytics">
     <h2>Thống kê khóa học</h2><p>Chỉ kỳ UTC đã đóng và được chốt; không hiển thị dữ liệu từng học viên.</p>
     {error&&<p role="alert">{error}</p>}
-    <label>Phiên bản<select value={versionId} onChange={e=>{reset();setVersionId(e.target.value);}}>
+    <label>Chọn phiên bản khóa học<select value={versionId} onChange={e=>{reset();setVersionId(e.target.value);}}>
       <option value="">Chọn phiên bản</option>{versions?.items.map(v=><option key={v.id} value={v.id}>{v.title} · v{v.number}</option>)}
     </select></label>
     <div className="actions"><button disabled={page===1} onClick={()=>{reset();setPage(page-1);}}>Trang trước</button>

@@ -21,6 +21,7 @@ from pathlib import Path
 import secrets
 import socket
 import subprocess
+import sys
 import tempfile
 import time
 from urllib.error import HTTPError, URLError
@@ -117,8 +118,29 @@ def run_api(url, env):
                 raise RuntimeError("Development API failed to become ready on loopback.")
             yield
         except BaseException:
-            log.seek(0)
-            print(log.read().decode(errors="replace"), flush=True)
+            # Never dump raw API output: it may contain credentials or request data.
+            # Read only a bounded tail and emit fixed diagnostic fields. A broken
+            # CI output stream must not replace the original acceptance failure.
+            try:
+                size = log.seek(0, os.SEEK_END)
+                log.seek(max(0, size - 16384))
+                tail = log.read(16384).decode(errors="replace")
+                failures = len(re.findall(r"(?m)^fail:", tail))
+                warnings = len(re.findall(r"(?m)^warn:", tail))
+                known_types = (
+                    "DbUpdateException", "DbUpdateConcurrencyException",
+                    "SqlException", "InvalidOperationException",
+                    "OperationCanceledException", "UnauthorizedAccessException",
+                )
+                types = ", ".join(t for t in known_types if re.search(r"\b" + t + r"\b", tail))
+                print(
+                    f"API diagnostics: {size} log bytes; last {min(size, 16384)} bytes "
+                    f"contain {failures} failure and {warnings} warning headers; "
+                    f"known exception types: {types or 'none'}; exit={process.poll()}",
+                    file=sys.stderr, flush=True,
+                )
+            except Exception:
+                pass
             raise
         finally:
             if process.poll() is None:
