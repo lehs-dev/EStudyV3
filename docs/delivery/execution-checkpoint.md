@@ -244,3 +244,5 @@ D1–D3 actual acceptance on `dd32b5152590356f08e043038ff318c037bc2589`: [SQL/HT
 - UC25 mounted Teacher closed-month analytics and privileged seal UI (explicit confirmation); temporary branch-only EF scaffold workflow requests actual generated migration and unit tests. No PR promotion until actual HTTP/SQL/Chromium acceptance.
 
 - UC25 actual EF CLI `47944752` scaffold PASS, 585 xUnit and no drift: https://github.com/lehs-dev/EStudyV3/actions/runs/47464418685/job/145497548018 . Generated migration 20261205015641_AddTeacherAnalyticsSeals/designer/snapshot restored with strict hunk verification; added Down guard for any immutable seal. Temporary workflow removed. Actual SQL/HTTP/Chromium gate still pending.
+
+- Added actual UC25 acceptance: independent governed activation/role grant, two pinned versions, actual committed learner engine sessions with isolated test-only UTC date shift, distinct cohorts 4/5, latest attempt both transitions, open retake, immutable suppression after late fact, audit rollback, Admin seal UI and Teacher read UI, scope/grant revoke. Test run pending; no claim of acceptance yet.

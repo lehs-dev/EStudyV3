@@ -904,6 +904,205 @@ def course_assignment_acceptance(db,env,database,base,data,tid,username):
     print("PASS Teacher course assignment and transfer SQL/HTTP/Chromium: explicit MFA scope, separate authoring/guidance, contributor provenance, pinned transfer, rollback/race/replay, fresh consent and revoke",flush=True)
 
 
+
+def teacher_analytics_acceptance(db,env,database,base,data,tid,username):
+    from datetime import datetime, timezone, timedelta
+    from playwright.sync_api import expect,sync_playwright
+    from uc12_dictionary_live import attach_cookies
+    owner_client,owner_login,owner,other,other_login,other_id,_,admin_login,uid,recovery,_=data
+    root="/teacher/analytics/versions"
+    seal_route="/admin/teacher-analytics/seal"
+    old_admin=fresh(admin_login)
+    assert "teachers.analytics.read" not in old_admin.request("/auth/me")["permissions"]
+    db("ALTER TABLE governance.AuditLogs WITH NOCHECK ADD CONSTRAINT CK_AnalyticsUpgradeTest CHECK (Action <> 'identity.bootstrap.upgrade.uc25.v1');")
+    try:
+        upgrade(env,database,"uc25/v1",ok=False)
+        db("IF EXISTS (SELECT 1 FROM [identity].GovernedRoleGrants WHERE PermissionCode='teachers.analytics.read') THROW 51000,'Partial analytics activation',1;")
+    finally:
+        db("ALTER TABLE governance.AuditLogs DROP CONSTRAINT CK_AnalyticsUpgradeTest;")
+    upgrade(env,database,"uc25/v1")
+    upgrade(env,database,"uc25/v1")
+    admin=fresh(admin_login)
+    verify(admin,uid,start(admin,uid),recovery[5],"recovery")
+    foreign=other.request(PART)["teacher"]
+    source_id=foreign["teacherId"]
+    source=teacher_login(foreign["username"])
+    target=teacher_login(username)
+    source.request(root,H.FORBIDDEN)
+    target.request(root,H.FORBIDDEN)
+    role=admin.post(ROOT+"/roles",{"expectedAccountId":str(uid),"name":"Explicit analytics grant","permissions":["teachers.analytics.read"]})
+    revision=role["revision"]
+    def member(teacher,assign,revision):
+        account=admin.request(ROOT+"/accounts/"+teacher)
+        return admin.post(ROOT+"/accounts/"+teacher+"/membership",{"expectedAccountId":str(uid),"roleId":role["roleId"],
+            "roleRevision":revision,"expectedEpoch":account["epoch"],"assign":assign})["roleRevision"]
+    revision=member(source_id,True,revision)
+    revision=member(tid,True,revision)
+    assert "teachers.analytics.read" in source.request("/auth/me")["permissions"]
+    assert "teachers.analytics.read" in target.request("/auth/me")["permissions"]
+    guest=m0.Session(URL)
+    guest.request(root,H.UNAUTHORIZED)
+    owner_client.request(root,H.FORBIDDEN)
+    admin.request(root,H.FORBIDDEN)
+    path,payload=publish_body(prepare_original(source,admin,"Analytics fixed cohort"))
+    small=admin.post(path,payload)
+    assert any(x["id"]==small["id"] for x in source.request(root)["items"])
+    assert not any(x["id"]==small["id"] for x in target.request(root)["items"])
+    now=datetime.now(timezone.utc)
+    previous=now.replace(day=1,hour=0,minute=0,second=0,microsecond=0)-timedelta(days=1)
+    year,month=previous.year,previous.month
+    month_text=f"{year:04}-{month:02}"
+    def endpoint(v):
+        return root+"/"+v["id"]+f"?year={year}&month={month}"
+    def seal_body(v):
+        return {"expectedAccountId":str(uid),"courseVersionId":v["id"],"year":year,"month":month,"reason":"Close fixed UTC cohort"}
+    def hidden(v):
+        result=source.request(endpoint(v))
+        assert set(result)=={"courseVersionId","periodStartUtc","periodEndUtc","completionRatePercent","errorRatePercent"}
+        assert result["courseVersionId"]==v["id"]
+        assert result["completionRatePercent"] is None and result["errorRatePercent"] is None
+        return result
+    unsealed=hidden(small)
+    target.request(endpoint(small),H.NOT_FOUND)
+    source.request(endpoint(small)+"&learnerId="+str(owner),H.BAD_REQUEST)
+    source.request(endpoint(small)+"&month="+str(month),H.BAD_REQUEST)
+    source.request(root+"/"+small["id"]+f"?year={now.year}&month={now.month}",H.BAD_REQUEST)
+    source.post(seal_route,seal_body(small),H.FORBIDDEN)
+    admin.post(seal_route,seal_body(small)|{"expectedAccountId":str(owner)},H.CONFLICT)
+    old_admin.post(seal_route,seal_body(small),H.FORBIDDEN)
+    learners=[register_and_confirm(URL) for _ in range(5)]
+    for client,_,_ in learners: client.post("/profile/me",m0.profile_input(client))
+    def enroll_start(client,v):
+        enrollment=client.post("/enrollments",{"courseVersionId":v["id"]})
+        return enrollment,start_lesson(client,enrollment["id"],v)
+    def finish(client,session,answers):
+        route="/sessions/"+session["id"]
+        instruction,=[x for x in session["activities"] if x["type"]=="Instruction" and x["required"]]
+        ex,=[x for x in session["activities"] if x["type"]=="Exercise"]
+        state=client.post(route+"/instructions/"+instruction["blockId"]+"/acknowledge",
+            {"revision":session["revision"],"requestKey":str(uuid4())})
+        for idx,correct in enumerate(answers):
+            intent={"revision":state["revision"],"requestKey":str(uuid4()),"exerciseId":ex["exerciseId"],
+                "answer":{"text":"Typed answer version 1." if correct else "Incorrect fixture response"}}
+            state=client.post(route+"/answers",intent)
+            assert state["correct"] is correct and state["attemptNumber"]==idx+1
+            assert client.post(route+"/answers",intent)==state
+        result=client.post(route+"/complete",{"revision":state["revision"],"requestKey":str(uuid4())})
+        assert result["passed"] is answers[-1]
+    # All outcomes and sessions above are created by actual APIs. Only the
+    # isolated fixture's dates are shifted to simulate a closed UTC cohort;
+    # never insert synthetic counts, attempts, completion rows or release rows.
+    def shift(sessions):
+        ids=",".join("'"+str(UUID(x))+"'" for x in sessions)
+        db(f"""
+            DECLARE @delta int=DATEDIFF(day,CONVERT(date,SYSUTCDATETIME()),DATEFROMPARTS({year},{month},10));
+            UPDATE learning.AnswerSubmissions SET OccurredAt=DATEADD(day,@delta,OccurredAt) WHERE SessionId IN ({ids});
+            UPDATE learning.SessionActivities SET AcknowledgedAt=DATEADD(day,@delta,AcknowledgedAt) WHERE SessionId IN ({ids}) AND AcknowledgedAt IS NOT NULL;
+            UPDATE learning.Sessions SET StartedAt=DATEADD(day,@delta,StartedAt), LastActivityAt=DATEADD(day,@delta,LastActivityAt),
+              UpdatedAt=DATEADD(day,@delta,UpdatedAt), CompletedAt=DATEADD(day,@delta,CompletedAt), EndedAt=DATEADD(day,@delta,EndedAt)
+              WHERE Id IN ({ids});
+        """)
+    small_sessions=[]
+    for client,_,_ in learners[:4]:
+        _,session=enroll_start(client,small)
+        finish(client,session,[True])
+        small_sessions.append(session["id"])
+    shift(small_sessions)
+    assert hidden(small)==unsealed
+    assert admin.post(seal_route,seal_body(small))==unsealed
+    db(f"IF NOT EXISTS(SELECT 1 FROM content.TeacherAnalyticsSeals WHERE CourseVersionId='{small['id']}' AND CompletionRatePercent IS NULL AND ErrorRatePercent IS NULL) THROW 51000,'Suppressed release not durably sealed',1;")
+    # A late fact crossing the threshold must not change a suppressed seal.
+    fifth=learners[4][0]
+    _,session=enroll_start(fifth,small)
+    finish(fifth,session,[True])
+    shift([session["id"]])
+    assert admin.post(seal_route,seal_body(small))==unsealed and hidden(small)==unsealed
+    draft=clone_version(source,small)
+    path,payload=publish_body(approve_version(source,admin,draft),small["id"])
+    enough=admin.post(path,payload)
+    actual=[]
+    for i,(client,_,_) in enumerate(learners):
+        enrollment,session=enroll_start(client,enough)
+        finish(client,session,[True,False] if i==0 else [False,True] if i==1 else [True])
+        actual.append(session["id"])
+        if i==4:
+            retake=client.post("/sessions",{"enrollmentId":enrollment["id"],"lessonId":enough["lessons"][0]["id"],
+                "mode":"Study","requestKey":str(uuid4()),"forceNew":True})
+            actual.append(retake["id"])
+    shift(actual)
+    hidden(enough)
+    db("ALTER TABLE governance.AuditLogs WITH NOCHECK ADD CONSTRAINT CK_AnalyticsSealTest CHECK (Action <> 'analytics.teacher.seal');")
+    try:
+        admin.post(seal_route,seal_body(enough),H.INTERNAL_SERVER_ERROR)
+        hidden(enough)
+        db(f"IF EXISTS(SELECT 1 FROM content.TeacherAnalyticsSeals WHERE CourseVersionId='{enough['id']}') THROW 51000,'Partial analytics seal',1;")
+    finally:
+        db("ALTER TABLE governance.AuditLogs DROP CONSTRAINT CK_AnalyticsSealTest;")
+    with sync_playwright() as playwright:
+        browser=playwright.chromium.launch()
+        ctx=browser.new_context(viewport={"width":1280,"height":900})
+        attach_cookies(ctx,admin,base)
+        page=ctx.new_page()
+        page.goto(base)
+        page.get_by_role("button",name="Admin · Chốt kỳ Teacher analytics",exact=True).click()
+        pane=page.get_by_role("region",name="Chốt kỳ Teacher analytics")
+        pane.get_by_label("Course version ID").fill(enough["id"])
+        pane.get_by_label("Tháng UTC").select_option(month_text)
+        pane.get_by_label("Lý do chốt kỳ").fill("Seal through actual UI")
+        page.once("dialog",lambda dialog:dialog.accept())
+        with page.expect_response(lambda r:r.request.method=="POST" and r.url.endswith(seal_route)) as saved:
+            pane.get_by_role("button",name="Chốt kỳ",exact=True).click()
+        assert saved.value.ok
+        released=saved.value.json()
+        assert released["completionRatePercent"]==83.33 and released["errorRatePercent"]==20
+        expect(pane.get_by_text("83,33%",exact=True)).to_be_visible()
+        ctx.close()
+        browser.close()
+    assert source.request(endpoint(enough))==released
+    assert admin.post(seal_route,seal_body(enough))==released
+    assert hidden(small)==unsealed
+    assert set(released)==set(unsealed)
+    target.request(endpoint(enough),H.NOT_FOUND)
+    scope_body={"expectedAccountId":str(uid),"teacherId":tid,"anchorVersionId":enough["id"],"expectedRevision":None,
+        "authoring":False,"guidance":False,"analytics":True,"reason":"Explicit analytics only"}
+    scope=admin.post("/admin/teacher-course-scopes",scope_body)
+    assert target.request(endpoint(enough))==released
+    assert not any(x["courseId"]==enough["courseId"] for x in target.request("/studio/courses"))
+    assert not any(x["courseId"]==enough["courseId"] for x in target.request("/teacher/guidance/courses"))
+    with sync_playwright() as playwright:
+        browser=playwright.chromium.launch()
+        ctx=browser.new_context(viewport={"width":390,"height":900})
+        attach_cookies(ctx,target,base)
+        page=ctx.new_page()
+        page.goto(base)
+        page.get_by_role("button",name="Thống kê khóa học",exact=True).click()
+        pane=page.get_by_role("region",name="Teacher analytics")
+        expect(pane.get_by_label("Phiên bản").locator("option").filter(has_text="Analytics fixed cohort")).to_have_count(2)
+        pane.get_by_label("Phiên bản").select_option(enough["id"])
+        pane.get_by_label("Tháng UTC").select_option(month_text)
+        pane.get_by_role("button",name="Xem thống kê",exact=True).click()
+        expect(pane.get_by_text("83,33%",exact=True)).to_be_visible()
+        expect(pane.get_by_text("20%",exact=True)).to_be_visible()
+        pane.get_by_label("Phiên bản").select_option(small["id"])
+        expect(pane.get_by_text("83,33%",exact=True)).to_have_count(0)
+        pane.get_by_role("button",name="Xem thống kê",exact=True).click()
+        expect(pane.get_by_text("Chưa có dữ liệu tổng hợp có thể hiển thị cho kỳ này.",exact=True)).to_be_visible()
+        assert page.evaluate("document.documentElement.scrollWidth <= window.innerWidth + 1")
+        ctx.close()
+        browser.close()
+    admin.post("/admin/teacher-course-scopes",scope_body|{"expectedRevision":scope["revision"],"analytics":False,"reason":"Revoke analytics scope"})
+    target.request(endpoint(enough),H.NOT_FOUND)
+    revision=member(source_id,False,revision)
+    source.request(endpoint(enough),H.FORBIDDEN)
+    db(f"""
+        IF (SELECT COUNT(*) FROM content.TeacherAnalyticsSeals WHERE CourseVersionId IN ('{small['id']}','{enough['id']}'))<>2
+          THROW 51000,'Seal replay changed number of releases',1;
+        IF NOT EXISTS(SELECT 1 FROM content.TeacherAnalyticsSeals WHERE CourseVersionId='{enough['id']}' AND CompletionRatePercent=83.33 AND ErrorRatePercent=20)
+          THROW 51000,'Persisted rate mismatch',1;
+    """)
+    print("PASS UC25 P11 SQL/HTTP/Chromium: actual committed engine outcomes, final attempts, fixed UTC month/version, cohort 4/5, immutable suppression/replay, grant+scope isolation, audit rollback and revoke",flush=True)
+
+
 def main():
     parser=argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--sql-container",required=True)
@@ -972,6 +1171,8 @@ def main():
         # Independent fixture host: retain DB and keys, not prior scenario's login rate bucket.
         with m0.run_api(URL,env):
             course_assignment_acceptance(db,env,args.database,args.browser_base,data,tid,username)
+        with m0.run_api(URL,env):
+            teacher_analytics_acceptance(db,env,args.database,args.browser_base,data,tid,username)
 
 if __name__=="__main__":
     main()
