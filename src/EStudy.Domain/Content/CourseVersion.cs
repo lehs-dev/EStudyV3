@@ -354,7 +354,7 @@ public sealed class CourseVersion
             throw new DomainException("content.invalid_order", "The ordered list must contain each item exactly once.");
     }
 
-    public void SubmitForReview(Guid revision, Guid requestId, DateTimeOffset now)
+    public void SubmitForReview(Guid revision, Guid requestId, DateTimeOffset now, Guid? submittedBy = null)
     {
         RequireEditable();
         if (_sections.Count == 0 || _lessons.Count == 0)
@@ -370,7 +370,10 @@ public sealed class CourseVersion
         if (_reviewRequests.Any(r => r.Status == ReviewRequestStatus.Open))
             throw new DomainException("content.invalid_transition", "A review request is already open.");
         var round = _reviewRequests.Count == 0 ? 1 : checked(_reviewRequests.Max(r => r.Round) + 1);
-        var request = new ReviewRequest(requestId, Id, round, AuthorId, now, revision);
+        var submitter = submittedBy ?? AuthorId;
+        if (submitter == Guid.Empty) throw new DomainException("content.invalid_contributor", "Valid submitter required.");
+        var request = new ReviewRequest(requestId, Id, round, submitter, now, revision);
+        RecordContribution(submitter);
         _reviewRequests.Add(request);
         Status = PublicationStatus.InReview; ReviewNote = null; ReviewerId = null; Revision = revision;
     }

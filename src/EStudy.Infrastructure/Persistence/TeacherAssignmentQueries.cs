@@ -21,7 +21,9 @@ internal static class TeacherAssignmentQueries
             (db.Set<AccountGovernanceState>().Where(s => s.UserId == r.LearnerId).Select(s => (long?)s.AuthorizationEpoch).FirstOrDefault() ?? 0) == r.LearnerEpochAtActivation &&
             db.AccountStates.Any(s => s.UserId == r.LearnerId && s.AccountKind == "Learner" && s.ActivationState == "Active" && !s.IsSuspended) &&
             db.Enrollments.Any(e => e.Id == r.EnrollmentId && e.UserId == r.LearnerId && e.CourseVersionId == r.CourseVersionId && e.Status != EnrollmentStatus.Withdrawn) &&
-            db.CourseVersions.Any(v => v.Id == r.CourseVersionId && v.AuthorId == r.TeacherId && v.Status == PublicationStatus.Published &&
+            db.CourseVersions.Any(v => v.Id == r.CourseVersionId && v.Status == PublicationStatus.Published &&
+                (v.AuthorId == r.TeacherId || db.Set<TeacherCourseScope>().Any(scope => scope.TeacherId == r.TeacherId && scope.CourseId == v.CourseId && scope.Guidance)) &&
+                !db.CourseVersions.Any(other => other.CourseId == v.CourseId && other.AuthorId != v.AuthorId) &&
                 db.Set<TeacherOffering>().Any(o => o.Id == r.OfferingId && o.TeacherId == r.TeacherId && o.CourseId == v.CourseId)));
     }
 

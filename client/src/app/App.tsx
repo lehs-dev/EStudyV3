@@ -10,6 +10,7 @@ import { AdminReviewQueue } from './AdminReviewQueue';
 import { AdminMfaPage } from './AdminMfaPage';
 import { CourseFeedbackPanel, OwnReportsPanel } from './CourseFeedbackPanel';
 import { ReportModerationPage } from './ReportModerationPage';
+import { TeacherCourseScopePage } from './TeacherCourseScopePage';
 import { GovernancePage } from './GovernancePage';
 import { EngagementModerationPage } from './EngagementModerationPage';
 import { AdminTakedownPage } from './AdminTakedownPage';
@@ -34,7 +35,7 @@ import type { ActivityAnswer } from '../shared/ActivityRenderer';
 import { DraftPreview } from './DraftPreview';
 import type { PreviewTarget } from './DraftPreview';
 import type { Actor, AnswerResult, AssistanceResult, Course, CourseBlock, CourseLesson, CourseSection, CatalogItem, CatalogPage, CoursePreview, Enrollment, Session, SessionActivity, SessionMode } from '../shared/api';
-type Space = 'learn' | 'studio' | 'admin' | 'roles' | 'takedown' | 'teacher-applications' | 'mfa' | 'governance' | 'moderation' | 'teacher' | 'teacher-profile' | 'teacher-discovery' | 'teacher-profile-review' | 'teacher-offerings' | 'teacher-roster' | 'learner-guided' | 'own-reports' | 'report-moderation';
+type Space = 'learn' | 'studio' | 'admin' | 'roles' | 'takedown' | 'teacher-applications' | 'mfa' | 'governance' | 'moderation' | 'teacher' | 'teacher-profile' | 'teacher-discovery' | 'teacher-profile-review' | 'teacher-offerings' | 'teacher-roster' | 'learner-guided' | 'own-reports' | 'report-moderation' | 'teacher-course-scope';
 const progressPath = '/learn/progress';
 const vocabularyPath = '/learn/vocabulary';
 const dictionaryPath = '/learn/dictionary';
@@ -714,6 +715,7 @@ function Workspace() {
       {has('admin.access') && has('teachers.profiles.review') && <button onClick={() => select('teacher-profile-review')}>Admin · Duyệt hồ sơ công khai</button>}
       {has('admin.access') && has('teachers.applications.review') && <button className={space === 'teacher-applications' ? 'active' : ''} onClick={() => select('teacher-applications')}>Admin · Hồ sơ Teacher</button>}
       {actorId && !has('admin.access') && <button onClick={() => select('own-reports')}>Báo cáo của tôi</button>}
+      {has('admin.access') && has('teachers.assign') && <button onClick={() => select('teacher-course-scope')}>Admin · Phân công Teacher</button>}
       {has('admin.access') && has('reports.read') && <button onClick={() => select('report-moderation')}>Admin · Báo cáo</button>}
       {has('admin.access') && has('roles.manage') && <button className={space === 'roles' ? 'active' : ''} onClick={() => select('roles')}>Admin · Role và quyền</button>}
     </nav><div className="sidefoot">Foundation / v0.1<br />Môi trường phát triển</div></aside>
@@ -834,6 +836,7 @@ function Workspace() {
       {space === 'moderation' && actor && has('admin.access') && <EngagementModerationPage key={actor.id} actor={actor} onDenied={refreshActor} />}
       {space === 'governance' && actor && has('admin.access') && <GovernancePage key={actor.id} actor={actor} onDenied={refreshActor} />}
       {space === 'own-reports' && actorId && !has('admin.access') && <OwnReportsPanel key={actorId} accountId={actorId} teacher={isTeacher} />}
+      {space === 'teacher-course-scope' && actor && has('admin.access') && has('teachers.assign') && <TeacherCourseScopePage key={actor.id} actor={actor} />}
       {space === 'report-moderation' && actor && has('admin.access') && has('reports.read') && <ReportModerationPage key={actor.id} actor={actor} />}
       {space === 'mfa' && actor && has('admin.access') && <AdminMfaPage key={actor.id} accountId={actor.id} />}
       {space === 'teacher-applications' && actor && has('admin.access') && has('teachers.applications.review') &&

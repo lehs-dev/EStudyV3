@@ -31,7 +31,11 @@ internal sealed class TeacherGuidanceStore(StudyDbContext db, MfaSessionContext 
             OfferingTeachers.Contains(r.TeacherId) && RelationshipTeachers.Contains(r.TeacherId) &&
             (db.Set<AccountGovernanceState>().Where(s => s.UserId == r.TeacherId).Select(s => (long?)s.AuthorizationEpoch).FirstOrDefault() ?? 0) == r.TeacherEpochAtActivation &&
             (db.Set<AccountGovernanceState>().Where(s => s.UserId == r.LearnerId).Select(s => (long?)s.AuthorizationEpoch).FirstOrDefault() ?? 0) == r.LearnerEpochAtActivation &&
-            db.AccountStates.Any(s => s.UserId == r.LearnerId && s.AccountKind == "Learner" && s.ActivationState == "Active" && !s.IsSuspended));
+            db.AccountStates.Any(s => s.UserId == r.LearnerId && s.AccountKind == "Learner" && s.ActivationState == "Active" && !s.IsSuspended) &&
+            db.CourseVersions.Any(v => v.Id == r.CourseVersionId &&
+                (v.AuthorId == r.TeacherId || db.Set<TeacherCourseScope>().Any(s => s.TeacherId == r.TeacherId && s.CourseId == v.CourseId && s.Guidance)) &&
+                !db.CourseVersions.Any(other => other.CourseId == v.CourseId && other.AuthorId != v.AuthorId) &&
+                Offerings.Any(o => o.Id == r.OfferingId && o.TeacherId == r.TeacherId && o.CourseId == v.CourseId)));
 
     private IQueryable<CourseVersion> CurrentVersions =>
         db.CourseVersions.AsNoTracking().Where(v => v.Status == PublicationStatus.Published &&
@@ -57,8 +61,8 @@ internal sealed class TeacherGuidanceStore(StudyDbContext db, MfaSessionContext 
         join version in CurrentVersions on offering.CourseId equals version.CourseId
         where offering.IsOpen && (!profileId.HasValue || profile.Id == profileId) &&
             OfferingTeachers.Contains(offering.TeacherId) && RelationshipTeachers.Contains(offering.TeacherId) &&
-            version.AuthorId == offering.TeacherId &&
-            !db.CourseVersions.Any(v => v.CourseId == offering.CourseId && v.AuthorId != offering.TeacherId)
+            (version.AuthorId == offering.TeacherId || db.Set<TeacherCourseScope>().Any(s => s.TeacherId == offering.TeacherId && s.CourseId == offering.CourseId && s.Guidance)) &&
+            !db.CourseVersions.Any(v => v.CourseId == offering.CourseId && v.AuthorId != version.AuthorId)
         select new PublicOfferingRow
         {
             Id = offering.Id, ProfileId = profile.Id, Title = version.Title, Level = version.Level,
@@ -91,21 +95,22 @@ internal sealed class TeacherGuidanceStore(StudyDbContext db, MfaSessionContext 
     private IQueryable<OfferingView> Views(IQueryable<TeacherOffering> query) =>
         from offering in query
         select new OfferingView(offering.Id, offering.CourseId,
-            db.CourseVersions.Where(v => v.CourseId == offering.CourseId && v.AuthorId == offering.TeacherId)
+            db.CourseVersions.Where(v => v.CourseId == offering.CourseId && (v.AuthorId == offering.TeacherId || db.Set<TeacherCourseScope>().Any(s => s.TeacherId == offering.TeacherId && s.CourseId == offering.CourseId && s.Guidance)))
                 .OrderByDescending(v => v.Number).Select(v => v.Title).FirstOrDefault() ?? "Unavailable",
-            db.CourseVersions.Where(v => v.CourseId == offering.CourseId && v.AuthorId == offering.TeacherId)
+            db.CourseVersions.Where(v => v.CourseId == offering.CourseId && (v.AuthorId == offering.TeacherId || db.Set<TeacherCourseScope>().Any(s => s.TeacherId == offering.TeacherId && s.CourseId == offering.CourseId && s.Guidance)))
                 .OrderByDescending(v => v.Number).Select(v => v.Level.ToString()).FirstOrDefault() ?? "",
             offering.Revision, offering.IsOpen, offering.Capacity, Active.Count(r => r.OfferingId == offering.Id),
-            CurrentVersions.Where(v => v.CourseId == offering.CourseId && v.AuthorId == offering.TeacherId).Select(v => (Guid?)v.Id).SingleOrDefault());
+            CurrentVersions.Where(v => v.CourseId == offering.CourseId && (v.AuthorId == offering.TeacherId || db.Set<TeacherCourseScope>().Any(s => s.TeacherId == offering.TeacherId && s.CourseId == offering.CourseId && s.Guidance))).Select(v => (Guid?)v.Id).SingleOrDefault());
 
     public async Task<OfferingView> SaveOfferingAsync(Guid? id, OfferingInput input, CancellationToken ct)
     {
         await using var tx = await GovernanceSecurityTransaction.BeginAsync(db, ct);
         var actor = await TeacherAsync(Permissions.ManageOwnTeacherOffering, ct); Expect(actor.Id, input.ExpectedAccountId);
         await publications.AcquireAsync(input.CourseId, PublicationLock.Shared, ct);
-        if (!await db.CourseVersions.AnyAsync(v => v.CourseId == input.CourseId && v.AuthorId == actor.Id, ct) ||
-            await db.CourseVersions.AnyAsync(v => v.CourseId == input.CourseId && v.AuthorId != actor.Id, ct)) throw Missing();
-        if (input.Open && (!await CurrentVersions.AnyAsync(v => v.CourseId == input.CourseId && v.AuthorId == actor.Id, ct) ||
+        if (!await db.CourseVersions.AnyAsync(v => v.CourseId == input.CourseId &&
+            (v.AuthorId == actor.Id || db.Set<TeacherCourseScope>().Any(s => s.TeacherId == actor.Id && s.CourseId == input.CourseId && s.Guidance)) &&
+            !db.CourseVersions.Any(other => other.CourseId == input.CourseId && other.AuthorId != v.AuthorId), ct)) throw Missing();
+        if (input.Open && (!await CurrentVersions.AnyAsync(v => v.CourseId == input.CourseId, ct) ||
             !await TeacherAccessQuery.VisibleProfiles(db).AnyAsync(p => p.TeacherId == actor.Id, ct) ||
             !await RelationshipTeachers.ContainsAsync(actor.Id, ct))) throw Conflict("guided.offering_unavailable");
         TeacherOffering offering;
@@ -179,7 +184,7 @@ internal sealed class TeacherGuidanceStore(StudyDbContext db, MfaSessionContext 
     private IQueryable<LearningRelationship> ScopedTeacher(Guid teacherId) =>
         Active.Where(r => r.TeacherId == teacherId &&
             db.Enrollments.Any(e => e.Id == r.EnrollmentId && e.UserId == r.LearnerId && e.CourseVersionId == r.CourseVersionId && e.Status != EnrollmentStatus.Withdrawn) &&
-            db.CourseVersions.Any(v => v.Id == r.CourseVersionId && v.AuthorId == teacherId && v.Status == PublicationStatus.Published &&
+            db.CourseVersions.Any(v => v.Id == r.CourseVersionId && v.Status == PublicationStatus.Published &&
                 Offerings.Any(o => o.Id == r.OfferingId && o.TeacherId == teacherId && o.CourseId == v.CourseId)) &&
             !db.Set<CourseVersionAccessBlock>().Any(b => b.CourseVersionId == r.CourseVersionId));
 

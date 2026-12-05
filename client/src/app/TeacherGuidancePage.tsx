@@ -2,7 +2,7 @@ import { ReportForm } from './CourseFeedbackPanel';
 import { useEffect, useRef, useState } from 'react';
 import type { FormEvent } from 'react';
 import { api, ApiError } from '../shared/api';
-import type { Actor, Course } from '../shared/api';
+import type { Actor } from '../shared/api';
 
 type Page<T> = { items: T[]; total: number; page: number; pageSize: number };
 type Offering = { id: string; courseId: string; title: string; level: string; revision: string; open: boolean; capacity: number | null; activeRelationships: number; activeVersionId: string | null };
@@ -21,7 +21,7 @@ function capacity(data: FormData) {
 }
 
 export function TeacherOfferings({ accountId }: { accountId: string }) {
-  const [courses, setCourses] = useState<Course[]>([]);
+  const [courses, setCourses] = useState<{ courseId: string; title: string }[]>([]);
   const [data, setData] = useState<Page<Offering> | null>(null);
   const [page, setPage] = useState(1);
   const [refresh, setRefresh] = useState(0);
@@ -29,7 +29,7 @@ export function TeacherOfferings({ accountId }: { accountId: string }) {
   const [error, setError] = useState('');
   useEffect(() => {
     let active = true; setData(null); setCourses([]); setError('');
-    Promise.all([api<Page<Offering>>('/teacher/guidance/offerings?page=' + page), api<Course[]>('/studio/courses')])
+    Promise.all([api<Page<Offering>>('/teacher/guidance/offerings?page=' + page), api<{ courseId: string; title: string }[]>('/teacher/guidance/courses')])
       .then(([rows, owned]) => { if (active) { setData(rows); setCourses(owned); } })
       .catch(e => { if (active) setError(errorText(e)); });
     return () => { active = false; };
@@ -47,11 +47,11 @@ export function TeacherOfferings({ accountId }: { accountId: string }) {
   }
   const logical = Array.from(new Map(courses.map(c => [c.courseId, c])).values());
   return <section className="panel"><h2>Khóa học hướng dẫn</h2>
-    <p>Mở đăng ký trên khóa học do bạn sở hữu, với hồ sơ công khai đã duyệt. Đóng đăng ký không kết thúc quan hệ hiện hữu.</p>
+    <p>Mở đăng ký trên khóa học do bạn sở hữu hoặc được phân công hướng dẫn, với hồ sơ công khai đã duyệt. Đóng đăng ký không kết thúc quan hệ hiện hữu.</p>
     <button className="secondary" disabled={busy} onClick={() => setRefresh(x => x + 1)}>Tải lại offering</button>
     {error && <p role="alert">{error}</p>}{!data && !error && <p role="status">Đang tải...</p>}
     {data && <>
-      {logical.length === 0 ? <p>Chưa có khóa học sở hữu. Tạo và gửi duyệt qua Teacher Studio.</p> : <form onSubmit={e => void save(e)}>
+      {logical.length === 0 ? <p>Chưa có khóa học được phép hướng dẫn.</p> : <form onSubmit={e => void save(e)}>
         <label htmlFor="teacher-offering-course">Khóa học</label><select id="teacher-offering-course" name="courseId" required>{logical.map(c => <option value={c.courseId} key={c.courseId}>{c.title}</option>)}</select>
         <label>Số chỗ (để trống = không giới hạn)<input name="capacity" type="number" min={1} step={1} /></label>
         <label><input name="open" type="checkbox" /> Mở đăng ký</label>
