@@ -3,7 +3,7 @@ import { api, ApiError } from '../shared/api';
 import { LearningLink } from './LearningLink';
 import type { NavigateLearning } from './LearningLink';
 
-type Target = { kind: 'Resume' | 'DueReview' | 'CurriculumLesson' | 'EnrollmentLesson' | 'NewVocabulary'; title: string; seconds: number;
+type Target = { kind: 'Resume' | 'Assignment' | 'DueReview' | 'CurriculumLesson' | 'EnrollmentLesson' | 'NewVocabulary'; title: string; seconds: number;
   targetId: string; enrollmentId: string | null; lessonId: string | null; courseVersionId: string | null; cycleRevision: string | null };
 type Task = { id: string; target: Target; status: 'Pending' | 'InProgress' | 'Completed' | 'Unavailable'; reason: string | null };
 type Plan = { id: string; revision: string; goalMinutes: number; timeZoneId: string; state: 'Empty' | 'Partial' | 'Full'; estimatedSeconds: number;
@@ -13,7 +13,7 @@ type Launch = { accountId: string; planId: string; taskId: string; target: Targe
 type Rating = 'Again' | 'Hard' | 'Good' | 'Easy';
 const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const statusLabels = { Pending: 'Chưa học', InProgress: 'Đang học', Completed: 'Hoàn thành', Unavailable: 'Không khả dụng' };
-const kinds = { Resume: 'Tiếp tục phiên', DueReview: 'Ôn từ đến hạn', CurriculumLesson: 'Lộ trình', EnrollmentLesson: 'Bài đã ghi danh', NewVocabulary: 'Từ mới' };
+const kinds = { Resume: 'Tiếp tục phiên', Assignment: 'Bài được giao', DueReview: 'Ôn từ đến hạn', CurriculumLesson: 'Lộ trình', EnrollmentLesson: 'Bài đã ghi danh', NewVocabulary: 'Từ mới' };
 const reasonLabels: Record<string, string> = { missing_estimate: 'Thiếu ước tính hợp lệ', budget: 'Vượt ngân sách thời gian', resource_unavailable: 'Học liệu không còn khả dụng', not_selected: 'Không thuộc kế hoạch mới' };
 
 export function DailyPlanPanel({ accountId, route, refreshKey, onNavigate, onStartLesson, onEnrollCourse, onUnauthorized, onChanged }: {

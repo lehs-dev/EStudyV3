@@ -23,7 +23,7 @@ OFFERINGS = "/teacher/guidance/offerings"
 ROSTER = "/teacher/guidance/relationships"
 RELATIONS = "/guided/relationships"
 JOIN = "/guided/offerings/"
-GRANTS = {"content.create", "teachers.profiles.manage-own", "teachers.offerings.manage-own", "teachers.relationships.manage-own", "teachers.progress.read-scoped"}
+GRANTS = {"content.create", "teachers.profiles.manage-own", "teachers.offerings.manage-own", "teachers.relationships.manage-own", "teachers.progress.read-scoped", "teachers.assignments.manage-scoped"}
 REPO = Path(__file__).resolve().parents[1]
 
 
@@ -409,6 +409,8 @@ def main():
             db("ALTER TABLE governance.AuditLogs DROP CONSTRAINT CK_ProgressUpgradeTest;")
         upgrade(env,args.database,"tg03/v1")
         upgrade(env,args.database,"tg03/v1")
+        upgrade(env,args.database,"tg05/v1")
+        upgrade(env,args.database,"tg05/v1")
         db("IF (SELECT COUNT(*) FROM governance.AuditLogs WHERE Action='identity.bootstrap.upgrade.tg03.v1')<>1 THROW 51000,'Progress upgrade repeated mutation',1;")
         db("IF (SELECT COUNT(*) FROM governance.AuditLogs WHERE Action='identity.bootstrap.upgrade.tg02.v1')<>1 THROW 51000,'Upgrade repeated mutation',1;")
         with m0.run_api(URL,env):
