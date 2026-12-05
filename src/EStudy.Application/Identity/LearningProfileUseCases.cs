@@ -1,4 +1,5 @@
 using EStudy.Application.Common;
+using EStudy.Application.Engagement;
 using EStudy.Domain.Common;
 using EStudy.Domain.Content;
 using EStudy.Domain.Learning;
@@ -45,7 +46,7 @@ public sealed class LearnerOnboarding(ILearningProfileRepository repository)
 }
 
 public sealed class LearningProfileUseCases(ILearningProfileRepository repository, LearnerOnboarding onboarding,
-    ITimeZoneCatalogue timeZones, IUnitOfWork unitOfWork, TimeProvider clock)
+    ITimeZoneCatalogue timeZones, IUnitOfWork unitOfWork, TimeProvider clock, IStudyPreferenceCommit preferences)
 {
     public async Task<ProfileOptions> OptionsAsync(Actor actor, CancellationToken ct)
     {
@@ -76,21 +77,25 @@ public sealed class LearningProfileUseCases(ILearningProfileRepository repositor
         var profile = await repository.FindAsync(actor.Id, ct);
         if (profile?.Rev != input.Revision)
             throw new UseCaseException(409, "profile.concurrent_update", "Reload profile before saving.");
+        var now = clock.GetUtcNow();
+        var studyPreferencesChanged = profile is not null &&
+            (profile.TimeZoneId != input.TimeZoneId || profile.DailyMinutes != input.DailyMinutes);
         try
         {
             if (profile is null)
             {
                 profile = LearningProfile.Create(actor.Id, level, input.Goal, input.Accent, input.DailyMinutes,
-                    input.TimeZoneId, input.LeaderboardDisplayMode, input.LeaderboardDisplayName, Guid.NewGuid(), clock.GetUtcNow());
+                    input.TimeZoneId, input.LeaderboardDisplayMode, input.LeaderboardDisplayName, Guid.NewGuid(), now);
                 repository.Add(profile);
             }
             else
                 profile.ChangePreferences(level, input.Goal, input.Accent, input.DailyMinutes,
-                    input.TimeZoneId, input.LeaderboardDisplayMode, input.LeaderboardDisplayName, Guid.NewGuid(), clock.GetUtcNow());
+                    input.TimeZoneId, input.LeaderboardDisplayMode, input.LeaderboardDisplayName, Guid.NewGuid(), now);
         }
         catch (DomainException ex) { throw new UseCaseException(400, ex.Code, ex.Message); }
 
-        await unitOfWork.CommitAsync(ct);
+        if (studyPreferencesChanged) await preferences.CommitAsync(actor.Id, now, ct);
+        else await unitOfWork.CommitAsync(ct);
         return new(actor.Id, ToDto(profile));
     }
 

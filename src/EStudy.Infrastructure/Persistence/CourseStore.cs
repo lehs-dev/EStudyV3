@@ -1,14 +1,30 @@
 using EStudy.Application.Common;
 using EStudy.Application.Content;
+using EStudy.Application.Identity;
+using EStudy.Infrastructure.Identity;
 using EStudy.Domain.Content;
+using EStudy.Domain.Identity;
 using Microsoft.Data.SqlClient;
 using Microsoft.EntityFrameworkCore;
 
 namespace EStudy.Infrastructure.Persistence;
 
-internal sealed class CourseStore(StudyDbContext db) : ICourseRepository, ICourseQueries, IUnitOfWork
+internal sealed class CourseStore(StudyDbContext db, CourseVersionAccessStore access) : ICourseRepository, ICourseQueries, IUnitOfWork, ICourseReviewAuditWriter
 {
-    public Task<CourseVersion?> FindAsync(Guid id, CancellationToken ct) => db.CourseVersions.Include(c => c.Lessons).Include(c => c.Sections).ThenInclude(s => s.Lessons).ThenInclude(l => l.Blocks).ThenInclude(b => b.Exercise).Include(c => c.Topics).SingleOrDefaultAsync(c => c.Id == id, ct);
+    public Task<CourseVersion?> FindAsync(Guid id, CancellationToken ct) => db.CourseVersions.Include(c => c.Lessons).Include(c => c.Sections).ThenInclude(s => s.Lessons).ThenInclude(l => l.Blocks).ThenInclude(b => b.Exercise).Include(c => c.Topics).Include(c => c.ReviewRequests).Include(c => c.Contributors).SingleOrDefaultAsync(c => c.Id == id, ct);
+    public Task<bool> CanAuthorAsync(CourseVersion version, Actor actor, CancellationToken ct) =>
+        version.AuthorId == actor.Id ? Task.FromResult(true) : actor.AccountKind != "Teacher" || actor.Has(Permissions.AdminAccess) ? Task.FromResult(false) :
+        db.CourseVersions.AnyAsync(v => v.Id == version.Id && TeacherAccessQuery.EligibleTeachers(db, Permissions.ManageOwnTeacherProfile).Contains(actor.Id) &&
+            db.Set<TeacherCourseScope>().Any(scope => scope.TeacherId == actor.Id && scope.CourseId == v.CourseId && scope.Authoring) &&
+            !db.CourseVersions.Any(other => other.CourseId == v.CourseId && (other.AuthorId != v.AuthorId || !other.ContributorProvenanceComplete)), ct);
+    public Task<Guid?> FindLinkedAccountAsync(Guid userId, CancellationToken ct) =>
+        db.Set<TeacherAccountLink>().AsNoTracking()
+            .Where(x => x.LearnerId == userId || x.TeacherId == userId)
+            .Select(x => (Guid?)(x.LearnerId == userId ? x.TeacherId : x.LearnerId)).SingleOrDefaultAsync(ct);
+    public Task<int?> FindLatestOwnedVersionNumberAsync(Guid courseId, Guid authorId, CancellationToken ct) =>
+        db.CourseVersions.Where(version => version.CourseId == courseId).GroupBy(version => version.CourseId)
+            .Where(versions => versions.All(version => version.AuthorId == authorId))
+            .Select(versions => (int?)versions.Max(version => version.Number)).SingleOrDefaultAsync(ct);
     public void Add(CourseVersion version)
     {
         // Topics are predefined seed rows: attach them as unchanged so EF only
@@ -16,9 +32,10 @@ internal sealed class CourseStore(StudyDbContext db) : ICourseRepository, ICours
         foreach (var topic in version.Topics) db.Attach(topic);
         db.CourseVersions.Add(version);
     }
+    void ICourseReviewAuditWriter.Add(CourseReviewAudit audit) => db.Set<GovernanceAuditLog>().Add(new GovernanceAuditLog(audit));
     public async Task CommitAsync(CancellationToken ct)
     {
-        try { await db.SaveChangesAsync(ct); }
+        try { await access.SaveLearningChangesAsync(ct); }
         catch (DbUpdateException ex)
         {
             // A failed save leaves its entities tracked as Added/Modified;
@@ -28,34 +45,82 @@ internal sealed class CourseStore(StudyDbContext db) : ICourseRepository, ICours
             // ones; the request scope ends here on every other path.
             var profileConflict = ex is DbUpdateConcurrencyException &&
                 ex.Entries.Any(e => e.Entity is EStudy.Domain.Learning.LearningProfile);
+            var sessionConflict = ex is DbUpdateConcurrencyException &&
+                ex.Entries.Any(e => e.Entity is EStudy.Domain.Learning.Session);
             db.ChangeTracker.Clear();
+            if (sessionConflict || IsUniqueViolation(ex, "PK_SessionCompletions")
+                || IsUniqueViolation(ex, "UX_SessionActivities_AcknowledgmentKey")
+                || IsUniqueViolation(ex, "PK_SessionAssistance") || IsUniqueViolation(ex, "UX_SessionAssistance_RequestKey"))
+                throw new UseCaseException(409, "learning.session_concurrent_update", "Refresh the session and retry.");
             if (profileConflict || IsUniqueViolation(ex, "PK_LearningProfiles"))
                 throw new UseCaseException(409, "profile.concurrent_update", "Reload profile before saving.");
             if (ex is DbUpdateConcurrencyException) throw new UseCaseException(409, "content.concurrent_update", "Refresh the course and retry.");
+            if (IsUniqueViolation(ex, "IX_ReviewRequests_CourseVersionId") || IsUniqueViolation(ex, "IX_ReviewRequests_CourseVersionId_Round")
+                || IsUniqueViolation(ex, "IX_CourseVersions_CourseId_Number"))
+                throw new UseCaseException(409, "content.concurrent_update", "Refresh the course and retry.");
             if (IsEnrollmentConflict(ex)) throw new UseCaseException(409, "learning.enrollment_exists", "Already enrolled.");
             if (IsOpenSessionConflict(ex)) throw new UseCaseException(409, "learning.session_exists", "A session is already open for this lesson.");
+            if (IsUniqueViolation(ex, "UX_AnswerSubmissions_Session_Key") || IsUniqueViolation(ex, "UX_AnswerSubmissions_Session_Exercise_Attempt"))
+                throw new UseCaseException(409, "learning.answer_concurrent_update", "An answer was accepted concurrently.");
             if (IsRequestKeyConflict(ex)) throw new UseCaseException(409, "learning.request_key_conflict", "The same request key was used concurrently.");
             throw;
         }
     }
     public async Task CommitReorderAsync(Guid courseId, CancellationToken ct)
     {
-        // Positions are unique per version (sections) and per section
-        // (lessons). Saving a permutation with one UPDATE per row collides
-        // mid-write (swapping 1 and 2 writes 2 while 2 still exists), so
-        // the version's positions are first shifted far out of range in a
-        // single statement, then the new order is saved — inside one
-        // transaction, so a failure leaves the old order untouched.
-        const int reorderOffset = 100000;
-        await using var tx = await db.Database.BeginTransactionAsync(ct);
+        // Stage every row in a disjoint positive range (the CHECK constraints
+        // forbid negative positions). EF must restore even unchanged positions.
+        await using var tx = db.Database.CurrentTransaction is null ? await db.Database.BeginTransactionAsync(ct) : null;
+        if (tx is null) await GovernanceSecurityTransaction.RequireHeldAsync(db, ct);
         try
         {
-            await db.Database.ExecuteSqlInterpolatedAsync($"UPDATE content.Sections SET [Position] = [Position] + {reorderOffset} WHERE [CourseVersionId] = {courseId}");
-            await db.Database.ExecuteSqlInterpolatedAsync($"UPDATE content.Lessons SET [Position] = [Position] + {reorderOffset} WHERE [CourseVersionId] = {courseId}");
+            var course = db.ChangeTracker.Entries<CourseVersion>().Single(e => e.Entity.Id == courseId);
+            var revision = course.Property(c => c.Revision).OriginalValue;
+            // Acquire the root write lock and check the original revision before
+            // touching children. A concurrent reorder must not stage stale rows.
+            var matched = await db.Database.ExecuteSqlInterpolatedAsync(
+                $"UPDATE content.CourseVersions SET Revision = Revision WHERE Id = {courseId} AND Revision = {revision}", ct);
+            if (matched != 1)
+                throw new UseCaseException(409, "content.concurrent_update", "Refresh the course and retry.");
+
+            var sections = db.ChangeTracker.Entries<Section>()
+                .Where(e => e.Property<Guid>("CourseVersionId").CurrentValue == courseId)
+                .Select(e => e.Property(s => s.Position)).ToArray();
+            var lessons = db.ChangeTracker.Entries<Lesson>()
+                .Where(e => e.Property<Guid>("CourseVersionId").CurrentValue == courseId)
+                .Select(e => e.Property(l => l.Position)).ToArray();
+            var originalMax = sections.Select(p => p.OriginalValue)
+                .Concat(lessons.Select(p => p.OriginalValue))
+                .DefaultIfEmpty(0).Max();
+            var targetMax = sections.Select(p => p.CurrentValue)
+                .Concat(lessons.Select(p => p.CurrentValue))
+                .DefaultIfEmpty(0).Max();
+            var offset = Math.Max(originalMax, targetMax);
+            if (originalMax > int.MaxValue - offset)
+                throw new UseCaseException(409, "content.reorder_recovery_required", "Existing content positions require recovery before reordering.");
+
+            await db.Database.ExecuteSqlInterpolatedAsync($"UPDATE content.Sections SET [Position] = [Position] + {offset} WHERE [CourseVersionId] = {courseId}", ct);
+            await db.Database.ExecuteSqlInterpolatedAsync($"UPDATE content.Lessons SET [Position] = [Position] + {offset} WHERE [CourseVersionId] = {courseId}", ct);
+            // Raw SQL bypassed EF's snapshots. Align the original positions
+            // with the staged database values so EF's unique-index dependency
+            // graph does not see a circular swap of the old positions.
+            foreach (var position in sections)
+            {
+                position.OriginalValue = checked(position.OriginalValue + offset);
+                position.IsModified = true;
+            }
+            foreach (var position in lessons)
+            {
+                position.OriginalValue = checked(position.OriginalValue + offset);
+                position.IsModified = true;
+            }
             await db.SaveChangesAsync(ct);
-            await tx.CommitAsync(ct);
+            if (tx is not null) await tx.CommitAsync(ct);
         }
-        catch (DbUpdateConcurrencyException) { throw new UseCaseException(409, "content.concurrent_update", "Refresh the course and retry."); }
+        catch (DbUpdateConcurrencyException)
+        {
+            throw new UseCaseException(409, "content.concurrent_update", "Refresh the course and retry.");
+        }
     }
 
     // SQL Server reports a duplicate unique-index row as 2601 and a
@@ -85,11 +150,14 @@ internal sealed class CourseStore(StudyDbContext db) : ICourseRepository, ICours
     public async Task<CatalogPage> CatalogAsync(CatalogFilter filter, CancellationToken ct)
     {
         const int pageSize = 30;
-        var query = db.CourseVersions.AsNoTracking().Where(c => c.Status == PublicationStatus.Published);
+        var query = ActivePublications();
         if (filter.Level.HasValue) query = query.Where(c => c.Level == filter.Level.Value);
         // SQL Server default collation is case-insensitive; Contains maps to
         // a parameterized LIKE, so search text cannot inject a pattern.
         if (!string.IsNullOrWhiteSpace(filter.Search)) query = query.Where(c => c.Title.Contains(filter.Search!));
+        // Filter the version's own topics (not other versions of its course).
+        // Any translates to EXISTS, preserving one row per version.
+        if (filter.TopicSlug is { } slug) query = query.Where(c => c.Topics.Any(t => t.Slug == slug));
         var total = await query.CountAsync(ct);
         var page = Math.Clamp(filter.Page, 1, 1000);
         var rows = await query.OrderByDescending(c => c.PublishedAt).ThenBy(c => c.Id).Skip((page - 1) * pageSize).Take(pageSize)
@@ -97,17 +165,26 @@ internal sealed class CourseStore(StudyDbContext db) : ICourseRepository, ICours
         var totalPages = (total + pageSize - 1) / pageSize;
         return new CatalogPage(rows.Select(c => new CatalogItem(c.Id, c.Title, c.Level.ToString(), c.PublishedAt)).ToArray(), total, page, pageSize, totalPages);
     }
-    public async Task<CoursePreview?> PreviewAsync(Guid id, CancellationToken ct)
+    public async Task<CoursePreview?> PreviewAsync(Guid id, string? topicSlug, CancellationToken ct)
     {
-        var course = await db.CourseVersions.AsNoTracking().Where(c => c.Id == id && c.Status == PublicationStatus.Published)
-            .Include(c => c.Sections).ThenInclude(s => s.Lessons).SingleOrDefaultAsync(ct);
+        var query = ActivePublications().Where(c => c.Id == id);
+        if (topicSlug is not null) query = query.Where(c => c.Topics.Any(t => t.Slug == topicSlug));
+        var course = await query.Include(c => c.Sections).ThenInclude(s => s.Lessons).SingleOrDefaultAsync(ct);
         if (course is null) return null;
         // Lesson titles only: block payloads and exercise answers must
         // never leave the server through this preview DTO.
         return new CoursePreview(course.Id, course.CourseId, course.Title, course.Level.ToString(), course.PublishedAt,
             course.Sections.OrderBy(s => s.Position).SelectMany(s => s.Lessons.OrderBy(l => l.Position)).Select(l => new PreviewLessonDto(l.Id, l.Title, l.Position)).ToArray());
     }
-    public Task<IReadOnlyList<CourseDto>> OwnAsync(Guid authorId, CancellationToken ct) => ReadAsync(db.CourseVersions.Where(c => c.AuthorId == authorId), ct);
+    private IQueryable<CourseVersion> ActivePublications() =>
+        db.CourseVersions.AsNoTracking().Where(version => version.Status == PublicationStatus.Published
+            && db.Set<PublicationWindow>().Any(window => window.CourseVersionId == version.Id && window.EndedAt == null)
+            && !db.Set<CourseVersionAccessBlock>().Any(block => block.CourseVersionId == version.Id));
+
+    public Task<IReadOnlyList<CourseDto>> OwnAsync(Guid authorId, CancellationToken ct) => ReadAsync(db.CourseVersions.Where(c => c.AuthorId == authorId ||
+        (TeacherAccessQuery.EligibleTeachers(db, Permissions.ManageOwnTeacherProfile).Contains(authorId) &&
+         db.Set<TeacherCourseScope>().Any(scope => scope.TeacherId == authorId && scope.CourseId == c.CourseId && scope.Authoring) &&
+         !db.CourseVersions.Any(other => other.CourseId == c.CourseId && (other.AuthorId != c.AuthorId || !other.ContributorProvenanceComplete)))), ct);
     public Task<IReadOnlyList<CourseDto>> PendingAsync(CancellationToken ct) => ReadAsync(db.CourseVersions.Where(c => c.Status == PublicationStatus.InReview || c.Status == PublicationStatus.Approved), ct);
     private static async Task<IReadOnlyList<CourseDto>> ReadAsync(IQueryable<CourseVersion> source, CancellationToken ct)
     {

@@ -1,4 +1,5 @@
 using EStudy.Application.Common;
+using EStudy.Application.Engagement;
 using EStudy.Application.Identity;
 using EStudy.Domain.Learning;
 
@@ -8,7 +9,7 @@ public sealed class LearningProfileUseCaseTests
 {
     private readonly Store store = new();
     private readonly Actor actor = new(Guid.NewGuid(), new HashSet<string>());
-    private LearningProfileUseCases Service => new(store, new LearnerOnboarding(store), store, store, TimeProvider.System);
+    private LearningProfileUseCases Service => new(store, new LearnerOnboarding(store), store, store, TimeProvider.System, store);
     private LearningProfileInput Input => new(actor.Id, "B1", "Travel", null, 15, "UTC", "ShowName", null, null);
 
     [Fact]
@@ -71,7 +72,7 @@ public sealed class LearningProfileUseCaseTests
         await gate.RequireCompletedAsync(actor, default);
     }
 
-    private sealed class Store : ILearningProfileRepository, ITimeZoneCatalogue, IUnitOfWork
+    private sealed class Store : ILearningProfileRepository, ITimeZoneCatalogue, IUnitOfWork, IStudyPreferenceCommit
     {
         private LearningProfile? profile;
         public int Commits { get; private set; }
@@ -83,6 +84,7 @@ public sealed class LearningProfileUseCaseTests
         public Task<bool> CanUseLearnerProfileAsync(Guid userId, CancellationToken ct) => Task.FromResult(Eligible);
         public void Add(LearningProfile value) => profile = value;
         public Task CommitAsync(CancellationToken ct) { Commits++; return Task.CompletedTask; }
+        Task IStudyPreferenceCommit.CommitAsync(Guid learnerId, DateTimeOffset changedAt, CancellationToken ct) => CommitAsync(ct);
         public Task CommitReorderAsync(Guid courseId, CancellationToken ct) => throw new NotSupportedException();
     }
 }

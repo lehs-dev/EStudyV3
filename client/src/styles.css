@@ -41,3 +41,71 @@ body:has(.auth-dialog[open]){overflow:hidden}
 .profile-panel progress{width:100%;accent-color:#315e50}
 .profile-summary{display:grid;grid-template-columns:minmax(85px,1fr) 2fr;gap:8px 12px}
 .profile-summary dd{margin:0;overflow-wrap:anywhere}
+
+.dictionary form{max-width:none}
+.dictionary-layout{display:grid;gap:16px;align-items:start}
+.dictionary-results,.dictionary-detail{min-width:0;overflow-wrap:anywhere}
+.dictionary-senses{display:grid;gap:8px;list-style:none;margin:14px 0;padding:0}
+.dictionary-senses button{display:block;width:100%;text-align:left}
+.dictionary-senses button[aria-pressed="true"]{background:#e0eadb;border-color:#315e50}
+.dictionary-detail blockquote{margin:16px 0;padding:12px 16px;background:#f2eee0;border-radius:8px}
+.dictionary-detail audio{width:100%;max-width:340px}
+@media(min-width:861px){
+  .dictionary-layout:has(.dictionary-results+.dictionary-detail){grid-template-columns:minmax(0,1fr) minmax(0,1.45fr)}
+}
+
+.sidebar nav a{border-radius:9px;color:#263730;padding:.6rem 1rem;font-weight:650;text-decoration:none}
+.sidebar nav a[aria-current]{background:#d0dfcf}
+.vocabulary-collections a{color:#315e50;text-underline-offset:3px}
+.collection-links,.collection-terms{display:grid;gap:8px;list-style:none;padding:0}
+.collection-links li{background:#fffdf8;border:1px solid #d9d6ca;border-radius:12px;overflow-wrap:anywhere}
+.collection-links a{display:block;padding:10px 14px;font-weight:650}
+.collection-links .muted{display:block;padding:0 14px 10px}
+.collection-study{display:grid;gap:16px;align-items:start}
+.collection-study > *{min-width:0;overflow-wrap:anywhere}
+.collection-terms button{display:block;text-align:left;width:100%;overflow-wrap:anywhere}
+.collection-study button[aria-pressed="true"]{background:#e0eadb;border-color:#315e50}
+.collection-exercise audio{width:100%;max-width:340px}
+@media(min-width:861px){
+  .collection-study{grid-template-columns:minmax(0,1fr) minmax(0,1.45fr)}
+}
+
+.grammar a{color:#315e50;text-underline-offset:3px}
+.grammar-level{max-width:220px}
+.grammar-card{margin:12px 0 0}
+.grammar-lesson .actions{margin-top:12px}
+
+.curriculum a{color:#315e50;text-underline-offset:3px}
+.curriculum-level{max-width:220px}
+.curriculum-overview{background:#e0eadb}
+.curriculum-overview p:last-child{margin-bottom:0}
+.curriculum-layout{display:grid;gap:16px;align-items:start}
+.curriculum-layout > *{min-width:0}
+.curriculum-outline ol{display:grid;gap:6px;margin:8px 0 0;padding:0;list-style:none}
+.curriculum-outline a{display:block;padding:10px 12px;border-radius:8px;overflow-wrap:anywhere}
+.curriculum-outline a[aria-current]{background:#e0eadb;font-weight:650}
+.curriculum-item h4{margin:4px 0 8px;overflow-wrap:anywhere}
+.curriculum-launch{margin-top:12px}
+.curriculum-next{background:#d0dfcf;color:#264c40}
+@media(min-width:861px){
+  .curriculum-layout{grid-template-columns:minmax(0,1fr) minmax(0,2fr)}
+}
+
+.learner-home a{color:#315e50;text-underline-offset:3px}
+.home-modules,.home-work{display:grid;gap:12px;grid-template-columns:repeat(auto-fit,minmax(min(100%,11rem),1fr))}
+.home-modules{grid-template-columns:repeat(auto-fit,minmax(min(100%,9rem),1fr));margin-bottom:18px}
+.home-modules a{padding:16px;border-radius:12px;background:#e1e9ed;border:1px solid #cddadf;font-weight:700}
+.home-modules a:nth-child(2){background:#f1e0ce;border-color:#e1cdb6}
+.home-modules a:nth-child(3){background:#e9e1ef;border-color:#dfd1e6}
+.home-modules a:nth-child(4){background:#f0e9ce;border-color:#e6d4ab}
+.home-work h2,.learner-home .panel h2{margin-top:0;font-size:1.1rem}
+.home-work{margin-bottom:16px}
+.home-work .panel{margin:0}
+.home-work progress{width:100%;accent-color:#315e50}
+.learner-home .panel li p{margin:4px 0 12px}
+
+.leaderboard .actions{margin-bottom:16px}
+.leaderboard-rows{list-style:none}
+.leaderboard-rows li{display:grid;grid-template-columns:3.5rem minmax(0,1fr) auto;align-items:baseline;gap:12px;padding:12px 0}
+.leaderboard-rows li+li{border-top:1px solid #dad7ca}
+.leaderboard-rows strong{overflow-wrap:anywhere}

@@ -2,6 +2,8 @@
 
 Mỗi lượt dán **prompt chung + một prompt công việc** vào ChatGPT đã kết nối `lehs-dev/EStudyV3`. Sau khi toàn bộ CI của PR xanh, chuyển URL PR, head SHA và run URL để review. Phân công theo [bảng UC](uc-status.md) · Nhóm 1 ChatGPT, Nhóm 2 Muse 2, Nhóm 3 Muse 1.
 
+Với PR đang mở, dùng [prompt tiếp tục từ snapshot](#tiếp-tục-từ-integration-snapshot-03122026) cùng nguồn BR/AUTH và [rollout policy đã duyệt](../architecture/database/policies-rollout.md). Các prompt 00–20 giữ ngữ cảnh triển khai ban đầu. Khi có mục yêu cầu chốt đã được phê duyệt, áp dụng hợp đồng mới trong BR/AUTH và rollout.
+
 ## Prompt chung
 
 > Làm công việc bên dưới trong `lehs-dev/EStudyV3`. Dùng GitHub đọc `main` mới nhất và PR đang mở trước khi tạo nhánh. Ghi base SHA, đọc `AGENTS.md` gần nhất, skill liên quan, `docs/business/use-cases.md`, `docs/business/rules.md`, `docs/business/authorization.md`, US/FR, ADR, API contract, mã và test hiện có. Trước khi sửa, ghi acceptance theo UC/BR/AUTH, actor và quyền trên resource, invariant, transaction owner, rủi ro race và migration. Thiết kế database M0–M7 có cả quyết định đã duyệt và đề xuất. Nếu policy ảnh hưởng bảo mật, quyền hoặc dữ liệu còn mở, đưa câu hỏi cụ thể cho chủ dự án và tiếp tục phần độc lập đã rõ.
@@ -155,3 +157,52 @@ Mỗi lượt dán **prompt chung + một prompt công việc** vào ChatGPT đ�
 > Leaderboard đi sau ledger 19. Cần chốt eligibility/guest visibility, tie, alias, reversal và exclusion. Query từ ledger đã commit với kỳ ngày/tuần/tháng/all-time theo `Asia/Ho_Chi_Minh`; ShowName mặc định, Anonymous chỉ đổi tên hiển thị, không đổi điểm/hạng, không trả email/legal name/ID nội bộ. CI test boundary UTC+7, pagination/ties, reversal/exclusion và audit, đổi privacy có hiệu lực theo contract và không rò dữ liệu.
 >
 > UC-16 đang hoãn qua M0–M7. Giữ phần thiết kế hiện tại. Chỉ lập PR runtime sau khi có phê duyệt AI riêng và policy consent/quota/provider/retention; trong kế hoạch này giữ grading deterministic và không tạo AI SDK, endpoint, migration hoặc job.
+
+## Tiếp tục từ integration snapshot 03/12/2026
+
+> Đọc [issue #49](https://github.com/lehs-dev/EStudyV3/issues/49), [inventory full SHA từng PR](integration-ci-inventory.md) và [migration owners](integration-dependencies.md). Baseline lúc bàn giao là `6830f277900c284c5d2427775622402dc45ba171`. Xác minh lại head mình nhận trước khi đưa delta lên branch hiện hữu. Ghi full source SHA và worktree riêng. Nếu base đổi, xem ancestry và tránh áp hai lần migration được chia sẻ. Owner review mọi bước merge vào main.
+
+| Khởi động lại | Prompt công việc và acceptance cần trả |
+|---|---|
+| Wave 0 · #26/#43/#34 | Review #26 với reorder legacy detector. So candidate `b6aa9992ac5e5d63268775b38b1799a7e78f2940`, lấy delta CI hợp nhất khi đồng bộ #43. Giữ 7 suite SQL và Chromium UC04. Đối chiếu #34 với rollout, consent future-only và T-24. |
+| Governance · #20/#22/#21 | Hoàn thiện policy catalogue, scoped grant/suspend/reinstate và controlled recovery. Dùng shared SQL lock/current authority. Gắn MFA theo stamp/epoch và activation một lần cho Teacher account riêng. Chạy E2E-02–04 với race/audit rollback/revoke. |
+| Learning snapshot/lifecycle · #45/#39 | Giữ canonical migration activities và #45 tests mới nhất. Đưa delta UI/lifecycle #39 vào cùng snapshot và shared guard. Chứng minh 120s ở biên, restore state, old sessions, no heartbeat/replay active-time, required instruction compatibility. |
+| Learning answers/preview · #27/#32 | Review delta Test final attempt trên base #27. Hợp nhất evaluator/encoder/renderer; Test ACK không lộ điểm/correctness/rubric, invalid schema 400, exact replay, ignore replay cho active-time. Kiểm ACK instruction, hint/reveal bằng authored fields và scope preview/no writes. |
+| Completion/progress · #36/#40 | Cắm vào merged learning stack. Pin threshold/source/version, exact decimal, MaxPoints 0, atomic result/progress/completion fact. Chạy E2E-06 với reload, race và cross-account. |
+| Content · #31/#44 | Đối chiếu rerun #26 + #31 và #26 + #44 trong verification. Reconcile queue/detail sang đúng review-round contract, không dựng legacy actor/time. Chạy approve/return/re-submit, scope trước counts và E2E-05 khi ghép #42. |
+| Publication · #42/#25 | Bắt buộc independent publisher, historical contributor denial và exact approval revision/round. Test active unique switch và emergency block, bảo toàn pinned history, logical IDs và quyền asset. E2E-07/08. |
+| Retention · #48/#33/#41 | Nhận delta loại internal rights evidence trên #48. Chạy #33 chỉ delta kể từ `3229aa6d6d0c7719c9d69e1773ad8609c2db9409`, giữ một bank và một review log. Sửa điều hướng nhiều mục due. #41 dùng chung save và adapter chỉ với license đã xác minh. E2E-09. |
+| Engagement · #38/#37 | Consume persisted completion/SRS/interval facts. Kiểm logical source keys, ledger reversal, qualified day, DST và multi-device overlap; Assemble leaderboard theo E03 và privacy trên query tiếp theo. E2E-10. |
+| Teacher-guided · TG-01–04 | Dùng ADR 0002 để chọn lát cắt sau khi phạm vi công khai/chia sẻ/lifecycle được duyệt. Reuse UC-05 và engine. Prove access đúng Teacher + active relation và revoke bằng persisted flow E2E-13. |
+| Moderation · #46/#23, Issue #29 | UC-17 là owner shared model. Tách review eligibility với report visible course. Contract typed FK/request keys, scope trước counts, current assignee và audit rollback. E2E-11. |
+| Analytics · #35, Issue #19 | Dùng committed facts, Teacher cohort và eligible scope. Verify sealed 5-distinct denominators và no PII; tách UC-30 read-only và threshold policy allowlist. E2E-12. |
+| Media/M6 · #24/#47 | Chuẩn bị private immutable storage, scanning, scope, rights, quarantine và fallback theo D02. Xác minh licensed source và provider trước runtime. Grammar dùng exercise đã có, AI giữ Hoãn. |
+| M7 | Chạy toàn bộ ma trận E2E trên candidate tích hợp, restore thử từ backup, kiểm performance/accessibility, privacy và operational readiness. Report blocker và actual workflow theo head. |
+
+## Phase 2 follow-up
+
+Các prompt dưới sẵn để giao cho owner đang sở hữu PR. Full base/head của PR và candidate ở [CI inventory](integration-ci-inventory.md#phase-2-github-snapshot). Trước khi sửa, xác minh cả hai refs và dừng nếu có thay đổi ngoài delta. Giữ điều phối chung cho model snapshot, shared CI, `Program.cs`, `App.tsx`, `shared/api.ts` và capability catalogue. Dùng Draft khi contract hoặc runtime gate còn thiếu, chỉ báo Ready với expected scope, bằng chứng exact head và review của owner.
+
+### BASE-26 — Studio và Wave 0
+
+Owner #26 nhận delta [#53](https://github.com/lehs-dev/EStudyV3/pull/53) trên base `1434589543aec783e6fe0f3ca4122235a477358f`, head delta `5272df77e9bf663b23608d34495ddcd7b723f5fa`. Phạm vi `CourseStore.cs`, `tests/m0_workflow.py`, ghi chú UC19/20 và CI. Giữ root revision/positive Position/unique indexes và atomic transaction. Không đổi migration. Chạy SQL fresh/populated, malformed UC20, swap/back/no-op/move, legacy int limit, concurrent edit và rollback. Khi #26 được owner merge, owner #43 trên `db88b6d219fc466cecd20441bced77f1781259d2` đồng bộ baseline và nhận Catalog verifications qua `.github/workflows/ci.yml`, `tests/uc04_catalog.py` và docs UC-04. Giữ mock cases, thêm browser qua actual API và SQL, không lấn CourseStore unrelated. [Recommendations](integration-plan.md#khuyến-nghị-merge-phase-2)
+
+### CONTENT-23-27 — Review chain
+
+Owner #31 (`182816aa0c552d930c8963e5fc1c4462df47f003`) và #44 (`423e7bb614da6c175c6eaa7c8a433bdda55b3ab8`) bắt đầu từ main snapshot và candidate `35f40379be36c6c5f11d0a4baadec5bc21bbc3e5`. Giữ #31 làm owner ReviewRequests, LegacyReviewEvidence và submission audit migration. #44 sửa query/detail `AdminReviewStore.cs`, `AdminReviewQueue.cs`, UI của queue và HTTP/browser fixtures. Lấy actual open round ID/SubmittedAt/Revision theo contract, approved lane riêng và verified legacy fallback khi thiếu evidence. Giữ tests legacy riêng với seed M0. Không dựng historical content sau edit. #42 (`c6ce4ddc73d8829e4f9ed6ea9ea23cb6c543ed9c`) chịu trách nhiệm CourseVersion domain/authority, publication, decision provenance và audit, phối hợp `App.tsx` và repository. #25 (`41702b81f187b12ac887b0f116d3afb0059efc44`) nối clone sau publication gate, không duplicate schema. Ready nếu E2E-05/07/08 pass với current round, old enrollment, denied self-publish, audit rollback và takedown.
+
+### LEARN-06-13 — Learning engine
+
+Base snapshot xem inventory. #45 head `d725bc769bf95173c979ed503a935bc9939a5dc2`, #39 `401d33d7b3ed482062b30c7a6abc5df15c5e354f`, #27 `b81d0cfaec4262ef38c914ac7bffa53c7900a9c5`, #51 delta `b70eb865c80d5322860e52cd38ec85454c1ad797` trên #27, #32 `3448902f0fe1d0353f33b66da65c6cfd8cbcdefa`. Chốt #45 sở hữu activity snapshot migration. #39 idle/active guard, #27 answer/evaluator and Test delta #51, #32 shared encoder/renderer, #36 completion và #40 progress. Reconcile `Session.cs`, `SessionUseCases.cs`, `SessionStore.cs`, API DTO, `ActivityRenderer.tsx`, `App.tsx`, acceptance. Giữ một migration, cùng version/cache controls. B01–B04 required ACK, latest eligible final, Test secrecy, forbidden invalid/bypass, exact replay sau idle có authority. Ready khi E2E-06 actual SQL, HTTP/CSRF và Chromium trên unified head với fake clock, concurrent starts/answers/complete và committed Result/Progress.
+
+### RETENTION-10-12 — Canonical bank và rights
+
+Base bank #48 `3229aa6d6d0c7719c9d69e1773ad8609c2db9409`, delta #50 `547eaa40ed3fbbd8db3a5160f10c7747a64ea5d1`, #33 `3f6160ae5b007fb0ba639723d16975f184dcfb52` và #41 `6fcddfeac5dab60718c5832eaeae1926404dd405`. Đưa #50 vào #48 sau review, restack #33 delta trên bank mới và reconcile with #41. #48 độc quyền bank/save migration và canonical sense, #33 ReviewLogs và due policy, #41 bounded dictionary projection. Shared `StudyDbContext`/snapshot, Retention use cases, API and VocabularyPage. D01 policy P-14 internal evidence, output attribution, explicit Add. Không ingest nguồn mới chưa duyệt. Ready khi E2E-09/19 phần tương ứng, due/replay/rollback, populated upgrade bảo toàn stage và public projection không lộ evidence.
+
+### GOV-28 — Governance trước guided
+
+Base main `6830f277900c284c5d2427775622402dc45ba171`. #20 `394ef1848d3c77d5b4c2988b7a9db3597849a541`, #22 `638866637e65381e495a0f8f0e8568aee79fc960`, #21 `26e769298840f7f4fdbef613675412688a853447`. #20 giữ lock/audit/capability catalogue owner. #22 MFA/storage/epoch, #21 Teacher Partnership aggregate, provision/activation/outbox nếu cần và UI riêng. Reconcile identity/schema/snapshot, `Program.cs`, DI và auth UI. Áp A01–A04, fail closed scope/recovery, không cascade account link, không hạ production guard. Chờ capability exact/recovery D15 cho phần nhạy cảm. Ready khi E2E-02/03/04 SQL concurrency/current-grants, audit rollback, privilege proof, revocation, separate Teacher login và old Learner retained.
+
+### UX-25 — Shell và route từng lát
+
+Base docs #52 và merged runtime của slice được chọn. Handoff cho owner frontend trước khi chỉnh `App.tsx` và `shared/api.ts`. Phạm vi first-time Guest→Learner→Catalog/module→Lesson, dựa API live, [Screen inventory](../design/route-map.md), FR-25. Giữ aliases auth/fragment, CSRF, late response cancellation và profile defaults. Không tạo migration, fake metrics, UI chưa có permissions hoặc rewrite toàn bộ shell. Ready khi E2E-14/15/23/24 với actual API, keyboard và responsive, screenshot EStudy từ fixture hợp lệ.

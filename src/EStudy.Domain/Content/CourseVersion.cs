@@ -5,16 +5,21 @@ namespace EStudy.Domain.Content;
 public enum PublicationStatus { Draft, InReview, ChangesRequested, Approved, Published, Archived }
 public enum ProficiencyLevel { A1, A2, B1, B2, C1, C2 }
 
-// Initial aggregate: one immutable published version; version branching is a future use case.
+// Course version aggregate; publication switching is a separate consistency boundary.
 public sealed class CourseVersion
 {
     private readonly List<Section> _sections = [];
     private readonly List<Lesson> _lessons = [];
     private readonly List<Topic> _topics = [];
+    private readonly List<ReviewRequest> _reviewRequests = [];
+    private readonly List<CourseContributor> _contributors = [];
     private CourseVersion() { }
     public Guid Id { get; private set; }
     public Guid CourseId { get; private set; }
+    public Guid? BasedOnVersionId { get; private set; }
     public Guid AuthorId { get; private set; }
+    public bool ContributorProvenanceComplete { get; private set; }
+    public IReadOnlyList<CourseContributor> Contributors => _contributors.AsReadOnly();
     public int Number { get; private set; }
     public string Title { get; private set; } = null!;
     public ProficiencyLevel Level { get; private set; }
@@ -32,7 +37,22 @@ public sealed class CourseVersion
     // either list, so the two views cannot diverge.
     public IReadOnlyList<Lesson> Lessons => _lessons.AsReadOnly();
     public IReadOnlyList<Topic> Topics => _topics.AsReadOnly();
+    public IReadOnlyList<ReviewRequest> ReviewRequests => _reviewRequests.AsReadOnly();
+    public Guid? OpenReviewRequestId => OpenReviewRequest?.Id;
+    public Guid? ApprovedReviewRequestId => ApprovedReviewRequest?.Id;
     public Section? DefaultSection => _sections.FirstOrDefault(s => s.IsDefault);
+
+    private ReviewRequest? LatestReviewRequest => _reviewRequests.MaxBy(request => request.Round);
+    private ReviewRequest? OpenReviewRequest =>
+        Status == PublicationStatus.InReview && LatestReviewRequest is { Status: ReviewRequestStatus.Open } request
+        && request.CourseVersionId == Id && request.SubmittedRevision == Revision && request.Revision == Revision
+            ? request : null;
+    private ReviewRequest? ApprovedReviewRequest =>
+        Status == PublicationStatus.Approved && LatestReviewRequest is { Status: ReviewRequestStatus.Approved } request
+        && request.CourseVersionId == Id && request.Revision == Revision && request.DecidedAt.HasValue
+        && request.DecidedBy is { } reviewer && reviewer == ReviewerId && IsIndependent(reviewer)
+        && request.Reason is null && ReviewNote is null
+            ? request : null;
 
     public static CourseVersion Create(Guid courseId, Guid versionId, Guid authorId, string title, ProficiencyLevel level, Guid revision,
         string? summary = null, string? objective = null, IReadOnlyList<Topic>? topics = null)
@@ -46,6 +66,7 @@ public sealed class CourseVersion
             Id = versionId,
             CourseId = courseId,
             AuthorId = authorId,
+            ContributorProvenanceComplete = true,
             Number = 1,
             Title = Required(title, 160),
             Level = level,
@@ -55,7 +76,100 @@ public sealed class CourseVersion
             Revision = revision
         };
         version._topics.AddRange(validatedTopics);
+        version.RecordContribution(authorId);
         return version;
+    }
+
+    // UC-24 / BR-014: build a detached draft using the caller's reserved
+    // version number and new physical identifiers.
+    public CourseVersion CloneAsDraft(int number, Guid revision, IReadOnlyDictionary<Guid, Guid> physicalIds)
+    {
+        if (Status != PublicationStatus.Published)
+            throw new DomainException("content.invalid_transition", "Only a published version can be cloned.");
+        if (number <= Number)
+            throw new DomainException("content.invalid_version", "The new version number must be greater than the source.");
+        CheckRevision(revision);
+
+        ArgumentNullException.ThrowIfNull(physicalIds);
+        var sourceIds = new List<Guid> { Id };
+        var sectionLogicalIds = new HashSet<Guid>();
+        var lessonLogicalIds = new HashSet<Guid>();
+        foreach (var section in _sections)
+        {
+            RequireLogicalId(section.LogicalId, sectionLogicalIds);
+            sourceIds.Add(section.Id);
+            foreach (var lesson in section.Lessons)
+            {
+                RequireLogicalId(lesson.LogicalId, lessonLogicalIds);
+                sourceIds.Add(lesson.Id);
+                foreach (var block in lesson.Blocks)
+                {
+                    sourceIds.Add(block.Id);
+                    if (block.Exercise is { } exercise) sourceIds.Add(exercise.Id);
+                }
+            }
+        }
+
+        var reservedIds = new HashSet<Guid>(sourceIds) { Guid.Empty, CourseId };
+        reservedIds.UnionWith(sectionLogicalIds);
+        reservedIds.UnionWith(lessonLogicalIds);
+        if (physicalIds.Count != sourceIds.Count || sourceIds.Distinct().Count() != sourceIds.Count
+            || sourceIds.Any(id => !physicalIds.ContainsKey(id))
+            || physicalIds.Values.Any(id => !reservedIds.Add(id)))
+            throw new DomainException("content.invalid_id", "Each snapshot entity requires a distinct new physical identifier.");
+
+        var draft = new CourseVersion
+        {
+            Id = physicalIds[Id],
+            CourseId = CourseId,
+            BasedOnVersionId = Id,
+            AuthorId = AuthorId,
+            ContributorProvenanceComplete = ContributorProvenanceComplete,
+            Number = number,
+            Title = Title,
+            Level = Level,
+            Summary = Summary,
+            Objective = Objective,
+            Status = PublicationStatus.Draft,
+            Revision = revision
+        };
+
+        // A clone incorporates its source's content; preserve contributor lineage.
+        foreach (var contributor in _contributors)
+            draft._contributors.Add(new CourseContributor(draft.Id, contributor.UserId, contributor.OriginVersionId));
+        draft.RecordContribution(AuthorId);
+
+        // Topics are immutable shared catalogue entries.
+        draft._topics.AddRange(_topics);
+        foreach (var section in _sections.OrderBy(s => s.Position))
+        {
+            var newSection = new Section(physicalIds[section.Id], section.Title, section.Objective, section.Position,
+                section.IsDefault, section.LogicalId);
+            draft._sections.Add(newSection);
+            foreach (var lesson in section.Lessons.OrderBy(l => l.Position))
+            {
+                var newLesson = new Lesson(physicalIds[lesson.Id], newSection.Id, lesson.Title, lesson.Position, lesson.LogicalId);
+                newSection.AddLesson(newLesson);
+                draft._lessons.Add(newLesson);
+                foreach (var block in lesson.Blocks.OrderBy(b => b.Position))
+                {
+                    var newBlock = new ContentBlock(physicalIds[block.Id], newLesson.Id, block.Type, block.Position,
+                        block.Payload, block.SchemaVersion, block.RequiresAcknowledgment);
+                    if (block.Exercise is { } exercise)
+                        newBlock.AttachExercise(new Exercise(physicalIds[exercise.Id], newBlock.Id, exercise.EvaluatorVersion,
+                            exercise.AnswerJson, exercise.Feedback, exercise.Required, exercise.MaxPoints, exercise.Hint));
+                    newLesson.AddBlock(newBlock);
+                }
+            }
+        }
+
+        return draft;
+    }
+
+    private static void RequireLogicalId(Guid? logicalId, HashSet<Guid> knownIds)
+    {
+        if (logicalId is not { } id || id == Guid.Empty || !knownIds.Add(id))
+            throw new DomainException("content.logical_identity_required", "Every source section and lesson needs a known, unique logical identifier.");
     }
 
     private static List<Topic> ValidateTopics(IReadOnlyList<Topic>? topics)
@@ -73,7 +187,7 @@ public sealed class CourseVersion
     public void AddSection(Guid id, string title, string? objective, Guid revision)
     {
         RequireEditable();
-        if (id == Guid.Empty || _sections.Any(s => s.Id == id))
+        if (id == Guid.Empty || _sections.Any(s => s.Id == id || s.LogicalId == id))
             throw new DomainException("content.invalid_section", "Section identifier is invalid or duplicated.");
         var section = new Section(id, Required(title, 160), Optional(objective, 1000), _sections.Count + 1, false);
         CheckRevision(revision);
@@ -100,7 +214,7 @@ public sealed class CourseVersion
     public void AddLesson(Guid id, string title, string instruction, Guid revision, Guid? sectionId, Guid defaultSectionId, Guid instructionBlockId)
     {
         RequireEditable();
-        if (id == Guid.Empty || instructionBlockId == Guid.Empty || _lessons.Any(l => l.Id == id))
+        if (id == Guid.Empty || instructionBlockId == Guid.Empty || _lessons.Any(l => l.Id == id || l.LogicalId == id))
             throw new DomainException("content.invalid_lesson", "Lesson identifier is invalid or duplicated.");
         var validatedTitle = Required(title, 160);
         var validatedInstruction = Required(instruction, 4000);
@@ -136,7 +250,8 @@ public sealed class CourseVersion
         Revision = revision;
     }
 
-    public void AddInstructionBlock(Guid lessonId, string text, Guid revision, Guid blockId)
+    public void AddInstructionBlock(Guid lessonId, string text, Guid revision, Guid blockId,
+        bool requiresAcknowledgment = false)
     {
         RequireEditable();
         var lesson = FindLesson(lessonId);
@@ -144,15 +259,18 @@ public sealed class CourseVersion
         if (blockId == Guid.Empty || lesson.Blocks.Any(b => b.Id == blockId))
             throw new DomainException("content.invalid_block", "Block identifier is invalid or duplicated.");
         CheckRevision(revision);
-        lesson.AddBlock(new ContentBlock(blockId, lesson.Id, BlockType.Instruction, lesson.Blocks.Count + 1, ContentBlock.InstructionPayload(validatedText), "instruction/1"));
+        lesson.AddBlock(new ContentBlock(blockId, lesson.Id, BlockType.Instruction, lesson.Blocks.Count + 1,
+            ContentBlock.InstructionPayload(validatedText), "instruction/1", requiresAcknowledgment));
         Revision = revision;
     }
 
-    public void AddExercise(Guid lessonId, ExerciseType type, string promptJson, string answerJson, string? feedback, int maxPoints, bool required, Guid revision, Guid blockId, Guid exerciseId)
+    public void AddExercise(Guid lessonId, ExerciseType type, string promptJson, string answerJson, string? feedback, int maxPoints, bool required, Guid revision, Guid blockId, Guid exerciseId,
+        string? hint = null)
     {
         RequireEditable();
         var lesson = FindLesson(lessonId);
         var validatedFeedback = Optional(feedback, 2000);
+        var validatedHint = Optional(hint, 2000);
         if (maxPoints < 1 || maxPoints > 100)
             throw new DomainException("content.invalid_exercise", "Max points must be between 1 and 100.");
         if (blockId == Guid.Empty || exerciseId == Guid.Empty || lesson.Blocks.Any(b => b.Id == blockId))
@@ -161,7 +279,7 @@ public sealed class CourseVersion
         CheckRevision(revision);
         var version = ExerciseSchema.SchemaVersion(type);
         var block = new ContentBlock(blockId, lesson.Id, BlockType.Exercise, lesson.Blocks.Count + 1, promptJson, version);
-        block.AttachExercise(new Exercise(exerciseId, blockId, version, answerJson, validatedFeedback, required, maxPoints));
+        block.AttachExercise(new Exercise(exerciseId, blockId, version, answerJson, validatedFeedback, required, maxPoints, validatedHint));
         lesson.AddBlock(block);
         Revision = revision;
     }
@@ -198,6 +316,10 @@ public sealed class CourseVersion
             throw new DomainException("content.invalid_position", "Position is out of range.");
         var insertAt = position ?? target.Lessons.Count + 1;
         CheckRevision(revision);
+        // EF may materialize a collection in key order, not Position order.
+        // Preserve the relative order of all lessons not being moved.
+        source.SortByPosition();
+        if (source != target) target.SortByPosition();
         source.RemoveLesson(lesson);
         if (insertAt > target.Lessons.Count + 1) insertAt = target.Lessons.Count + 1;
         lesson.Relocate(target.Id, insertAt);
@@ -215,8 +337,8 @@ public sealed class CourseVersion
     {
         if (sectionId.HasValue) return FindSection(sectionId.Value);
         if (DefaultSection is { } existing) return existing;
-        if (defaultSectionId == Guid.Empty)
-            throw new DomainException("content.invalid_section", "A default section id is required.");
+        if (defaultSectionId == Guid.Empty || _sections.Any(s => s.Id == defaultSectionId || s.LogicalId == defaultSectionId))
+            throw new DomainException("content.invalid_section", "Default section identifier is invalid or duplicated.");
         var created = new Section(defaultSectionId, Section.DefaultTitle, null, _sections.Count + 1, true);
         _sections.Add(created);
         return created;
@@ -232,30 +354,62 @@ public sealed class CourseVersion
             throw new DomainException("content.invalid_order", "The ordered list must contain each item exactly once.");
     }
 
-    public void SubmitForReview(Guid revision)
+    public void SubmitForReview(Guid revision, Guid requestId, DateTimeOffset now, Guid? submittedBy = null)
     {
         RequireEditable();
-        if (_lessons.Count == 0) throw new DomainException("content.empty_course", "Add at least one lesson before review.");
+        if (_sections.Count == 0 || _lessons.Count == 0)
+            throw new DomainException("content.empty_course", "Add at least one lesson before review.");
+        foreach (var lesson in _lessons)
+        {
+            if (lesson.Blocks.Count == 0)
+                throw new DomainException("content.invalid_review_content", "Every lesson needs content before review.");
+            foreach (var block in lesson.Blocks)
+                block.ValidateForReview();
+        }
         CheckRevision(revision);
+        if (_reviewRequests.Any(r => r.Status == ReviewRequestStatus.Open))
+            throw new DomainException("content.invalid_transition", "A review request is already open.");
+        var round = _reviewRequests.Count == 0 ? 1 : checked(_reviewRequests.Max(r => r.Round) + 1);
+        var submitter = submittedBy ?? AuthorId;
+        if (submitter == Guid.Empty) throw new DomainException("content.invalid_contributor", "Valid submitter required.");
+        var request = new ReviewRequest(requestId, Id, round, submitter, now, revision);
+        RecordContribution(submitter);
+        _reviewRequests.Add(request);
         Status = PublicationStatus.InReview; ReviewNote = null; ReviewerId = null; Revision = revision;
     }
 
-    public void Approve(Guid reviewer, Guid revision)
+    public void Approve(Guid reviewer, Guid revision, DateTimeOffset now, Guid? requestId = null)
     {
         RequireReview(reviewer); CheckRevision(revision);
-        Status = PublicationStatus.Approved; ReviewerId = reviewer; Revision = revision;
+        RequireReviewRequest(OpenReviewRequest, requestId).Decide(reviewer, null, revision, now);
+        Status = PublicationStatus.Approved; ReviewerId = reviewer; ReviewNote = null; Revision = revision;
     }
 
-    public void RequestChanges(Guid reviewer, string note, Guid revision)
+    public void RequestChanges(Guid reviewer, string note, Guid revision, DateTimeOffset now, Guid? requestId = null)
     {
         RequireReview(reviewer); var validated = Required(note, 2000); CheckRevision(revision);
+        // A legacy return lets the author resubmit without fabricating a historical round.
+        if (_reviewRequests.Count > 0 || requestId.HasValue)
+            RequireReviewRequest(OpenReviewRequest, requestId).Decide(reviewer, validated, revision, now);
         Status = PublicationStatus.ChangesRequested; ReviewNote = validated; ReviewerId = reviewer; Revision = revision;
     }
 
-    public void Publish(DateTimeOffset now, Guid revision)
+    private ReviewRequest RequireReviewRequest(ReviewRequest? current, Guid? requestId)
+    {
+        if (_reviewRequests.Count == 0 && !requestId.HasValue)
+            throw new DomainException("content.review_round_required", "Submit the version for a new review round.");
+        if (current is null || (requestId.HasValue && requestId.Value != current.Id))
+            throw new DomainException("content.review_request_mismatch", "The review request does not match the current version.");
+        return current;
+    }
+
+    public void Publish(Guid publisher, DateTimeOffset now, Guid revision, Guid? requestId = null)
     {
         if (Status != PublicationStatus.Approved) throw new DomainException("content.invalid_transition", "Approval is required before publication.");
+        if (!IsIndependent(publisher)) throw new DomainException("content.self_publish", "Contributors cannot publish this content.");
+        RequireContributorProvenance();
         CheckRevision(revision);
+        RequireReviewRequest(ApprovedReviewRequest, requestId);
         Status = PublicationStatus.Published; PublishedAt = now; Revision = revision;
     }
 
@@ -267,7 +421,28 @@ public sealed class CourseVersion
     private void RequireReview(Guid reviewer)
     {
         if (Status != PublicationStatus.InReview) throw new DomainException("content.invalid_transition", "Version is not under review.");
-        if (reviewer == Guid.Empty || reviewer == AuthorId) throw new DomainException("content.self_review", "Authors cannot review their own content.");
+        if (!IsIndependent(reviewer)) throw new DomainException("content.self_review", "Contributors cannot review this content.");
+        RequireContributorProvenance();
+    }
+
+    public bool IsIndependent(Guid actor) => actor != Guid.Empty && actor != AuthorId
+        && !_contributors.Any(c => c.UserId == actor)
+        && !_reviewRequests.Any(request => request.SubmittedBy == actor);
+
+    // Application calls only for a successful authorized authoring mutation.
+    // The first evidence remains immutable even after assignment revocation.
+    public void RecordContribution(Guid actor)
+    {
+        if (actor == Guid.Empty || Status is PublicationStatus.Approved or PublicationStatus.Published or PublicationStatus.Archived)
+            throw new DomainException("content.invalid_contributor", "A valid contribution to editable content is required.");
+        if (!_contributors.Any(c => c.UserId == actor))
+            _contributors.Add(new CourseContributor(Id, actor, Id));
+    }
+
+    private void RequireContributorProvenance()
+    {
+        if (!ContributorProvenanceComplete || !_contributors.Any(c => c.UserId == AuthorId))
+            throw new DomainException("content.contributor_provenance_required", "Contributor history requires verified remediation before review or publication.");
     }
     private void CheckRevision(Guid revision)
     {
@@ -293,9 +468,17 @@ public sealed class Section
     public const string DefaultTitle = "Bài học";
     private readonly List<Lesson> _lessons = [];
     private Section() { }
-    internal Section(Guid id, string title, string? objective, int position, bool isDefault)
-    { Id = id; Title = title; Objective = objective; Position = position; IsDefault = isDefault; }
+    internal Section(Guid id, string title, string? objective, int position, bool isDefault, Guid? inheritedLogicalId = null)
+    {
+        Id = id;
+        LogicalId = inheritedLogicalId ?? id;
+        Title = title;
+        Objective = objective;
+        Position = position;
+        IsDefault = isDefault;
+    }
     public Guid Id { get; private set; }
+    public Guid? LogicalId { get; private set; }
     public string Title { get; private set; } = null!;
     public string? Objective { get; private set; }
     public int Position { get; private set; }
@@ -304,6 +487,7 @@ public sealed class Section
     internal void Rename(string title, string? objective) { Title = title; Objective = objective; }
     internal void SetPosition(int position) => Position = position;
     internal void AddLesson(Lesson lesson) => _lessons.Add(lesson);
+    internal void SortByPosition() => _lessons.Sort((a, b) => a.Position.CompareTo(b.Position));
     internal void RemoveLesson(Lesson lesson) => _lessons.Remove(lesson);
     internal void InsertLesson(Lesson lesson, int position) => _lessons.Insert(position - 1, lesson);
     internal void Renumber() { for (var i = 0; i < _lessons.Count; i++) _lessons[i].SetPosition(i + 1); }
@@ -320,9 +504,16 @@ public sealed class Lesson
 {
     private readonly List<ContentBlock> _blocks = [];
     private Lesson() { }
-    internal Lesson(Guid id, Guid sectionId, string title, int position)
-    { Id = id; SectionId = sectionId; Title = title; Position = position; }
+    internal Lesson(Guid id, Guid sectionId, string title, int position, Guid? inheritedLogicalId = null)
+    {
+        Id = id;
+        LogicalId = inheritedLogicalId ?? id;
+        SectionId = sectionId;
+        Title = title;
+        Position = position;
+    }
     public Guid Id { get; private set; }
+    public Guid? LogicalId { get; private set; }
     public Guid SectionId { get; private set; }
     public string Title { get; private set; } = null!;
     public int Position { get; private set; }

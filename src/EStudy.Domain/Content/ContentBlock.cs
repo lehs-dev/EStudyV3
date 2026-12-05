@@ -15,18 +15,68 @@ public enum ExerciseType { Mcq, FillBlank, Typing }
 public sealed class ContentBlock
 {
     private ContentBlock() { }
-    internal ContentBlock(Guid id, Guid lessonId, BlockType type, int position, string payload, string schemaVersion)
-    { Id = id; LessonId = lessonId; Type = type; Position = position; Payload = payload; SchemaVersion = schemaVersion; }
+    internal ContentBlock(Guid id, Guid lessonId, BlockType type, int position, string payload, string schemaVersion,
+        bool requiresAcknowledgment = false)
+    {
+        Id = id; LessonId = lessonId; Type = type; Position = position; Payload = payload;
+        SchemaVersion = schemaVersion; RequiresAcknowledgment = requiresAcknowledgment;
+    }
     public Guid Id { get; private set; }
     public Guid LessonId { get; private set; }
     public BlockType Type { get; private set; }
     public int Position { get; private set; }
     public string Payload { get; private set; } = null!;
     public string SchemaVersion { get; private set; } = null!;
+    public bool RequiresAcknowledgment { get; private set; }
     public Exercise? Exercise { get; private set; }
     internal void SetPosition(int position) => Position = position;
     internal void UpdatePayload(string payload) => Payload = payload;
     internal void AttachExercise(Exercise exercise) => Exercise = exercise;
+
+    internal void ValidateForReview()
+    {
+        if (Type == BlockType.Instruction)
+        {
+            if (SchemaVersion != "instruction/1" || Exercise is not null)
+                throw new DomainException("content.invalid_review_content", "Instruction block schema is invalid.");
+            try
+            {
+                using var doc = JsonDocument.Parse(Payload);
+                if (doc.RootElement.ValueKind != JsonValueKind.Object
+                    || !doc.RootElement.TryGetProperty("text", out var text)
+                    || text.ValueKind != JsonValueKind.String
+                    || string.IsNullOrWhiteSpace(text.GetString())
+                    || text.GetString()!.Trim().Length > 4000)
+                    throw new DomainException("content.invalid_review_content", "Instruction text is required.");
+            }
+            catch (JsonException)
+            {
+                throw new DomainException("content.invalid_review_content", "Instruction payload must be valid JSON.");
+            }
+            return;
+        }
+
+        if (Type != BlockType.Exercise || Exercise is not { } exercise
+            || exercise.BlockId != Id || exercise.EvaluatorVersion != SchemaVersion
+            || exercise.MaxPoints is < 1 or > 100)
+            throw new DomainException("content.invalid_review_content", "Exercise or evaluator version is invalid.");
+
+        var type = SchemaVersion switch
+        {
+            "mcq/1" => ExerciseType.Mcq,
+            "fill-blank/1" => ExerciseType.FillBlank,
+            "typing/1" => ExerciseType.Typing,
+            _ => throw new DomainException("content.invalid_review_content", "Unsupported evaluator version.")
+        };
+        try
+        {
+            ExerciseSchema.Validate(type, Payload, exercise.AnswerJson);
+        }
+        catch (DomainException ex)
+        {
+            throw new DomainException("content.invalid_review_content", ex.Message);
+        }
+    }
 
     internal static string InstructionPayload(string text) =>
         JsonSerializer.Serialize(new { text });
@@ -47,13 +97,14 @@ public sealed class ContentBlock
 public sealed class Exercise
 {
     private Exercise() { }
-    internal Exercise(Guid id, Guid blockId, string evaluatorVersion, string answerJson, string? feedback, bool required, int maxPoints)
-    { Id = id; BlockId = blockId; EvaluatorVersion = evaluatorVersion; AnswerJson = answerJson; Feedback = feedback; Required = required; MaxPoints = maxPoints; }
+    internal Exercise(Guid id, Guid blockId, string evaluatorVersion, string answerJson, string? feedback, bool required, int maxPoints, string? hint = null)
+    { Id = id; BlockId = blockId; EvaluatorVersion = evaluatorVersion; AnswerJson = answerJson; Feedback = feedback; Required = required; MaxPoints = maxPoints; Hint = hint; }
     public Guid Id { get; private set; }
     public Guid BlockId { get; private set; }
     public string EvaluatorVersion { get; private set; } = null!;
     public string AnswerJson { get; private set; } = null!;
     public string? Feedback { get; private set; }
+    public string? Hint { get; private set; }
     public bool Required { get; private set; }
     public int MaxPoints { get; private set; }
 }
@@ -81,6 +132,8 @@ public static class ExerciseSchema
         {
             using var prompt = JsonDocument.Parse(promptJson);
             using var answer = JsonDocument.Parse(answerJson);
+            if (prompt.RootElement.ValueKind != JsonValueKind.Object || answer.RootElement.ValueKind != JsonValueKind.Object)
+                throw Invalid("Exercise prompt and answer must be JSON objects.");
             switch (type)
             {
                 case ExerciseType.Mcq: ValidateMcq(prompt.RootElement, answer.RootElement); break;

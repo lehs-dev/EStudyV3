@@ -30,9 +30,8 @@ unset SQL_PASSWORD
 ```
 Nếu dùng ký tự `;`/quote trong password, escape đúng theo SqlClient connection string. Có thể dùng Windows integrated security với SQL Server local. `TrustServerCertificate=True` chỉ dùng local; deploy phải có TLS/cert hợp lệ và user ít quyền.
 
-Migration `InitialCreate`, `LearnerRegistration` và model snapshot nằm trong `src/EStudy.Infrastructure/Persistence/Migrations`. Xem SQL và áp dụng migration vào cơ sở dữ liệu local:
+Migration và model snapshot nằm trong `src/EStudy.Infrastructure/Persistence/Migrations`. Với database Development mới hoặc có lịch sử migration hợp lệ, dùng EF CLI `database update` để chỉ áp dụng các migration còn thiếu. Không chạy script idempotent toàn lịch sử trên database đã nâng cấp: migration `20261202232314_AddContentBlocksAndExercises` tham chiếu `content.Lessons.Instruction` rồi xóa cột; SQL Server có thể báo lỗi khi biên dịch lại batch cũ. Không sửa migration đã áp dụng hoặc migration history để né lỗi. Script triển khai production vẫn cần nghiệm thu riêng; đây chỉ là đường nâng cấp Development/test.
 ```sh
-dotnet ef migrations script --idempotent --project src/EStudy.Infrastructure --startup-project src/EStudy.Api --context StudyDbContext --configuration Release --no-build
 dotnet ef database update --project src/EStudy.Infrastructure --startup-project src/EStudy.Api --context StudyDbContext --configuration Release --no-build
 dotnet run --project src/EStudy.Api --configuration Release --no-build --launch-profile http
 ```
@@ -58,6 +57,10 @@ dotnet run --project src/EStudy.Api --configuration Release --no-build --launch-
 ```
 3. Chạy API lại. Đăng nhập Creator, tạo course, thêm lesson, gửi duyệt. Đăng nhập Admin, trả lại hoặc duyệt, sau đó xuất bản. Catalog public chỉ hiện Published. Reviewer là trách nhiệm Admin, không phải actor độc lập.
 4. Role setup local dùng claims `permission` của Identity; không có mật khẩu seed, không cấp quyền tự động cho tài khoản đăng ký. Chưa có UI quản lý role/permission hoặc audit. Không chạy seed trên DB chung; lệnh chỉ thêm quyền, không thu hồi quyền cũ.
+
+Để thử kho từ và SRS với nội dung tự biên soạn, dùng database Development riêng và lệnh `--seed-demo-vocabulary`. [Dữ liệu mẫu và hướng dẫn chạy](docs/delivery/demo-vocabulary.md)
+
+Để tạo lộ trình demo từ các bài đã xuất bản, dùng `--seed-demo-curriculum` sau khi seed bộ từ và xác nhận các ID của lesson đã duyệt. [Dữ liệu mẫu và hướng dẫn chạy](docs/delivery/ucx01-curriculum.md#dữ-liệu-demo-development)
 
 ### 4. Kiểm thử HTTP M0
 
@@ -118,3 +121,9 @@ Chạy trên Linux với database EStudyM0 cô lập đã migrate và connection
 ### UC-03 Learning Profile
 
 Sau login hoàn thành sáu bước onboarding trước ghi danh; Settings sửa preferences, Placement Test chưa khả dụng. Áp dụng EF migration theo hướng dẫn hiện tại. Test trên DB cô lập đã migrate: `python3 tests/uc03_profile.py --sql-container "$(docker compose ps -q sqlserver)" --database EStudyM0UC03`. Browser mock: Vite preview loopback port 4173 + Playwright Chromium, `python3 tests/uc03_browser.py`. Xem [UC-03 notes](docs/delivery/uc03-learning-profile.md). Cloud home read-only: cấu hình `DataProtection__KeysPath` private writable theo UC-01.
+
+### Teacher Partnership (TP-02, Development)
+
+After applying migrations, sign in as an active Learner and select **Cài đặt → Đăng ký hợp tác Teacher**. Fill five fields and submit; Settings shows status and supports reapply when a rejected submission exists. The current slice does not open approve/reject until the required Admin security gates and provisioning are implemented.
+
+For the read-only Admin queue, explicitly register/confirm a separate development account and set `LocalSeed__TeacherReviewAdminEmail` to that account before running the existing `--seed-local` command (also supply the existing distinct Creator/Admin emails). This grants only Admin access and Teacher application review to the specified local reviewer; the default role remains unchanged. Log in as that reviewer, choose **Admin · Hồ sơ Teacher**. Do not run the seed on shared or production databases. No activation/recovery or real Teacher account provisioning is enabled.

@@ -102,10 +102,15 @@ def main():
             sql(opts.sql_container, opts.database, f"""
                 INSERT content.CourseVersions (Id,CourseId,AuthorId,Number,Title,Level,Status,PublishedAt,Revision)
                 VALUES ('{version}','{course}','{account}',1,'UC06 fixture','A1','Published',SYSDATETIMEOFFSET(),'{revision}');
+                INSERT content.Publications (Id,CourseId,CourseVersionId,PublisherId,PublishedAt,EndedAt,Provenance)
+                SELECT NEWID(),CourseId,Id,NULL,PublishedAt,NULL,N'LegacyStatus'
+                FROM content.CourseVersions WHERE Id='{version}';
                 INSERT content.Sections (Id,Title,Position,IsDefault,CourseVersionId)
                 VALUES ('{section}','Fixture section',1,1,'{version}');
-                INSERT content.Lessons (Id,Title,Instruction,Position,CourseVersionId,SectionId)
-                VALUES ('{lesson}','Fixture lesson','Say hello.',1,'{version}','{section}');
+                INSERT content.Lessons (Id,Title,Position,CourseVersionId,SectionId)
+                VALUES ('{lesson}','Fixture lesson',1,'{version}','{section}');
+                INSERT content.ContentBlocks (Id,LessonId,Type,Position,Payload,SchemaVersion)
+                VALUES (NEWID(),'{lesson}','Instruction',1,JSON_OBJECT('text': 'Say hello.'),'instruction/1');
             """)
             assert b.request("/catalog/" + version)["lessons"][0]["id"] == lesson
             enrollment = a.post("/enrollments", {"courseVersionId": version})

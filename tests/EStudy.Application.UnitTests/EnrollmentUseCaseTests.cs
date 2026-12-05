@@ -73,6 +73,42 @@ public sealed class EnrollmentUseCaseTests
     }
 
     [Fact]
+    public async Task EnrollRejectsStaleAccountWithoutWritingAndLookupRemainsScopedAfterSupersession()
+    {
+        var course = PublishedCourse();
+        var store = new Store { Course = course };
+        var service = Service(store);
+        var owner = Learner();
+        var other = Learner();
+
+        var failure = await Assert.ThrowsAsync<UseCaseException>(() => service.EnrollAsync(other, course.Id, default, owner.Id));
+        Assert.Equal((409, "learning.account_changed"), (failure.Status, failure.Code));
+        Assert.Equal(0, store.Commits);
+        var enrolled = await service.EnrollAsync(owner, course.Id, default, owner.Id);
+        store.Active = false;
+
+        Assert.Equal(new EnrollmentView(owner.Id, enrolled), await service.GetForVersionAsync(owner, course.Id, default));
+        Assert.Equal(new EnrollmentView(other.Id, null), await service.GetForVersionAsync(other, course.Id, default));
+        Assert.Equal(new EnrollmentView(owner.Id, null), await service.GetForVersionAsync(owner, Guid.NewGuid(), default));
+        Assert.Equal(1, store.Commits);
+    }
+
+    [Fact]
+    public async Task SupersededVersionReplaysForOwnerAndRejectsNewEnrollment()
+    {
+        var store = new Store { Course = PublishedCourse() };
+        var service = Service(store);
+        var owner = Learner();
+        var earlier = await service.EnrollAsync(owner, store.Course.Id, default);
+        store.Active = false;
+        Assert.Equal(earlier, await service.EnrollAsync(owner, store.Course.Id, default));
+        var denied = await Assert.ThrowsAsync<UseCaseException>(() =>
+            service.EnrollAsync(Learner(), store.Course.Id, default));
+        Assert.Equal(404, denied.Status);
+        Assert.Equal(1, store.Commits);
+    }
+
+    [Fact]
     public async Task ListReturnsEnrollments()
     {
         var store = new Store();
@@ -128,16 +164,17 @@ public sealed class EnrollmentUseCaseTests
     {
         var course = CourseVersion.Create(Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid(), "Travel", ProficiencyLevel.A1, Guid.NewGuid());
         course.AddLesson(Guid.NewGuid(), "Hello", "Say hello", Guid.NewGuid(), null, Guid.NewGuid(), Guid.NewGuid());
-        course.SubmitForReview(Guid.NewGuid());
-        course.Approve(Guid.NewGuid(), Guid.NewGuid());
-        course.Publish(DateTimeOffset.UnixEpoch, Guid.NewGuid());
+        course.SubmitForReview(Guid.NewGuid(), Guid.NewGuid(), DateTimeOffset.UnixEpoch);
+        course.Approve(Guid.NewGuid(), Guid.NewGuid(), DateTimeOffset.UnixEpoch);
+        course.Publish(Guid.NewGuid(), DateTimeOffset.UnixEpoch, Guid.NewGuid());
         return course;
     }
 
-    private static EnrollmentUseCases Service(Store store) => new(store, store, store, store, TimeProvider.System, new LearnerOnboarding(store));
+    private static EnrollmentUseCases Service(Store store) => new(store, store, store, store, TimeProvider.System, new LearnerOnboarding(store), store, new CourseVersionAccess(store));
 
-    private sealed class Store : IEnrollmentRepository, IEnrollmentQueries, ICourseRepository, IUnitOfWork, ILearningProfileRepository
+    private sealed class Store : IEnrollmentRepository, IEnrollmentQueries, ICourseRepository, IUnitOfWork, ILearningProfileRepository, ICoursePublications, ICourseVersionAccess
     {
+        public Task<bool> IsBlockedAsync(Guid courseVersionId, CancellationToken ct) => Task.FromResult(false);
         public bool HasProfile { get; set; } = true;
         Task<LearningProfile?> ILearningProfileRepository.FindAsync(Guid userId, CancellationToken ct) => Task.FromResult<LearningProfile?>(null);
         public Task<bool> ExistsAsync(Guid userId, CancellationToken ct) => Task.FromResult(HasProfile);
@@ -148,13 +185,15 @@ public sealed class EnrollmentUseCaseTests
         public List<Enrollment> Enrollments { get; } = [];
         public IReadOnlyList<EnrollmentDto> Listed { get; set; } = [];
         public UseCaseException? CommitFailure { get; set; }
+        public bool Active { get; set; } = true;
         public int Commits { get; private set; }
         private readonly List<Enrollment> _pending = [];
-        private int _findCalls;
 
         public void Add(CourseVersion version) => Course = version;
+        public Task<Guid?> FindLinkedAccountAsync(Guid userId, CancellationToken ct) => throw new NotSupportedException();
         public Task<CourseVersion?> FindAsync(Guid id, CancellationToken ct) =>
             Task.FromResult(Course?.Id == id ? Course : null);
+        public Task<int?> FindLatestOwnedVersionNumberAsync(Guid courseId, Guid authorId, CancellationToken ct) => throw new NotSupportedException();
         public Task CommitAsync(CancellationToken ct)
         {
             Commits++;
@@ -171,15 +210,30 @@ public sealed class EnrollmentUseCaseTests
 
         public Task CommitReorderAsync(Guid courseId, CancellationToken ct) { Commits++; return Task.CompletedTask; }
 
-        // First lookup happens before the commit; a later lookup sees the
-        // enrollment a concurrent request created (the unique-key race).
         Task<Enrollment?> IEnrollmentRepository.FindAsync(Guid userId, Guid courseVersionId, CancellationToken ct) =>
-            Task.FromResult(_findCalls++ == 0
+            Task.FromResult(CommitFailure?.Code == "learning.enrollment_exists" && Commits == 0
                 ? null
                 : Enrollments.SingleOrDefault(e => e.UserId == userId && e.CourseVersionId == courseVersionId));
         Task<Enrollment?> IEnrollmentRepository.FindByIdAsync(Guid enrollmentId, CancellationToken ct) =>
             Task.FromResult(Enrollments.SingleOrDefault(e => e.Id == enrollmentId));
         public void Add(Enrollment enrollment) => _pending.Add(enrollment);
         public Task<IReadOnlyList<EnrollmentDto>> ListAsync(Guid userId, CancellationToken ct) => Task.FromResult(Listed);
+        public Task<EnrollmentDto?> GetForVersionAsync(Guid userId, Guid courseVersionId, CancellationToken ct)
+        {
+            var item = Enrollments.SingleOrDefault(row => row.UserId == userId && row.CourseVersionId == courseVersionId);
+            return Task.FromResult(item is null || Course is not { } course || course.Id != courseVersionId ? null :
+                new EnrollmentDto(item.Id, course.Id, course.CourseId, course.Title, course.Level.ToString(), item.Status.ToString(), item.EnrolledAt));
+        }
+        public Task<Guid?> FindCourseIdAsync(Guid versionId, CancellationToken ct) => throw new NotSupportedException();
+        public Task<ActivePublication?> FindActiveAsync(Guid courseId, CancellationToken ct) =>
+            Task.FromResult(Active && Course is { } version && version.CourseId == courseId && version.PublishedAt is { } at
+                ? new ActivePublication(PublicationWindow.Open(Guid.NewGuid(), version, Guid.NewGuid(), at), version.Number)
+                : null);
+        public Task<T> InTransactionAsync<T>(Guid courseId, PublicationLock mode, Func<Task<T>> operation, CancellationToken ct)
+        {
+            Assert.Equal(PublicationLock.Shared, mode);
+            return operation();
+        }
+        public void Add(PublicationWindow window) => throw new NotSupportedException();
     }
 }

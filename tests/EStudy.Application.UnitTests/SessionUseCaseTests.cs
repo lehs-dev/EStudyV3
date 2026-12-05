@@ -1,8 +1,10 @@
 using EStudy.Application.Common;
 using EStudy.Application.Content;
+using EStudy.Application.Engagement;
 using EStudy.Application.Identity;
 using EStudy.Application.Learning;
 using EStudy.Domain.Content;
+using EStudy.Domain.Engagement;
 using EStudy.Domain.Learning;
 
 namespace EStudy.Application.UnitTests;
@@ -184,6 +186,24 @@ public sealed class SessionUseCaseTests
     }
 
     [Fact]
+    public async Task StartKeyCommittedBetweenLookupsTakesPrecedenceOverModeConflict()
+    {
+        var store = ReadyStore();
+        var winner = Session.Create(Guid.NewGuid(), EnrollmentId, VersionId, Lesson1, SessionMode.Test,
+            "Greetings", "Say hello", "race-key", "hash", 80m, Guid.NewGuid(), Now);
+        store.Sessions.Add(winner);
+        // First key lookup sees nothing; open lookup then sees the winner.
+        store.RaceRequest = SessionStartRequest.Create(Guid.NewGuid(), EnrollmentId, "race-key",
+            winner.Id, PayloadHash(Lesson1, "Test", false), Now);
+        var ex = await Assert.ThrowsAsync<UseCaseException>(() =>
+            Service(store).StartAsync(Learner(), EnrollmentId, Lesson1, "Study", "race-key", false, default));
+        Assert.Equal(409, ex.Status);
+        Assert.Equal("learning.conflicting_request", ex.Code);
+        Assert.Equal(0, store.Commits);
+        Assert.Single(store.Sessions);
+    }
+
+    [Fact]
     public async Task StartCommitRequestKeyConflictReturnsRecordedSession()
     {
         var store = ReadyStore();
@@ -315,6 +335,143 @@ public sealed class SessionUseCaseTests
         Assert.Equal(SessionStatus.Active, store.Sessions[0].Status);
     }
 
+    [Theory]
+    [InlineData("Study")]
+    [InlineData("Practice")]
+    [InlineData("Test")]
+    public async Task StartPinsMixedActivitiesAndReturnsSafeFirstActivity(string mode)
+    {
+        var store = ReadyStore();
+        var service = Service(store);
+        var dto = await service.StartAsync(Learner(), EnrollmentId, Lesson1, mode, "snapshot-key", false, default);
+        var saved = Assert.Single(store.Sessions);
+        var blocks = store.Course!.Lessons.Single(l => l.Id == Lesson1).Blocks.OrderBy(b => b.Position).ToArray();
+        Assert.Equal(blocks.Select(b => b.Id), saved.Activities.Select(a => a.BlockId));
+        Assert.Equal(new[] { 1, 2, 3, 4 }, saved.Activities.Select(a => a.Position));
+        Assert.Equal(new[] { 0, 5, 0, 3 }, saved.Activities.Select(a => a.MaxPoints));
+        Assert.Equal(new[] { false, true, false, false }, saved.Activities.Select(a => a.Required));
+        Assert.Equal(blocks[1].Exercise!.AnswerJson, saved.Activities[1].AnswerJson);
+        Assert.Equal("mcq/1", saved.Activities[1].EvaluatorVersion);
+        Assert.Equal(blocks[1].Payload, saved.Activities[1].Payload);
+        Assert.Equal(1, dto.SnapshotVersion);
+        Assert.Equal(4, dto.ActivityCount);
+        Assert.Equal(saved.Revision, dto.Revision);
+        Assert.Null(dto.PausedAt);
+        Assert.Equal(120, dto.ModeSettings!.IdleTimeoutSeconds);
+        Assert.Equal("LatestValidFinal", dto.ModeSettings.AttemptSelection);
+        Assert.Equal("Say hello", dto.CurrentActivity!.Payload.GetProperty("text").GetString());
+        var exerciseDto = SessionActivityDto.FromActivity(saved.Activities[1]);
+        var json = System.Text.Json.JsonSerializer.Serialize(exerciseDto);
+        Assert.DoesNotContain("SECRET", json);
+        Assert.DoesNotContain("correct", json);
+        Assert.DoesNotContain("RUBRIC", json);
+        Assert.Equal("Hello", exerciseDto.Payload.GetProperty("options")[0].GetProperty("text").GetString());
+        var replay = await service.StartAsync(Learner(), EnrollmentId, Lesson1, mode, "snapshot-key", false, default);
+        var read = await service.GetAsync(Learner(), dto.Id, default);
+        Assert.Equal(dto.CurrentActivity.BlockId, replay.CurrentActivity!.BlockId);
+        Assert.Equal(dto.CurrentActivity.BlockId, read.CurrentActivity!.BlockId);
+        var restarted = await service.StartAsync(Learner(), EnrollmentId, Lesson1, mode, "restart-key", true, default);
+        Assert.NotEqual(dto.Id, restarted.Id);
+        Assert.Equal(SessionStatus.Abandoned, saved.Status);
+        Assert.Equal(4, saved.Activities.Count);
+        Assert.Equal(blocks[1].Exercise!.AnswerJson, saved.Activities[1].AnswerJson);
+    }
+
+    [Theory]
+    [InlineData("fill-blank/1")]
+    [InlineData("typing/1")]
+    public void NonMcqProjectionDoesNotExposeAuthoredExtraProperties(string schema)
+    {
+        var course = CourseVersion.Create(Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid(), "Course", ProficiencyLevel.A1, Guid.NewGuid());
+        var lessonId = Guid.NewGuid();
+        course.AddLesson(lessonId, "Lesson", "Instruction", Guid.NewGuid(), null, Guid.NewGuid(), Guid.NewGuid());
+        var fill = schema == "fill-blank/1";
+        course.AddExercise(lessonId, fill ? ExerciseType.FillBlank : ExerciseType.Typing,
+            """{"prompt":"Say ___","expected":"LEAK","rubric":"LEAK","feedback":"LEAK"}""",
+            fill ? """{"acceptedAnswers":[["ANSWER_SECRET"]]}""" : """{"expected":"ANSWER_SECRET"}""",
+            "FEEDBACK_SECRET", 1, true, Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid());
+        var lesson = course.Lessons.Single();
+        var session = Session.CreateFromLesson(Guid.NewGuid(), Guid.NewGuid(), course, lesson, SessionMode.Test,
+            "key", "hash", 72m, ThresholdSource.Lesson, Guid.NewGuid(), Now);
+        var dto = SessionActivityDto.FromActivity(session.Activities[1]);
+        Assert.Equal(schema, dto.SchemaVersion);
+        Assert.Equal("Say ___", dto.Payload.GetProperty("prompt").GetString());
+        Assert.Single(dto.Payload.EnumerateObject());
+        Assert.DoesNotContain("LEAK", System.Text.Json.JsonSerializer.Serialize(dto));
+        Assert.DoesNotContain("SECRET", System.Text.Json.JsonSerializer.Serialize(dto));
+        Assert.Equal(72m, session.EffectivePassThreshold);
+        Assert.Equal(ThresholdSource.Lesson, session.ThresholdSource);
+    }
+
+    [Fact]
+    public void LegacyProjectionUsesOnlySavedText()
+    {
+        var session = Session.Create(Guid.NewGuid(), EnrollmentId, VersionId, Lesson1, SessionMode.Study,
+            "Old title", "Old instruction", "legacy-key", "hash", 80, Guid.NewGuid(), Now);
+        var dto = SessionDto.FromSession(session);
+        Assert.Null(dto.SnapshotVersion);
+        Assert.Null(dto.ModeSettings);
+        Assert.Null(dto.CurrentActivity!.BlockId);
+        Assert.Equal("Old title", dto.LessonTitle);
+        Assert.Equal("Old instruction", dto.CurrentActivity.Payload.GetProperty("text").GetString());
+        Assert.Empty(session.Activities);
+    }
+
+    [Theory]
+    [InlineData(119999, "Active")]
+    [InlineData(120000, "Paused")]
+    [InlineData(120001, "Paused")]
+    public async Task ReadEnforcesIdleWithoutRefreshingLastActivity(int elapsed, string expected)
+    {
+        var store = ReadyStore();
+        var clock = new TestClock(Now);
+        var service = Service(store, clock);
+        var started = await service.StartAsync(Learner(), EnrollmentId, Lesson1, "Study", "idle-key", false, default);
+        clock.Now = Now.AddMilliseconds(elapsed);
+        var observed = await service.GetAsync(Learner(), started.Id, default);
+        Assert.Equal(expected, observed.Status);
+        Assert.Equal(Now, observed.LastActivityAt);
+        Assert.Equal(expected == "Paused" ? Now.AddSeconds(120) : (DateTimeOffset?)null, observed.PausedAt);
+        Assert.Equal(expected == "Paused" ? 2 : 1, store.Commits);
+    }
+
+    [Fact]
+    public async Task PauseResumeAreOwnedRevisionCheckedAndExplicit()
+    {
+        var store = ReadyStore();
+        var clock = new TestClock(Now);
+        var service = Service(store, clock);
+        var started = await service.StartAsync(Learner(), EnrollmentId, Lesson1, "Test", "start-key", false, default);
+        clock.Now = Now.AddSeconds(5);
+        var foreign = await Assert.ThrowsAsync<UseCaseException>(() => service.PauseAsync(
+            new Actor(OtherId, new HashSet<string>()), started.Id, started.Revision, default));
+        Assert.Equal(404, foreign.Status);
+        var paused = await service.PauseAsync(Learner(), started.Id, started.Revision, default);
+        Assert.Equal("Paused", paused.Status);
+        Assert.NotEqual(started.Revision, paused.Revision);
+        Assert.Equal(Now, paused.LastActivityAt);
+        var stale = await Assert.ThrowsAsync<UseCaseException>(() =>
+            service.ResumeAsync(Learner(), started.Id, started.Revision, default));
+        Assert.Equal("learning.session_concurrent_update", stale.Code);
+        clock.Now = Now.AddMinutes(10);
+        var replay = await service.StartAsync(Learner(), EnrollmentId, Lesson1, "Test", "start-key", false, default);
+        Assert.Equal("Paused", replay.Status);
+        var resumed = await service.ResumeAsync(Learner(), started.Id, paused.Revision, default);
+        Assert.Equal("Active", resumed.Status);
+        Assert.Equal(clock.Now, resumed.LastActivityAt);
+        Assert.Equal(started.Id, resumed.Id);
+        Assert.Equal(started.LessonInstruction, resumed.LessonInstruction);
+        Assert.Equal(started.Cursor, resumed.Cursor);
+        Assert.Equal(started.EffectivePassThreshold, resumed.EffectivePassThreshold);
+        Assert.Null(resumed.PausedAt);
+    }
+
+    private sealed class TestClock(DateTimeOffset now) : TimeProvider
+    {
+        public DateTimeOffset Now { get; set; } = now;
+        public override DateTimeOffset GetUtcNow() => Now;
+    }
+
     private static Store ReadyStore()
     {
         var store = new Store { Course = PublishedCourse() };
@@ -327,9 +484,16 @@ public sealed class SessionUseCaseTests
         var course = CourseVersion.Create(Guid.NewGuid(), VersionId, Guid.NewGuid(), "Travel", ProficiencyLevel.A1, Guid.NewGuid());
         course.AddLesson(Lesson1, "Greetings", "Say hello", Guid.NewGuid(), null, Guid.NewGuid(), Guid.NewGuid());
         course.AddLesson(Lesson2, "Farewells", "Say goodbye", Guid.NewGuid(), null, Guid.NewGuid(), Guid.NewGuid());
-        course.SubmitForReview(Guid.NewGuid());
-        course.Approve(Guid.NewGuid(), Guid.NewGuid());
-        course.Publish(Now, Guid.NewGuid());
+        course.AddExercise(Lesson1, ExerciseType.Mcq,
+            """{"prompt":"Choose a greeting","options":[{"id":"a","text":"Hello","correct":true},{"id":"b","text":"Bye"}],"answer":"SECRET"}""",
+            """{"correctOptionIds":["a"]}""", "RUBRIC_SECRET", 5, true, Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid());
+        course.AddInstructionBlock(Lesson1, "Continue", Guid.NewGuid(), Guid.NewGuid());
+        course.AddExercise(Lesson1, ExerciseType.Typing,
+            """{"prompt":"Type a word"}""", """{"expected":"ANSWER_SECRET"}""",
+            null, 3, false, Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid());
+        course.SubmitForReview(Guid.NewGuid(), Guid.NewGuid(), Now);
+        course.Approve(Guid.NewGuid(), Guid.NewGuid(), Now);
+        course.Publish(Guid.NewGuid(), Now, Guid.NewGuid());
         return course;
     }
 
@@ -339,10 +503,15 @@ public sealed class SessionUseCaseTests
         return Convert.ToHexString(sha.ComputeHash(System.Text.Encoding.UTF8.GetBytes($"{lessonId:D}|{mode}|{forceNew}"))).ToLowerInvariant();
     }
 
-    private static SessionUseCases Service(Store store) => new(store, store, store, store, store, TimeProvider.System, new LearnerOnboarding(store));
+    private static SessionUseCases Service(Store store, TimeProvider? clock = null) =>
+        new(store, store, store, store, store, clock ?? new TestClock(Now), new LearnerOnboarding(store), store, store, new CourseVersionAccess(store));
 
-    private sealed class Store : ISessionRepository, ISessionQueries, IEnrollmentRepository, ICourseRepository, IUnitOfWork, ILearningProfileRepository
+    private sealed class Store : ISessionRepository, ISessionQueries, IEnrollmentRepository, ICourseRepository,
+        IUnitOfWork, ILearningProfileRepository, ILessonCompletionUnitOfWork, IStudyActivityCommit, ICourseVersionAccess
     {
+        Task ILessonCompletionUnitOfWork.CommitAsync(Guid learnerId, Session completed, ObservedStudyInterval? interval, CancellationToken ct) => CommitAsync(ct);
+        Task IStudyActivityCommit.CommitAsync(Guid learnerId, Session session, ObservedStudyInterval? interval, DateTimeOffset at, CancellationToken ct) => CommitAsync(ct);
+        public Task<bool> IsBlockedAsync(Guid courseVersionId, CancellationToken ct) => Task.FromResult(false);
         public bool HasProfile { get; set; } = true;
         Task<LearningProfile?> ILearningProfileRepository.FindAsync(Guid userId, CancellationToken ct) => Task.FromResult<LearningProfile?>(null);
         public Task<bool> ExistsAsync(Guid userId, CancellationToken ct) => Task.FromResult(HasProfile);
@@ -362,8 +531,10 @@ public sealed class SessionUseCaseTests
         public UseCaseException? CommitFailure { get; set; }
         public int Commits { get; private set; }
 
+        public Task<Guid?> FindLinkedAccountAsync(Guid userId, CancellationToken ct) => throw new NotSupportedException();
         public Task<CourseVersion?> FindAsync(Guid id, CancellationToken ct) =>
             Task.FromResult(Course?.Id == id ? Course : null);
+        public Task<int?> FindLatestOwnedVersionNumberAsync(Guid courseId, Guid authorId, CancellationToken ct) => throw new NotSupportedException();
         void ICourseRepository.Add(CourseVersion course) => Course = course;
         Task<Enrollment?> IEnrollmentRepository.FindAsync(Guid userId, Guid courseVersionId, CancellationToken ct) =>
             Task.FromResult(Enrollments.SingleOrDefault(e => e.UserId == userId && e.CourseVersionId == courseVersionId));
@@ -382,16 +553,12 @@ public sealed class SessionUseCaseTests
                 : (RaceRequest ?? Requests.SingleOrDefault(r => r.EnrollmentId == enrollmentId && r.RequestKey == requestKey)));
         public void Add(Session session) => _pending.Add(session);
         public void AddRequest(SessionStartRequest request) => _pendingRequests.Add(request);
-        public Task<SessionDto?> GetAsync(Guid sessionId, Guid userId, CancellationToken ct) =>
+        public Task<Guid?> FindOwnedVersionIdAsync(Guid sessionId, Guid userId, CancellationToken ct) =>
             Task.FromResult(Sessions
                 .Where(s => s.Id == sessionId)
                 .Join(Enrollments, s => s.EnrollmentId, e => e.Id, (s, e) => new { s, e.UserId })
                 .Where(x => x.UserId == userId)
-                .Select(x => new SessionDto(
-                    x.s.Id, x.s.EnrollmentId, x.s.CourseVersionId, x.s.LessonId,
-                    x.s.LessonTitle, x.s.LessonInstruction, x.s.Mode.ToString(), x.s.Status.ToString(),
-                    x.s.Cursor, x.s.EffectivePassThreshold, x.s.ThresholdSource.ToString(),
-                    x.s.StartedAt, x.s.LastActivityAt))
+                .Select(x => (Guid?)x.s.CourseVersionId)
                 .SingleOrDefault());
         public Task CommitAsync(CancellationToken ct)
         {

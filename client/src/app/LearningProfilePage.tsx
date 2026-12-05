@@ -112,7 +112,7 @@ export function LearningProfilePage({ view, onSaved, onUnauthorized, onReload }:
       <label className="profile-choice"><input type="radio" name="privacy" checked={mode === 'ShowName'} onChange={() => setMode('ShowName')} /> Hiển thị tên</label>
       <label className="profile-choice"><input type="radio" name="privacy" checked={mode === 'Anonymous'} onChange={() => setMode('Anonymous')} /> Ẩn danh</label>
       {mode === 'ShowName' && <label>Biệt danh (tùy chọn)<input value={alias} maxLength={40} onChange={e => setAlias(e.target.value)} /></label>}
-      <p className="muted">Ẩn danh không làm thay đổi XP hoặc thứ hạng. Không công khai email hoặc ID tài khoản. Bảng xếp hạng sẽ được triển khai sau.</p>
+      <p className="muted">Ẩn danh không làm thay đổi XP hoặc thứ hạng. Không công khai email hoặc ID tài khoản.</p>
     </fieldset>,
   ];
   return <section className="panel profile-panel" aria-labelledby="profile-heading">

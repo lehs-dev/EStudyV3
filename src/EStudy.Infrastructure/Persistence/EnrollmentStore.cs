@@ -16,13 +16,16 @@ internal sealed class EnrollmentStore(StudyDbContext db) : IEnrollmentRepository
     public void Add(Enrollment enrollment) => db.Enrollments.Add(enrollment);
 
     public async Task<IReadOnlyList<EnrollmentDto>> ListAsync(Guid userId, CancellationToken ct) =>
-        await db.Enrollments.AsNoTracking().Where(e => e.UserId == userId)
-            .OrderByDescending(e => e.EnrolledAt).ThenBy(e => e.Id)
-            .Join(db.CourseVersions.AsNoTracking(),
-                enrollment => enrollment.CourseVersionId,
-                version => version.Id,
-                (enrollment, version) => new EnrollmentDto(
-                    enrollment.Id, enrollment.CourseVersionId, version.CourseId, version.Title,
-                    version.Level.ToString(), enrollment.Status.ToString(), enrollment.EnrolledAt))
-            .Take(50).ToListAsync(ct);
+        await Project(db.Enrollments.AsNoTracking().Where(e => e.UserId == userId)
+            .OrderByDescending(e => e.EnrolledAt).ThenBy(e => e.Id)).Take(50).ToListAsync(ct);
+
+    public Task<EnrollmentDto?> GetForVersionAsync(Guid userId, Guid courseVersionId, CancellationToken ct) =>
+        Project(db.Enrollments.AsNoTracking().Where(e => e.UserId == userId && e.CourseVersionId == courseVersionId))
+            .SingleOrDefaultAsync(ct);
+
+    private IQueryable<EnrollmentDto> Project(IQueryable<Enrollment> enrollments) =>
+        from enrollment in enrollments
+        join version in db.CourseVersions.AsNoTracking() on enrollment.CourseVersionId equals version.Id
+        select new EnrollmentDto(enrollment.Id, enrollment.CourseVersionId, version.CourseId, version.Title,
+            version.Level.ToString(), enrollment.Status.ToString(), enrollment.EnrolledAt);
 }

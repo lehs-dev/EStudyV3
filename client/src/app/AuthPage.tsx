@@ -2,14 +2,14 @@ import { useEffect, useRef, useState } from 'react';
 import type { FormEvent } from 'react';
 import { api, ApiError } from '../shared/api';
 
-export type ModalMode = 'register' | 'login' | 'forgot-password' | 'resend-confirmation';
+export type ModalMode = 'register' | 'login' | 'teacher-login' | 'forgot-password' | 'resend-confirmation';
 type AuthMode = ModalMode | 'confirm-email' | 'reset-password';
 const titles: Record<AuthMode, string> = {
-  register: 'Tạo tài khoản', login: 'Đăng nhập', 'forgot-password': 'Quên mật khẩu?',
+  register: 'Tạo tài khoản', login: 'Đăng nhập', 'teacher-login': 'Đăng nhập Teacher', 'forgot-password': 'Quên mật khẩu?',
   'resend-confirmation': 'Gửi lại email xác thực', 'confirm-email': 'Xác thực email', 'reset-password': 'Đặt lại mật khẩu',
 };
 const subtitles: Record<AuthMode, string> = {
-  register: 'Đăng ký miễn phí để bắt đầu học.', login: 'Đăng nhập để học và lưu tiến độ.',
+  register: 'Đăng ký miễn phí để bắt đầu học.', login: 'Đăng nhập để học và lưu tiến độ.', 'teacher-login': 'Sử dụng tên đăng nhập và mật khẩu Teacher riêng.',
   'forgot-password': 'Nhập email đã đăng ký để nhận liên kết khôi phục.',
   'resend-confirmation': 'Nhập email để nhận lại liên kết xác thực.',
   'confirm-email': 'Chỉ xác thực nếu chính bạn đã đăng ký tài khoản này.',
@@ -25,7 +25,7 @@ export const authErrorMessage = (error: unknown) => {
   return 'Không kết nối được hệ thống. Vui lòng thử lại.';
 };
 
-export type LoginInput = { email: string; password: string; rememberMe: boolean };
+export type LoginInput = { email: string; password: string; rememberMe: boolean } | { username: string; password: string; rememberMe: false };
 type LoginState = { pending: boolean; error: string; submit: (input: LoginInput) => Promise<void> };
 
 function AuthForm({ mode, loginState, onNavigate }: {
@@ -42,7 +42,8 @@ function AuthForm({ mode, loginState, onNavigate }: {
     return { userId: params.get('userId') ?? '', token: params.get('token') ?? '' };
   });
   const register = mode === 'register';
-  const login = mode === 'login';
+  const teacherLogin = mode === 'teacher-login';
+  const login = mode === 'login' || teacherLogin;
   const reset = mode === 'reset-password';
   const linkMode = mode === 'confirm-email' || reset;
   const newPassword = register || reset;
@@ -61,8 +62,7 @@ function AuthForm({ mode, loginState, onNavigate }: {
     if (login) {
       // Workspace owns the entire request, including reconciliation of the cookie.
       // Closing or switching this form must not release its single-flight lock.
-      await loginState?.submit({ email: String(form.get('email') ?? ''),
-        password: String(form.get('password') ?? ''), rememberMe });
+      await loginState?.submit(teacherLogin ? { username: String(form.get('username') ?? ''), password: String(form.get('password') ?? ''), rememberMe: false } : { email: String(form.get('email') ?? ''), password: String(form.get('password') ?? ''), rememberMe });
       setPassword('');
       return;
     }
@@ -109,7 +109,8 @@ function AuthForm({ mode, loginState, onNavigate }: {
     {loginState?.pending && <p role="status" className="notice">Đang đăng nhập. Bạn có thể đóng cửa sổ; yêu cầu vẫn đang được xử lý.</p>}
     {notice && <p role="status" className="notice">{notice}</p>}
     {!complete && <form onSubmit={submit}>
-      {!linkMode && <label>Email<input name="email" type="email" required maxLength={254} autoComplete="email" placeholder="you@example.com" /></label>}
+      {teacherLogin && <label>Tên đăng nhập Teacher<input name="username" required pattern="t_[0-9a-f]{32}" maxLength={34} autoComplete="username" /></label>}
+      {!linkMode && !teacherLogin && <label>Email<input name="email" type="email" required maxLength={254} autoComplete="email" placeholder="you@example.com" /></label>}
       {register && <label>Tên hiển thị <span className="auth-optional">(tùy chọn)</span><input name="displayName" maxLength={40} autoComplete="nickname" placeholder="Tên bạn muốn hiển thị" /></label>}
       {hasPassword && <>
         <label htmlFor="auth-password">{reset ? 'Mật khẩu mới' : 'Mật khẩu'}</label>
@@ -118,13 +119,13 @@ function AuthForm({ mode, loginState, onNavigate }: {
         {newPassword && <><ul id="password-rules" className="auth-rules">{passwordRules.map(([rule, ok]) => <li key={rule} className={ok ? 'satisfied' : ''}>{ok ? '✓' : '○'} {rule}</li>)}</ul>
           <label>Xác nhận mật khẩu<input name="confirmPassword" type={showPassword ? 'text' : 'password'} required minLength={8} maxLength={128} autoComplete="new-password" /></label></>}
       </>}
-      {login && <label className="auth-remember"><input type="checkbox" name="rememberMe" checked={rememberMe} onChange={e => setRememberMe(e.target.checked)} /> Ghi nhớ đăng nhập</label>}
+      {login && !teacherLogin && <label className="auth-remember"><input type="checkbox" name="rememberMe" checked={rememberMe} onChange={e => setRememberMe(e.target.checked)} /> Ghi nhớ đăng nhập</label>}
       {linkMode && (!link.token || !link.userId) && <p role="alert">Liên kết không hợp lệ. Hãy yêu cầu gửi lại email.</p>}
       <button className="auth-submit" disabled={busy || loginState?.pending || (linkMode && (!link.token || !link.userId))}>{busy || loginState?.pending ? 'Đang xử lý…' : mode === 'forgot-password' ? 'Gửi liên kết khôi phục' : titles[mode]}</button>
     </form>}
     <div className="auth-links">
       {login && navigate('forgot-password', 'Quên mật khẩu?')}
-      {mode !== 'resend-confirmation' && mode !== 'reset-password' && navigate('resend-confirmation', 'Gửi lại email xác thực')}
+      {!teacherLogin && mode !== 'resend-confirmation' && mode !== 'reset-password' && navigate('resend-confirmation', 'Gửi lại email xác thực')}
       {reset && !complete && navigate('forgot-password', 'Yêu cầu liên kết mới')}
       {!login && navigate('login', 'Về đăng nhập')}
       {login && !onNavigate && navigate('register', 'Tạo tài khoản Learner')}

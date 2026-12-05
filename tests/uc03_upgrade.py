@@ -60,7 +60,22 @@ def main():
         VALUES ('{request_id}','{enrollment}','{request_key}','{session}',REPLICATE('a',64),SYSDATETIMEOFFSET());
     """)
     migrate()
-    sql(opts.sql_container, opts.database, f"""
+    # The second EF update must be a no-op on the populated latest schema.
+    # Check historical content and migration history both before and after it.
+    def verify():
+        sql(opts.sql_container, opts.database, f"""
+        IF EXISTS (SELECT 1 FROM [identity].[TeacherDecisionReceipts]) OR EXISTS (SELECT 1 FROM [identity].[TeacherActivationGrants]) OR EXISTS (SELECT 1 FROM [identity].[TeacherPartnershipNotices])
+            THROW 51011, 'Upgrade invented Teacher provisioning or decisions.', 1;
+        IF EXISTS (SELECT 1 FROM [identity].[AdminMfaFactors]) OR EXISTS (SELECT 1 FROM [identity].[AdminMfaSessions]) OR EXISTS (SELECT 1 FROM [identity].[AdminMfaThrottles])
+            THROW 51010, 'Upgrade invented MFA factors or proof.', 1;
+        IF EXISTS (SELECT 1 FROM [identity].[TeacherAccountLinks]) OR EXISTS (SELECT 1 FROM content.CourseContributors)
+            OR EXISTS (SELECT 1 FROM content.CourseVersions WHERE ContributorProvenanceComplete = 1)
+            THROW 51009, 'Upgrade invented linked identity or contributor provenance.', 1;
+        IF EXISTS (SELECT 1 FROM [identity].[AccountGovernanceStates])
+            OR EXISTS (SELECT 1 FROM [identity].[GovernedRoleGrants])
+            OR EXISTS (SELECT 1 FROM [identity].[RoleStates])
+            OR EXISTS (SELECT 1 FROM governance.AccountSuspensionEvents)
+            THROW 51008, 'Upgrade invented governance state or grants.', 1;
         IF EXISTS (SELECT 1 FROM [identity].[LearningProfiles])
             THROW 51001, 'Upgrade invented profiles.', 1;
         IF NOT EXISTS (SELECT 1 FROM dbo.AspNetUsers WHERE Id='{user}' AND SecurityStamp='legacy-security'
@@ -73,7 +88,10 @@ def main():
             THROW 51004, 'Account state changed.', 1;
         IF NOT EXISTS (SELECT 1 FROM content.CourseVersions WHERE Id='{version}' AND Revision='{revision}' AND Status='Published')
             OR NOT EXISTS (SELECT 1 FROM content.Sections WHERE Id='{section}' AND CourseVersionId='{version}' AND Position=1)
-            OR NOT EXISTS (SELECT 1 FROM content.Lessons WHERE Id='{lesson}' AND SectionId='{section}' AND Instruction='Legacy instruction')
+            OR NOT EXISTS (SELECT 1 FROM content.Lessons WHERE Id='{lesson}' AND SectionId='{section}' AND CourseVersionId='{version}' AND Position=1 AND Title='Legacy lesson')
+            OR (SELECT COUNT(*) FROM content.ContentBlocks WHERE LessonId='{lesson}') <> 1
+            OR NOT EXISTS (SELECT 1 FROM content.ContentBlocks WHERE LessonId='{lesson}' AND Type='Instruction'
+                AND Position=1 AND SchemaVersion='instruction/1' AND JSON_VALUE(Payload, '$.text')='Legacy instruction')
             OR NOT EXISTS (SELECT 1 FROM learning.Enrollments WHERE Id='{enrollment}' AND UserId='{user}'
                 AND CourseVersionId='{version}' AND Status='Active' AND Revision='{revision}')
             THROW 51005, 'Published content or enrollment changed.', 1;
@@ -81,8 +99,27 @@ def main():
             AND Revision='{revision}' AND Status='Active' AND LessonInstruction='Legacy instruction' AND EffectivePassThreshold=80)
             OR NOT EXISTS (SELECT 1 FROM learning.SessionStartRequests WHERE Id='{request_id}' AND SessionId='{session}' AND RequestKey='{request_key}')
             THROW 51006, 'Session or idempotency record changed.', 1;
-    """)
-    print("PASS: UC06 populated database upgrade preserved account, grants, publication, section/lesson, enrollment, session and request key; no invented profiles")
+        """)
+        expected = sorted(path.stem for path in
+                          (ROOT / "src/EStudy.Infrastructure/Persistence/Migrations").glob("*.cs")
+                          if re.fullmatch(r"\d{14}_[A-Za-z0-9_]+", path.stem))
+        if not expected:
+            raise AssertionError("No migration sources found")
+        expected_values = ", ".join(f"(N'{name}')" for name in expected)
+        sql(opts.sql_container, opts.database, f"""
+            IF EXISTS (
+                SELECT MigrationId FROM dbo.__EFMigrationsHistory
+                EXCEPT SELECT v.Id FROM (VALUES {expected_values}) AS v(Id)
+            ) OR EXISTS (
+                SELECT v.Id FROM (VALUES {expected_values}) AS v(Id)
+                EXCEPT SELECT MigrationId FROM dbo.__EFMigrationsHistory
+            ) THROW 51007, 'Migration history does not match the candidate.', 1;
+        """)
+
+    verify()
+    migrate()
+    verify()
+    print("PASS: UC06 populated database upgrade and repeated EF update preserved account, grants, publication, section/lesson, enrollment, session and request key; no invented profiles")
 
 
 if __name__ == "__main__":

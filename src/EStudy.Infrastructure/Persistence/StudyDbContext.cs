@@ -13,16 +13,56 @@ public sealed class StudyDbContext(DbContextOptions<StudyDbContext> options)
     public DbSet<LearningProfile> LearningProfiles => Set<LearningProfile>();
     public DbSet<AccountState> AccountStates => Set<AccountState>();
     public DbSet<CourseVersion> CourseVersions => Set<CourseVersion>();
+    public DbSet<ReviewRequest> ReviewRequests => Set<ReviewRequest>();
+    public DbSet<ReviewSubmissionAudit> ReviewSubmissionAudits => Set<ReviewSubmissionAudit>();
+    public DbSet<LegacyReviewEvidence> LegacyReviewEvidence => Set<LegacyReviewEvidence>();
     public DbSet<Section> Sections => Set<Section>();
     public DbSet<ContentBlock> ContentBlocks => Set<ContentBlock>();
     public DbSet<Exercise> Exercises => Set<Exercise>();
     public DbSet<Topic> Topics => Set<Topic>();
     public DbSet<Enrollment> Enrollments => Set<Enrollment>();
     public DbSet<Session> Sessions => Set<Session>();
+    public DbSet<AnswerSubmission> AnswerSubmissions => Set<AnswerSubmission>();
     public DbSet<SessionStartRequest> SessionStartRequests => Set<SessionStartRequest>();
     protected override void OnModelCreating(ModelBuilder builder)
     {
         base.OnModelCreating(builder);
+        builder.ConfigureIdentityGovernance();
+        builder.ConfigureContributorProvenance();
+        builder.ConfigureAdminMfa();
+        builder.ConfigureVocabulary();
+        builder.ConfigureVocabularyCollections();
+        builder.ConfigureCurriculum();
+        builder.Entity<CourseVersionAccessBlock>(b =>
+        {
+            b.ToTable("CourseVersionAccessBlocks", "content", table =>
+            {
+                table.HasCheckConstraint("CK_CourseVersionAccessBlocks_Kind", "[Kind] = 'EmergencyTakedown'");
+                table.HasCheckConstraint("CK_CourseVersionAccessBlocks_Reason", "LEN([Reason]) BETWEEN 1 AND 1000");
+                table.HasCheckConstraint("CK_CourseVersionAccessBlocks_Utc", "DATEPART(TZOFFSET, [BlockedAt]) = 0");
+            });
+            b.HasKey(block => block.Id);
+            b.Property(block => block.Id).ValueGeneratedNever();
+            b.HasIndex(block => block.CourseVersionId).IsUnique();
+            b.Property(block => block.Kind).HasConversion<string>().HasMaxLength(32);
+            b.Property(block => block.Reason).HasMaxLength(1000).IsRequired();
+            b.Property(block => block.RequestKey).HasMaxLength(64).IsRequired();
+            b.HasOne<CourseVersion>().WithMany().HasForeignKey(block => block.CourseVersionId).OnDelete(DeleteBehavior.Restrict);
+            b.HasOne<IdentityUser<Guid>>().WithMany().HasForeignKey(block => block.ActorId).OnDelete(DeleteBehavior.Restrict);
+        });
+        builder.ConfigureStudyDays();
+        builder.ConfigureDailyPlans();
+        builder.ConfigureXpLedger();
+        builder.ConfigureLeaderboardModeration();
+        builder.ConfigureReview();
+        builder.ConfigureTeacherApplications();
+        builder.ConfigureTeacherPartnership();
+        builder.ConfigureTeacherPublicProfiles();
+        builder.ConfigureTeacherGuidance();
+        builder.ConfigureTeacherAssignments();
+        builder.ConfigureCourseFeedback();
+        builder.ConfigureTeacherCourseScopes();
+        builder.ConfigureTeacherAnalytics();
 
         builder.Entity<IdentityUser<Guid>>()
             .HasIndex(user => user.NormalizedEmail)
@@ -102,6 +142,9 @@ public sealed class StudyDbContext(DbContextOptions<StudyDbContext> options)
         builder.Entity<CourseVersion>(b =>
         {
             b.ToTable("CourseVersions", "content"); b.HasKey(c => c.Id);
+            b.HasAlternateKey(c => new { c.CourseId, c.Id });
+            b.HasOne<CourseVersion>().WithMany().HasForeignKey(c => new { c.CourseId, c.BasedOnVersionId })
+                .HasPrincipalKey(c => new { c.CourseId, c.Id }).OnDelete(DeleteBehavior.Restrict);
             b.Property(c => c.Id).ValueGeneratedNever();
             b.Property(c => c.Title).IsRequired().HasMaxLength(160);
             b.Property(c => c.Level).HasConversion<string>().HasMaxLength(8);
@@ -128,6 +171,82 @@ public sealed class StudyDbContext(DbContextOptions<StudyDbContext> options)
                 j => j.HasOne<CourseVersion>().WithMany().HasForeignKey("CourseVersionId"),
                 j => { j.ToTable("VersionTopics", "content"); j.HasKey("CourseVersionId", "TopicId"); });
             b.Navigation(c => c.Topics).HasField("_topics").UsePropertyAccessMode(PropertyAccessMode.Field);
+            b.HasMany(c => c.ReviewRequests).WithOne().HasForeignKey(r => r.CourseVersionId).OnDelete(DeleteBehavior.Restrict);
+            b.Navigation(c => c.ReviewRequests).HasField("_reviewRequests").UsePropertyAccessMode(PropertyAccessMode.Field);
+        });
+        builder.Entity<PublicationWindow>(b =>
+        {
+            b.ToTable("Publications", "content", t =>
+            {
+                t.HasCheckConstraint("CK_Publications_Time",
+                    "[EndedAt] IS NULL OR [PublishedAt] IS NULL OR [EndedAt] >= [PublishedAt]");
+                t.HasCheckConstraint("CK_Publications_Provenance",
+                    "([Provenance] = 'Tracked' AND [PublisherId] IS NOT NULL AND [PublishedAt] IS NOT NULL) OR " +
+                    "([Provenance] = 'LegacyStatus' AND [PublisherId] IS NULL)");
+            });
+            b.HasKey(p => p.Id);
+            b.Property(p => p.Id).ValueGeneratedNever();
+            b.Property(p => p.Provenance).HasConversion<string>().HasMaxLength(32);
+            b.HasOne<CourseVersion>().WithMany()
+                .HasForeignKey(p => new { p.CourseId, p.CourseVersionId })
+                .HasPrincipalKey(v => new { v.CourseId, v.Id }).OnDelete(DeleteBehavior.Restrict);
+            b.HasOne<IdentityUser<Guid>>().WithMany().HasForeignKey(p => p.PublisherId).OnDelete(DeleteBehavior.Restrict);
+            b.HasIndex(p => p.CourseVersionId).IsUnique();
+            b.HasIndex(p => p.CourseId).IsUnique().HasFilter("[EndedAt] IS NULL").HasDatabaseName("UX_Publications_ActiveCourse");
+        });
+        builder.Entity<ReviewRequest>(b =>
+        {
+            b.ToTable("ReviewRequests", "content", t =>
+            {
+                t.HasCheckConstraint("CK_ReviewRequests_Round", "[Round] >= 1");
+                t.HasCheckConstraint("CK_ReviewRequests_Decision",
+                    "([Status] = 'Open' AND [DecidedAt] IS NULL AND [DecidedBy] IS NULL AND [Reason] IS NULL) OR " +
+                    "([Status] = 'Returned' AND [DecidedAt] IS NOT NULL AND [DecidedBy] IS NOT NULL AND [Reason] IS NOT NULL AND LEN([Reason]) > 0) OR " +
+                    "([Status] = 'Approved' AND [DecidedAt] IS NOT NULL AND [DecidedBy] IS NOT NULL AND [Reason] IS NULL)");
+            });
+            b.HasKey(r => r.Id);
+            b.Property(r => r.Id).ValueGeneratedNever();
+            b.Property(r => r.Status).HasConversion<string>().HasMaxLength(32);
+            b.Property(r => r.Reason).HasMaxLength(2000);
+            b.Property(r => r.Revision).IsConcurrencyToken();
+            b.HasIndex(r => new { r.CourseVersionId, r.Round }).IsUnique();
+            b.HasIndex(r => r.CourseVersionId).IsUnique().HasFilter("[DecidedAt] IS NULL");
+            b.HasIndex(r => new { r.Status, r.SubmittedAt, r.Id });
+            b.HasOne<IdentityUser<Guid>>().WithMany().HasForeignKey(r => r.SubmittedBy).OnDelete(DeleteBehavior.Restrict);
+            b.HasOne<IdentityUser<Guid>>().WithMany().HasForeignKey(r => r.DecidedBy).OnDelete(DeleteBehavior.Restrict);
+            b.HasOne(r => r.SubmissionAudit).WithOne().HasForeignKey<ReviewSubmissionAudit>(a => a.ReviewRequestId).OnDelete(DeleteBehavior.Restrict);
+        });
+        builder.Entity<LegacyReviewEvidence>(b =>
+        {
+            b.ToTable("LegacyReviewEvidence", "content");
+            b.HasKey(e => e.CourseVersionId);
+            b.Property(e => e.CourseVersionId).ValueGeneratedNever();
+            b.Property(e => e.Status).HasConversion<string>().HasMaxLength(32);
+            b.Property(e => e.ReviewNote).HasMaxLength(2000);
+            b.HasOne<CourseVersion>().WithOne().HasForeignKey<LegacyReviewEvidence>(e => e.CourseVersionId).OnDelete(DeleteBehavior.Restrict);
+        });
+        builder.Entity<ReviewSubmissionAudit>(b =>
+        {
+            b.ToTable("ReviewSubmissionAudits", "content");
+            b.HasKey(a => a.ReviewRequestId);
+            b.Property(a => a.ReviewRequestId).ValueGeneratedNever();
+            b.HasOne<IdentityUser<Guid>>().WithMany().HasForeignKey(a => a.ActorId).OnDelete(DeleteBehavior.Restrict);
+        });
+        builder.Entity<GovernanceAuditLog>(b =>
+        {
+            b.ToTable("AuditLogs", "governance", t =>
+                t.HasCheckConstraint("CK_AuditLogs_SafeDetails", "[SafeDetails] IS NULL OR ISJSON([SafeDetails]) = 1"));
+            b.HasKey(a => a.Id);
+            b.Property(a => a.Id).ValueGeneratedNever();
+            b.Property(a => a.Action).HasMaxLength(64);
+            b.Property(a => a.TargetType).HasMaxLength(64);
+            b.Property(a => a.Outcome).HasMaxLength(64);
+            b.Property(a => a.CorrelationId).HasMaxLength(64);
+            b.Property(a => a.SafeDetails).HasMaxLength(2000);
+            b.HasIndex(a => new { a.OccurredAt, a.Id });
+            b.HasIndex(a => new { a.TargetType, a.TargetId, a.OccurredAt });
+            b.HasIndex(a => new { a.ActorId, a.OccurredAt });
+            b.HasOne<IdentityUser<Guid>>().WithMany().HasForeignKey(a => a.ActorId).OnDelete(DeleteBehavior.Restrict);
         });
         builder.Entity<Section>(b =>
         {
@@ -136,6 +255,7 @@ public sealed class StudyDbContext(DbContextOptions<StudyDbContext> options)
             b.Property(s => s.Objective).HasMaxLength(1000);
             b.Property(s => s.IsDefault).IsRequired();
             b.HasIndex("CourseVersionId", nameof(Section.Position)).IsUnique();
+            b.HasIndex("CourseVersionId", nameof(Section.LogicalId)).IsUnique().HasFilter("[LogicalId] IS NOT NULL");
             b.HasMany(s => s.Lessons).WithOne().HasForeignKey(l => l.SectionId).IsRequired().OnDelete(DeleteBehavior.Cascade);
             b.Navigation(s => s.Lessons).HasField("_lessons").UsePropertyAccessMode(PropertyAccessMode.Field);
         });
@@ -144,6 +264,7 @@ public sealed class StudyDbContext(DbContextOptions<StudyDbContext> options)
             b.ToTable("Lessons", "content", t => t.HasCheckConstraint("CK_Lessons_Position", "[Position] >= 1")); b.HasKey(l => l.Id); b.Property(l => l.Id).ValueGeneratedNever();
             b.Property(l => l.Title).HasMaxLength(160).IsRequired();
             b.HasIndex(nameof(Lesson.SectionId), nameof(Lesson.Position)).IsUnique();
+            b.HasIndex("CourseVersionId", nameof(Lesson.LogicalId)).IsUnique().HasFilter("[LogicalId] IS NOT NULL");
             // Alternate key so Sessions can reference the (version, lesson)
             // pair the design pins, not just the lesson id.
             b.HasAlternateKey("CourseVersionId", nameof(Lesson.Id));
@@ -154,7 +275,13 @@ public sealed class StudyDbContext(DbContextOptions<StudyDbContext> options)
         });
         builder.Entity<ContentBlock>(b =>
         {
-            b.ToTable("ContentBlocks", "content", t => t.HasCheckConstraint("CK_ContentBlocks_Position", "[Position] >= 1")); b.HasKey(x => x.Id); b.Property(x => x.Id).ValueGeneratedNever();
+            b.ToTable("ContentBlocks", "content", t =>
+            {
+                t.HasCheckConstraint("CK_ContentBlocks_Position", "[Position] >= 1");
+                t.HasCheckConstraint("CK_ContentBlocks_Acknowledgment", "[RequiresAcknowledgment] = 0 OR [Type] = 'Instruction'");
+            });
+            b.HasKey(x => x.Id);
+            b.Property(x => x.Id).ValueGeneratedNever();
             b.Property(x => x.Type).HasConversion<string>().HasMaxLength(32).IsRequired();
             b.Property(x => x.Payload).IsRequired();
             b.Property(x => x.SchemaVersion).HasMaxLength(32).IsRequired();
@@ -170,6 +297,7 @@ public sealed class StudyDbContext(DbContextOptions<StudyDbContext> options)
             b.Property(e => e.EvaluatorVersion).HasMaxLength(32).IsRequired();
             b.Property(e => e.AnswerJson).IsRequired();
             b.Property(e => e.Feedback).HasMaxLength(2000);
+            b.Property(e => e.Hint).HasMaxLength(2000);
             b.Property(e => e.Required).IsRequired();
             b.Property(e => e.MaxPoints).IsRequired();
             b.HasIndex(e => e.BlockId).IsUnique();
@@ -213,6 +341,15 @@ public sealed class StudyDbContext(DbContextOptions<StudyDbContext> options)
             b.Property(s => s.ThresholdSource).HasConversion<string>().HasMaxLength(16);
             b.Property(s => s.LessonTitle).IsRequired().HasMaxLength(160);
             b.Property(s => s.LessonInstruction).IsRequired().HasMaxLength(4000);
+            b.Property(s => s.AttemptSelection).HasMaxLength(32);
+            b.HasMany(s => s.Activities).WithOne().HasForeignKey(a => a.SessionId).OnDelete(DeleteBehavior.Restrict);
+            b.Navigation(s => s.Activities).HasField("_activities").UsePropertyAccessMode(PropertyAccessMode.Field);
+            b.HasMany(s => s.AnswerSubmissions).WithOne().HasForeignKey(a => a.SessionId).OnDelete(DeleteBehavior.Restrict);
+            b.Navigation(s => s.AnswerSubmissions).HasField("_answerSubmissions").UsePropertyAccessMode(PropertyAccessMode.Field);
+            b.HasMany(s => s.Assistance).WithOne().HasForeignKey(a => a.SessionId).OnDelete(DeleteBehavior.Restrict);
+            b.Navigation(s => s.Assistance).HasField("_assistance").UsePropertyAccessMode(PropertyAccessMode.Field);
+            b.Ignore(s => s.IsPerfect);
+            b.HasOne(s => s.Completion).WithOne().HasForeignKey<SessionCompletion>(c => c.SessionId).OnDelete(DeleteBehavior.Restrict);
             b.Property(s => s.StartRequestKey).IsRequired().HasMaxLength(64);
             b.Property(s => s.StartPayloadHash).IsRequired().HasMaxLength(64);
             b.Property(s => s.Revision).IsConcurrencyToken();
@@ -222,6 +359,78 @@ public sealed class StudyDbContext(DbContextOptions<StudyDbContext> options)
             b.HasIndex(s => new { s.EnrollmentId, s.LessonId }).IsUnique().HasFilter("[EndedAt] IS NULL");
             b.HasIndex(s => new { s.Status, s.LastActivityAt, s.Id });
             b.HasIndex(s => new { s.EnrollmentId, s.LessonId, s.Status, s.UpdatedAt, s.Id });
+        });
+
+        builder.Entity<SessionActivity>(b =>
+        {
+            b.ToTable("SessionActivities", "learning", t =>
+            {
+                t.HasCheckConstraint("CK_SessionActivities_Position", "[Position] >= 1");
+                t.HasCheckConstraint("CK_SessionActivities_Type", "[Type] IN ('Instruction', 'Exercise')");
+                t.HasCheckConstraint("CK_SessionActivities_Hint", "[Hint] IS NULL OR [Type] = 'Exercise'");
+                t.HasCheckConstraint("CK_SessionActivities_Exercise",
+                    "([Type] = 'Instruction' AND [ExerciseId] IS NULL AND [EvaluatorVersion] IS NULL AND [AnswerJson] IS NULL AND [Feedback] IS NULL AND [Required] = 0 AND [MaxPoints] = 0) OR " +
+                    "([Type] = 'Exercise' AND [ExerciseId] IS NOT NULL AND [EvaluatorVersion] IS NOT NULL AND [AnswerJson] IS NOT NULL AND [MaxPoints] BETWEEN 1 AND 100)");
+                t.HasCheckConstraint("CK_SessionActivities_Acknowledgment",
+                    "([RequiresAcknowledgment] = 0 OR [Type] = 'Instruction') AND " +
+                    "(([AcknowledgedAt] IS NULL AND [AcknowledgmentKey] IS NULL AND [AcknowledgmentExpectedRevision] IS NULL) OR " +
+                    "([RequiresAcknowledgment] = 1 AND [AcknowledgedAt] IS NOT NULL AND [AcknowledgmentKey] IS NOT NULL AND [AcknowledgmentExpectedRevision] IS NOT NULL))");
+            });
+            b.HasKey(a => new { a.SessionId, a.BlockId });
+            b.HasIndex(a => new { a.SessionId, a.Position }).IsUnique();
+            b.HasIndex(a => new { a.SessionId, a.ExerciseId }).IsUnique().HasFilter("[ExerciseId] IS NOT NULL");
+            b.Property(a => a.Type).HasConversion<string>().HasMaxLength(32);
+            b.Property(a => a.Payload).IsRequired();
+            b.Property(a => a.SchemaVersion).IsRequired().HasMaxLength(32);
+            b.Property(a => a.EvaluatorVersion).HasMaxLength(32);
+            b.Property(a => a.Feedback).HasMaxLength(2000);
+            b.Property(a => a.Hint).HasMaxLength(2000);
+            b.Property(a => a.AcknowledgmentKey).HasMaxLength(64).UseCollation("Latin1_General_100_BIN2");
+            b.HasIndex(a => new { a.SessionId, a.AcknowledgmentKey }).IsUnique()
+                .HasFilter("[AcknowledgmentKey] IS NOT NULL").HasDatabaseName("UX_SessionActivities_AcknowledgmentKey");
+        });
+        builder.Entity<SessionAssistance>(b =>
+        {
+            b.ToTable("SessionAssistance", "learning", t =>
+                t.HasCheckConstraint("CK_SessionAssistance_Kind", "[Kind] IN ('Hint', 'Reveal')"));
+            b.HasKey(a => new { a.SessionId, a.ExerciseId, a.Kind });
+            b.Property(a => a.Kind).HasConversion<string>().HasMaxLength(16);
+            b.Property(a => a.RequestKey).HasMaxLength(64).IsRequired().UseCollation("Latin1_General_100_BIN2");
+            b.HasIndex(a => new { a.SessionId, a.RequestKey }).IsUnique().HasDatabaseName("UX_SessionAssistance_RequestKey");
+            b.HasOne<SessionActivity>().WithMany().HasForeignKey(a => new { a.SessionId, a.BlockId }).OnDelete(DeleteBehavior.Restrict);
+        });
+        builder.Entity<SessionCompletion>(b =>
+        {
+            b.ToTable("SessionCompletions", "learning", t => t.HasCheckConstraint("CK_SessionCompletions_Score",
+                "[EarnedPoints] BETWEEN 0 AND [MaxPoints] AND " +
+                "(([MaxPoints] = 0 AND [ScorePercent] IS NULL AND [Passed] IS NULL) OR " +
+                "([MaxPoints] > 0 AND [ScorePercent] IS NOT NULL AND [ScorePercent] BETWEEN 0 AND 100 AND [Passed] IS NOT NULL))"));
+            b.HasKey(c => c.SessionId);
+            b.Property(c => c.SessionId).ValueGeneratedNever();
+            b.Property(c => c.RequestKey).HasMaxLength(64).IsRequired();
+            b.Property(c => c.EarnedPoints).HasPrecision(18, 0);
+            b.Property(c => c.MaxPoints).HasPrecision(18, 0);
+            b.Property(c => c.ScorePercent).HasPrecision(9, 6);
+        });
+        builder.Entity<AnswerSubmission>(b =>
+        {
+            b.ToTable("AnswerSubmissions", "learning", t =>
+            {
+                t.HasCheckConstraint("CK_AnswerSubmissions_Attempt", "[AttemptNumber] >= 1");
+                t.HasCheckConstraint("CK_AnswerSubmissions_Points", "[MaxPoints] BETWEEN 1 AND 100 AND " +
+                    "(([IsCorrect] = 1 AND [Revealed] = 0 AND [EarnedPoints] = [MaxPoints]) OR " +
+                    "(([IsCorrect] = 0 OR [Revealed] = 1) AND [EarnedPoints] = 0))");
+            });
+            b.HasKey(a => a.Id);
+            b.Property(a => a.Id).ValueGeneratedNever();
+            b.Property(a => a.RequestKey).HasMaxLength(64).IsRequired().UseCollation("Latin1_General_100_BIN2");
+            b.Property(a => a.PayloadHash).HasMaxLength(64).IsRequired();
+            b.Property(a => a.EvaluatorVersion).HasMaxLength(32).IsRequired();
+            b.Property(a => a.ResponseJson).IsRequired();
+            b.Property(a => a.Feedback).HasMaxLength(2000);
+            b.HasOne<SessionActivity>().WithMany().HasForeignKey(a => new { a.SessionId, a.BlockId }).OnDelete(DeleteBehavior.Restrict);
+            b.HasIndex(a => new { a.SessionId, a.RequestKey }).IsUnique().HasDatabaseName("UX_AnswerSubmissions_Session_Key");
+            b.HasIndex(a => new { a.SessionId, a.ExerciseId, a.AttemptNumber }).IsUnique().HasDatabaseName("UX_AnswerSubmissions_Session_Exercise_Attempt");
         });
         // PR #12 item 1: one recorded answer per (enrollment, request key).
         builder.Entity<SessionStartRequest>(b =>
