@@ -11,7 +11,7 @@ namespace EStudy.Infrastructure.Persistence;
 
 internal sealed class CourseStore(StudyDbContext db, CourseVersionAccessStore access) : ICourseRepository, ICourseQueries, IUnitOfWork, ICourseReviewAuditWriter
 {
-    public Task<CourseVersion?> FindAsync(Guid id, CancellationToken ct) => db.CourseVersions.Include(c => c.Lessons).Include(c => c.Sections).ThenInclude(s => s.Lessons).ThenInclude(l => l.Blocks).ThenInclude(b => b.Exercise).Include(c => c.Topics).Include(c => c.ReviewRequests).Include(c => c.Contributors).SingleOrDefaultAsync(c => c.Id == id, ct);
+    public Task<CourseVersion?> FindAsync(Guid id, CancellationToken ct) => db.CourseVersions.Include(c => c.Lessons).Include(c => c.Sections).ThenInclude(s => s.Lessons).ThenInclude(l => l.Blocks).ThenInclude(b => b.Exercise).Include(c => c.Lessons).ThenInclude(l => l.Blocks).ThenInclude(b => b.Video).Include(c => c.Topics).Include(c => c.ReviewRequests).Include(c => c.Contributors).SingleOrDefaultAsync(c => c.Id == id, ct);
     public Task<bool> CanAuthorAsync(CourseVersion version, Actor actor, CancellationToken ct) =>
         version.AuthorId == actor.Id ? Task.FromResult(true) : actor.AccountKind != "Teacher" || actor.Has(Permissions.AdminAccess) ? Task.FromResult(false) :
         db.CourseVersions.AnyAsync(v => v.Id == version.Id && TeacherAccessQuery.EligibleTeachers(db, Permissions.ManageOwnTeacherProfile).Contains(actor.Id) &&

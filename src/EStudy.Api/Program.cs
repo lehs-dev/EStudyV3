@@ -509,6 +509,7 @@ TeacherCourseScopeEndpoints.Map(api);
 TeacherAnalyticsEndpoints.Map(api);
 AdminAnalyticsEndpoints.Map(api);
 ScoringPolicyEndpoints.Map(api);
+MediaEndpoints.Map(api);
 var admin = api.MapGroup("/admin/courses").RequireAuthorization();
 admin.MapGet("/published", async (int? page, HttpContext http, ClaimsPrincipal user, IIdentityAccess identity, CourseTakedownUseCases useCases, IGovernedAdminRead read, CancellationToken ct) =>
 {
