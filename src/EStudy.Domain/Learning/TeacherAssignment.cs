@@ -60,7 +60,7 @@ public sealed class TeacherAssignment
     {
         RequireChange(expectedRevision, nextRevision, now);
         var text = reason?.Trim();
-        if (completed || text?.Length > 500) throw Conflict();
+        if (completed || FeedbackAt.HasValue || text?.Length > 500) throw Conflict();
         CancelledAt = now.ToUniversalTime(); CancelReason = string.IsNullOrEmpty(text) ? null : text;
         Revision = nextRevision;
     }

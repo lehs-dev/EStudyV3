@@ -14,18 +14,23 @@ internal static class TeacherGuidanceGrants
 {
     internal const string Version = "tg02/v1";
     internal const string ProgressVersion = "tg03/v1";
+    internal const string AssignmentVersion = "tg05/v1";
     private static readonly string[] GuidanceTemplate = [Permissions.ManageOwnTeacherProfile, Permissions.ManageOwnTeacherOffering, Permissions.ManageOwnTeacherRelationships];
-    internal static readonly string[] Template = [.. GuidanceTemplate, Permissions.ReadScopedTeacherProgress];
+    private static readonly string[] ProgressTemplate = [.. GuidanceTemplate, Permissions.ReadScopedTeacherProgress];
+    internal static readonly string[] Template = [.. ProgressTemplate, Permissions.ManageScopedTeacherAssignments];
     private const string GuidanceAction = "identity.bootstrap.upgrade.tg02.v1";
     private const string GuidanceCreated = "teachers.role.template.tg02.v1";
-    internal const string TemplateCreated = "teachers.role.template.tg03.v1";
+    private const string ProgressCreated = "teachers.role.template.tg03.v1";
+    private const string ProgressAction = "identity.bootstrap.upgrade.tg03.v1";
+    internal const string TemplateCreated = "teachers.role.template.tg05.v1";
 
     internal static async Task UpgradeAsync(IServiceProvider services, string database, string version, string reason, CancellationToken ct)
     {
-        if (version is not (Version or ProgressVersion)) throw Invalid();
+        if (version is not (Version or ProgressVersion or AssignmentVersion)) throw Invalid();
+        var assignment = version == AssignmentVersion;
         var progress = version == ProgressVersion;
-        var action = progress ? "identity.bootstrap.upgrade.tg03.v1" : GuidanceAction;
-        var required = progress ? Template : GuidanceTemplate;
+        var action = assignment ? "identity.bootstrap.upgrade.tg05.v1" : progress ? ProgressAction : GuidanceAction;
+        var required = assignment ? Template : progress ? ProgressTemplate : GuidanceTemplate;
         using var scope = services.CreateScope();
         var sp = scope.ServiceProvider;
         var db = sp.GetRequiredService<StudyDbContext>();
@@ -61,8 +66,9 @@ internal static class TeacherGuidanceGrants
             var grants = await db.Set<GovernedRoleGrant>().Where(g => g.RoleId == role.Id).ToArrayAsync(ct);
             var codes = grants.Select(g => g.PermissionCode).ToHashSet(StringComparer.Ordinal);
             if (legacy.Length != 1 || legacy[0].ClaimType != "permission" || legacy[0].ClaimValue != Permissions.Create ||
-                !(codes.SetEquals(Template) || codes.SetEquals(GuidanceTemplate) ||
-                    (!progress && codes.SetEquals([Permissions.ManageOwnTeacherProfile]))) ||
+                !(codes.SetEquals(Template) || codes.SetEquals(ProgressTemplate) ||
+                    (!assignment && codes.SetEquals(GuidanceTemplate)) ||
+                    (!assignment && !progress && codes.SetEquals([Permissions.ManageOwnTeacherProfile]))) ||
                 !await db.Set<RoleGovernanceState>().AnyAsync(s => s.RoleId == role.Id && s.ArchivedAt == null, ct) ||
                 !await db.UserRoles.AnyAsync(m => m.RoleId == role.Id, ct) ||
                 await db.UserRoles.AnyAsync(m => m.RoleId == role.Id &&
@@ -77,7 +83,9 @@ internal static class TeacherGuidanceGrants
                 if (await audits.AnyAsync(a => a.Action == TemplateCreated && a.TargetId == role.Id, ct)) throw Invalid();
                 var knownGuidance = await audits.AnyAsync(a => (a.Action == GuidanceCreated || a.Action == GuidanceAction)
                     && a.TargetId == role.Id, ct);
-                if (progress ? !knownGuidance : knownGuidance) throw Invalid();
+                var knownProgress = await audits.AnyAsync(a => (a.Action == ProgressCreated || a.Action == ProgressAction) && a.TargetId == role.Id, ct);
+                if (assignment ? !knownProgress || !codes.SetEquals(ProgressTemplate) :
+                    progress ? !knownGuidance || knownProgress : knownGuidance || knownProgress) throw Invalid();
             }
             var now = sp.GetRequiredService<TimeProvider>().GetUtcNow();
             foreach (var code in missing)

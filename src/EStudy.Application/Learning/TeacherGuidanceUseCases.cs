@@ -19,6 +19,14 @@ public sealed record ScopedTeacherProgress(Guid RelationshipId, string Alias, st
     GuidedPage<ScopedLessonProgress> Lessons);
 public sealed record GuidedEndInput(Guid ExpectedAccountId, Guid ExpectedRevision, string? Reason);
 public sealed record GuidedPage<T>(IReadOnlyList<T> Items, int Total, int Page, int PageSize);
+public sealed record AssignmentInput(Guid ExpectedAccountId, Guid ExpectedRelationshipRevision, Guid RequestId,
+    Guid LessonId, string? Instructions, DateTimeOffset? DueAt, bool RequirePass = false,
+    Guid? PreviousAssignmentId = null, Guid? ExpectedPreviousRevision = null);
+public sealed record AssignmentChangeInput(Guid ExpectedAccountId, Guid ExpectedRevision, string? Text);
+public sealed record AssignmentView(Guid Id, Guid RelationshipId, Guid LessonId, string LessonTitle,
+    string Instructions, DateTimeOffset AssignedAt, DateTimeOffset? DueAt, bool RequirePass, Guid Revision,
+    Guid? PreviousAssignmentId, string Status, DateTimeOffset? CompletedAt, Guid? CompletionSessionId,
+    DateTimeOffset? CancelledAt, string? CancelReason, string? Feedback, DateTimeOffset? FeedbackAt, bool Available);
 public interface ITeacherGuidance
 {
     Task<GuidedPage<OfferingView>> OwnOfferingsAsync(int page, CancellationToken ct);
@@ -28,6 +36,9 @@ public interface ITeacherGuidance
     Task<GuidedPage<GuidedRelationshipView>> LearnerRelationshipsAsync(int page, CancellationToken ct);
     Task<GuidedPage<GuidedRelationshipView>> TeacherRelationshipsAsync(int page, CancellationToken ct);
     Task<ScopedTeacherProgress> TeacherProgressAsync(Guid id, int page, CancellationToken ct);
+    Task<GuidedPage<AssignmentView>> AssignmentsAsync(Guid relationshipId, int page, bool teacher, CancellationToken ct);
+    Task<AssignmentView> AssignAsync(Guid relationshipId, AssignmentInput input, CancellationToken ct);
+    Task<AssignmentView> ChangeAssignmentAsync(Guid relationshipId, Guid assignmentId, AssignmentChangeInput input, bool feedback, CancellationToken ct);
     Task<GuidedRelationshipView> EndAsync(Guid id, GuidedEndInput input, bool teacher, CancellationToken ct);
 }
 
@@ -60,6 +71,23 @@ public sealed class TeacherGuidanceUseCases(ITeacherGuidance store)
         store.TeacherProgressAsync(id, Page(page), ct);
     public Task<GuidedRelationshipView> EndAsync(Guid id, GuidedEndInput input, bool teacher, CancellationToken ct) =>
         store.EndAsync(id, input, teacher, ct);
+    public Task<GuidedPage<AssignmentView>> AssignmentsAsync(Guid id, int page, bool teacher, CancellationToken ct) =>
+        store.AssignmentsAsync(id, Page(page), teacher, ct);
+    public Task<AssignmentView> AssignAsync(Guid id, AssignmentInput input, CancellationToken ct)
+    {
+        if (input.RequestId == Guid.Empty || input.LessonId == Guid.Empty || input.ExpectedRelationshipRevision == Guid.Empty ||
+            input.PreviousAssignmentId.HasValue != input.ExpectedPreviousRevision.HasValue ||
+            input.PreviousAssignmentId == Guid.Empty || input.ExpectedPreviousRevision == Guid.Empty ||
+            input.Instructions?.Trim().Length is not (>= 1 and <= 2000))
+            throw new UseCaseException(400, "guided.invalid_assignment", "Valid assignment, request and revision required.");
+        return store.AssignAsync(id, input, ct);
+    }
+    public Task<AssignmentView> ChangeAssignmentAsync(Guid relationshipId, Guid assignmentId, AssignmentChangeInput input, bool feedback, CancellationToken ct)
+    {
+        if (input.ExpectedRevision == Guid.Empty || (feedback ? input.Text?.Trim().Length is not (>= 1 and <= 1000) : input.Text?.Trim().Length > 500))
+            throw new UseCaseException(400, "guided.invalid_assignment", "Valid revision and note required.");
+        return store.ChangeAssignmentAsync(relationshipId, assignmentId, input, feedback, ct);
+    }
     private static int Page(int page) => page is >= 1 and <= 10000 ? page :
         throw new UseCaseException(400, "guided.invalid_page", "Invalid page.");
 }

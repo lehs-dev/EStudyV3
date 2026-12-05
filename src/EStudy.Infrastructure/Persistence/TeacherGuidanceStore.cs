@@ -288,6 +288,122 @@ internal sealed class TeacherGuidanceStore(StudyDbContext db, MfaSessionContext 
         return result;
     }
 
+    private DbSet<TeacherAssignment> Assignments => db.Set<TeacherAssignment>();
+
+    private async Task<LearningRelationship> AssignmentRelationAsync(Guid id, Guid actorId, bool teacher, CancellationToken ct)
+    {
+        var relation = teacher
+            ? await TeacherAssignmentQueries.Active(db).SingleOrDefaultAsync(r => r.Id == id && r.TeacherId == actorId, ct)
+            : await Relations.AsNoTracking().SingleOrDefaultAsync(r => r.Id == id && r.LearnerId == actorId, ct);
+        if (relation is null) throw Missing();
+        await studyDays.AcquireAsync(relation.LearnerId, ct);
+        var courseId = await db.CourseVersions.Where(v => v.Id == relation.CourseVersionId).Select(v => v.CourseId).SingleAsync(ct);
+        await publications.AcquireAsync(courseId, PublicationLock.Shared, ct);
+        if (teacher && !await TeacherAssignmentQueries.Active(db).AnyAsync(r => r.Id == relation.Id && r.TeacherId == actorId, ct)) throw Missing();
+        return relation;
+    }
+
+    public async Task<GuidedPage<AssignmentView>> AssignmentsAsync(Guid relationshipId, int page, bool teacher, CancellationToken ct)
+    {
+        await using var tx = await GovernanceSecurityTransaction.BeginAsync(db, ct);
+        var actor = teacher ? await TeacherAsync(Permissions.ManageScopedTeacherAssignments, ct) : await LearnerAsync(ct);
+        var relation = await AssignmentRelationAsync(relationshipId, actor.Id, teacher, ct);
+        var query = Assignments.AsNoTracking().Where(a => a.RelationshipId == relation.Id);
+        var total = await query.CountAsync(ct);
+        var rows = await query.OrderByDescending(a => a.AssignedAt).ThenBy(a => a.Id).Skip((page - 1) * Size).Take(Size).ToArrayAsync(ct);
+        var views = await AssignmentViewsAsync(relation, rows, ct);
+        await tx.CommitAsync(ct);
+        return new(views, total, page, Size);
+    }
+
+    public async Task<AssignmentView> AssignAsync(Guid relationshipId, AssignmentInput input, CancellationToken ct)
+    {
+        await using var tx = await GovernanceSecurityTransaction.BeginAsync(db, ct);
+        var actor = await TeacherAsync(Permissions.ManageScopedTeacherAssignments, ct); Expect(actor.Id, input.ExpectedAccountId);
+        var relation = await AssignmentRelationAsync(relationshipId, actor.Id, true, ct);
+        if (relation.Revision != input.ExpectedRelationshipRevision) throw Conflict("guided.assignment_conflict");
+        if (input.PreviousAssignmentId is Guid previousId)
+        {
+            var predecessor = await Assignments.AsNoTracking().SingleOrDefaultAsync(a => a.Id == previousId &&
+                a.RelationshipId == relation.Id && a.LessonId == input.LessonId, ct);
+            if (predecessor is null || predecessor.CancelledAt == null || predecessor.Revision != input.ExpectedPreviousRevision)
+                throw Conflict("guided.assignment_conflict");
+        }
+        var replay = await Assignments.AsNoTracking().SingleOrDefaultAsync(a => a.Id == input.RequestId, ct);
+        if (replay is not null)
+        {
+            if (!replay.MatchesRequest(relation.Id, input.ExpectedRelationshipRevision, input.LessonId, input.Instructions,
+                input.DueAt, input.RequirePass, input.PreviousAssignmentId)) throw Conflict("guided.request_conflict");
+            var result = (await AssignmentViewsAsync(relation, [replay], ct))[0];
+            await tx.CommitAsync(ct);
+            return result;
+        }
+        if (await Assignments.AnyAsync(a => a.RelationshipId == relation.Id && a.LessonId == input.LessonId &&
+            a.PreviousAssignmentId == input.PreviousAssignmentId, ct)) throw Conflict("guided.assignment_conflict");
+        if (!await db.Set<Lesson>().AnyAsync(l => l.Id == input.LessonId &&
+            EF.Property<Guid>(l, "CourseVersionId") == relation.CourseVersionId, ct)) throw Missing();
+        var scored = await db.ContentBlocks.AnyAsync(b => b.LessonId == input.LessonId && b.Type == BlockType.Exercise && b.Exercise != null, ct);
+        TeacherAssignment assignment = null!;
+        Change(() => assignment = new(input.RequestId, relation, input.ExpectedRelationshipRevision, input.LessonId,
+            input.Instructions, input.DueAt, input.RequirePass, scored, input.PreviousAssignmentId, clock.GetUtcNow()));
+        Assignments.Add(assignment);
+        // Durable own in-app notice is the assignment row itself. No external
+        // delivery, extra grade/XP or free text in audit.
+        Audit(actor.Id, "teachers.assignment.create", "TeacherAssignment", assignment.Id, assignment.Revision,
+            new { relationshipId, lessonId = assignment.LessonId, previousAssignmentId = assignment.PreviousAssignmentId, requirePass = assignment.RequirePass });
+        await SaveAsync(ct);
+        var view = (await AssignmentViewsAsync(relation, [assignment], ct))[0];
+        await tx.CommitAsync(ct);
+        return view;
+    }
+
+    public async Task<AssignmentView> ChangeAssignmentAsync(Guid relationshipId, Guid assignmentId, AssignmentChangeInput input,
+        bool feedback, CancellationToken ct)
+    {
+        await using var tx = await GovernanceSecurityTransaction.BeginAsync(db, ct);
+        var actor = await TeacherAsync(Permissions.ManageScopedTeacherAssignments, ct); Expect(actor.Id, input.ExpectedAccountId);
+        var relation = await AssignmentRelationAsync(relationshipId, actor.Id, true, ct);
+        var assignment = await Assignments.SingleOrDefaultAsync(a => a.Id == assignmentId && a.RelationshipId == relation.Id, ct) ?? throw Missing();
+        var completed = await TeacherAssignmentQueries.Facts(db, Assignments.AsNoTracking().Where(a => a.Id == assignment.Id)).AnyAsync(ct);
+        var now = clock.GetUtcNow();
+        if (feedback)
+            Change(() => assignment.GiveFeedback(input.ExpectedRevision, Guid.NewGuid(), input.Text, completed, now));
+        else
+            Change(() => assignment.Cancel(input.ExpectedRevision, Guid.NewGuid(), input.Text, completed, now));
+        Audit(actor.Id, feedback ? "teachers.assignment.feedback" : "teachers.assignment.cancel", "TeacherAssignment",
+            assignment.Id, assignment.Revision, new { relationshipId, revision = assignment.Revision });
+        await SaveAsync(ct);
+        var view = (await AssignmentViewsAsync(relation, [assignment], ct))[0];
+        await tx.CommitAsync(ct);
+        return view;
+    }
+
+    private async Task<AssignmentView[]> AssignmentViewsAsync(LearningRelationship relation, TeacherAssignment[] rows, CancellationToken ct)
+    {
+        var ids = rows.Select(a => a.Id).ToArray();
+        var lessons = rows.Select(a => a.LessonId).Distinct().ToArray();
+        var blocked = await db.Set<CourseVersionAccessBlock>().AnyAsync(b => b.CourseVersionId == relation.CourseVersionId, ct);
+        var active = await TeacherAssignmentQueries.Active(db).AnyAsync(r => r.Id == relation.Id, ct);
+        var titles = blocked ? new Dictionary<Guid, string>() : await db.Set<Lesson>().AsNoTracking()
+            .Where(l => lessons.Contains(l.Id) && EF.Property<Guid>(l, "CourseVersionId") == relation.CourseVersionId)
+            .ToDictionaryAsync(l => l.Id, l => l.Title, ct);
+        var facts = await TeacherAssignmentQueries.Facts(db, Assignments.AsNoTracking().Where(a => ids.Contains(a.Id)))
+            .OrderBy(f => f.CompletedAt).ThenBy(f => f.SessionId).ToArrayAsync(ct);
+        var byAssignment = facts.ToLookup(f => f.AssignmentId);
+        var now = clock.GetUtcNow();
+        return rows.Select(a =>
+        {
+            var fact = byAssignment[a.Id].FirstOrDefault();
+            var available = active && a.CancelledAt == null;
+            var status = a.CancelledAt.HasValue ? "Cancelled" :
+                fact is not null ? (a.IsLate(fact.CompletedAt) ? "Late" : "Completed") : !available ? "Unavailable" :
+                a.DueAt.HasValue && now > a.DueAt.Value ? "Overdue" : "Pending";
+            return new AssignmentView(a.Id, a.RelationshipId, a.LessonId, titles.GetValueOrDefault(a.LessonId, "Unavailable"),
+                a.Instructions, a.AssignedAt, a.DueAt, a.RequirePass, a.Revision, a.PreviousAssignmentId, status,
+                fact?.CompletedAt, fact?.SessionId, a.CancelledAt, a.CancelReason, a.Feedback, a.FeedbackAt, available);
+        }).ToArray();
+    }
+
     private async Task<Actor> CurrentAsync(CancellationToken ct)
     {
         var ticket = await session.ReadAsync() ?? throw GovernanceAuthority.Denied();
