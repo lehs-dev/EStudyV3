@@ -28,6 +28,7 @@ import { GrammarPage, grammarPath, grammarVersionPath, isGrammarPath } from './G
 import { CurriculumPage, curriculumPath, isCurriculumDetailLocation, isCurriculumPath } from './CurriculumPage';
 import { LearningLink } from './LearningLink';
 import { LearnerHomePage, learnerHomePath } from './LearnerHomePage';
+import { GuestLanding } from './GuestLanding';
 import { LeaderboardPage, leaderboardPath } from './LeaderboardPage';
 import { DueReviewPage } from './DueReviewPage';
 import type { ProfileView } from './LearningProfilePage';
@@ -690,6 +691,7 @@ function Workspace() {
     if (isGrammarPath(path)) setBrowseAccount(actorId ?? null);
     navigateLearning(path);
   };
+  const showGuestLanding = !actor && space === 'learn' && showCatalog && learnPath === '/' && !preview;
   const returnToGrammar = session && isGrammarVersionLocation(window.history.state?.grammarReturn, session.courseVersionId);
   const returnToCurriculum = session && isCurriculumDetailLocation(window.history.state?.curriculumReturn);
   return <><div className="layout">
@@ -735,7 +737,8 @@ function Workspace() {
       await refreshActor();
       if (showHome) setHomeRefresh(value => value + 1); else await refresh();
     })}>Làm mới</button></header>
-      {!showHome && !showLeaderboard && space !== 'takedown' && space !== 'teacher' && <section className="hero"><span className="eyebrow">EStudy / {space}</span><h1>{space === 'learn' ? 'Học một chút mỗi ngày.' : space === 'studio' ? 'Tạo học liệu của riêng bạn.' : space === 'roles' ? 'Quản lý role và quyền.' : 'Đảm bảo chất lượng học liệu.'}</h1><p>{space === 'learn' ? 'Khám phá các khóa học đã được duyệt và xuất bản.' : space === 'studio' ? 'Tạo bản nháp, thêm bài và gửi kiểm duyệt.' : space === 'roles' ? 'Xem các role và quyền được hỗ trợ.' : 'Kiểm tra nội dung trước khi đưa lên catalog.'}</p></section>}
+      {showGuestLanding && <GuestLanding onRegister={() => setAuthMode('register')} onNavigate={openLearningPage} onTeacher={() => select('teacher-discovery')} />}
+      {!showGuestLanding && !showHome && !showLeaderboard && space !== 'takedown' && space !== 'teacher' && <section className="hero"><span className="eyebrow">EStudy / {space}</span><h1>{space === 'learn' ? 'Học một chút mỗi ngày.' : space === 'studio' ? 'Tạo học liệu của riêng bạn.' : space === 'roles' ? 'Quản lý role và quyền.' : 'Đảm bảo chất lượng học liệu.'}</h1><p>{space === 'learn' ? 'Khám phá các khóa học đã được duyệt và xuất bản.' : space === 'studio' ? 'Tạo bản nháp, thêm bài và gửi kiểm duyệt.' : space === 'roles' ? 'Xem các role và quyền được hỗ trợ.' : 'Kiểm tra nội dung trước khi đưa lên catalog.'}</p></section>}
       {error && <p role="alert" className="error">{error}</p>}{notice && <p role="status" className="notice">{notice}</p>}
       {!authMode && loginPending && <p role="status" className="notice">Đang đăng nhập…</p>}
       {!authMode && loginError && <p role="alert" className="error">{loginError}</p>}
@@ -832,7 +835,7 @@ function Workspace() {
         </article>
       </section>}
       {space === 'learn' && actor && profileReady && !showProfile && modeConflict && <section><article className="panel" role="alert"><h3>Đã có phiên đang mở</h3><p>Bài này đã có phiên {modeLabel(modeConflict.existingMode)} đang mở. Tiếp tục phiên cũ hay học lại từ đầu với {modeLabel(modeConflict.requestedMode)}?</p><div className="actions"><button disabled={busy} onClick={() => startSession(modeConflict.enrollmentId, modeConflict.lessonId, modeConflict.existingMode, false)}>Tiếp tục phiên {modeLabel(modeConflict.existingMode)}</button><button className="secondary" disabled={busy} onClick={() => { if (window.confirm('Học lại từ đầu và giữ lịch sử phiên cũ?')) startSession(modeConflict.enrollmentId, modeConflict.lessonId, modeConflict.requestedMode, true); }}>Học lại từ đầu</button><button className="secondary" disabled={busy} onClick={() => setModeConflict(null)}>Đóng</button></div></article></section>}
-      {space === 'learn' && !showProfile && showCatalog && <section><h2>Catalog</h2>
+      {space === 'learn' && !showProfile && showCatalog && <section id="catalog" tabIndex={-1}><h2>Catalog</h2>
         {actor && !profileReady && <p className="notice">Bạn có thể khám phá và xem trước khóa học. Hoàn thành hồ sơ học tập trước khi đăng ký học.</p>}
         <form className="panel" onSubmit={applySearch}><label>Tìm khóa học<input type="search" value={searchInput} onChange={e => setSearchInput(e.target.value)} maxLength={160} placeholder="Tìm theo tên khóa học" aria-label="Tìm khóa học theo tên" /></label><label>Trình độ<select value={levelFilter} onChange={e => { setLevelFilter(e.target.value); setCatalogPage(1); }} aria-label="Lọc theo trình độ"><option value="">Tất cả trình độ</option>{['A1', 'A2', 'B1', 'B2', 'C1', 'C2'].map(l => <option key={l} value={l}>{l}</option>)}</select></label><label>Chủ đề<select value={topicFilter} onChange={e => { setTopicFilter(e.target.value); setCatalogPage(1); }} aria-label="Lọc theo chủ đề"><option value="">Tất cả chủ đề</option>{topics.map(t => <option key={t.slug} value={t.slug}>{t.name}</option>)}</select></label><div className="actions"><button disabled={busy || loading}>Tìm</button>{(levelFilter || topicFilter || search || searchInput) && <button type="button" className="secondary" disabled={busy || loading} onClick={() => { setLevelFilter(''); setTopicFilter(''); setSearchInput(''); setSearch(''); setCatalogPage(1); }}>Xóa bộ lọc</button>}</div></form>
         {preview ? <article className="panel"><button className="secondary" disabled={busy} onClick={() => setPreview(null)}>← Quay lại catalog</button><span className="tag">{preview.level}</span><h3>{preview.title}</h3><p className="muted">{preview.lessons.length} bài học · Đã xuất bản</p><ol>{preview.lessons.map(l => { const enrolledId = profileReady ? enrollments.find(e => e.courseVersionId === preview.id)?.id : undefined; return <li key={l.id}>{l.title}{enrolledId && <div className="actions">{(['Study', 'Practice', 'Test'] as SessionMode[]).map(m => <button key={m} className="secondary" disabled={busy} onClick={() => startSession(enrolledId, l.id, m, false)}>{modeLabel(m)}</button>)}</div>}</li>; })}</ol>{actor ? (enrollments.some(e => e.courseVersionId === preview.id) ? <p className="muted">Đã đăng ký khóa học này. Chọn mode ở từng bài để bắt đầu học.</p> : <div className="actions"><button disabled={busy} onClick={() => enroll(preview.id)}>Đăng ký học</button></div>) : <p className="muted">Đăng nhập để đăng ký học.</p>}<CourseFeedbackPanel key={preview.id + ':' + (actorId ?? 'guest')} versionId={preview.id} accountId={actorId && !isTeacher && !has('admin.access') ? actorId : undefined} /></article> : <>

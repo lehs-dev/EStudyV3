@@ -118,10 +118,54 @@ def verify_browser(base_url, screenshot_dir):
 
     with sync_playwright() as playwright:
         browser = playwright.chromium.launch()
-        for width in (390, 1280):
+        for width in (390, 768, 1280):
             page = browser.new_page(viewport={"width": width, "height": 900})
             page.goto(base_url)
             expect(page.get_by_text("Trang 1 / 2 · Tổng 37 khóa")).to_be_visible()
+            # Actual Guest SPA against live SQL/API; this one explicit demo never
+            # calls learning endpoints, including on wrong/correct/reset.
+            requests = []
+            def capture(request):
+                if "/api/v1/" in request.url:
+                    requests.append((request.method, request.url))
+            page.on("request", capture)
+            demo = page.get_by_role("region", name="Thử một câu tiếng Anh", exact=True)
+            # The implicit textarea label's DOM text can include its current
+            # value after React updates. Check the initial label, then scope
+            # the unique textbox to the demo region across retries.
+            expect(demo.get_by_label("Câu trả lời", exact=True)).to_have_count(1)
+            answer = demo.get_by_role("textbox")
+            expect(answer).to_have_count(1)
+            check = demo.get_by_role("button", name="Kiểm tra đáp án", exact=True)
+            expect(check).to_be_disabled()
+            answer.fill("I read every day.")
+            check.focus()
+            check.press("Enter")
+            expect(demo.get_by_text("Chưa chính xác", exact=False)).to_be_visible()
+            answer.fill("I study English every day.")
+            check.focus()
+            check.press("Enter")
+            expect(demo.get_by_text("Ví dụ hoàn tất.", exact=False)).to_be_visible()
+            expect(check).to_be_disabled()
+            demo.get_by_role("button", name="Thử lại ví dụ", exact=True).click()
+            expect(answer).to_have_value("")
+            expect(check).to_be_disabled()
+            assert not any(method != "GET" or "/sessions" in url or "/enrollments" in url
+                           for method, url in requests), requests
+            faq = page.get_by_text("Tôi có cần tài khoản để thử câu mẫu không?", exact=True)
+            faq.focus()
+            faq.press("Enter")
+            expect(page.get_by_text("Không. Ví dụ công khai", exact=False)).to_be_visible()
+            faq.press("Enter")
+            expect(page.get_by_text("Không. Ví dụ công khai", exact=False)).not_to_be_visible()
+            page.get_by_role("button", name="Tạo tài khoản học tập", exact=True).click()
+            expect(page.get_by_role("dialog")).to_be_visible()
+            page.keyboard.press("Escape")
+            expect(page.get_by_role("dialog")).not_to_be_visible()
+            page.get_by_role("link", name="Xem khóa học công khai", exact=True).press("Enter")
+            expect(page).to_have_url(re.compile(r"#catalog$"))
+            expect(page.get_by_role("heading", name="Catalog", exact=True)).to_be_visible()
+            assert page.evaluate("document.documentElement.scrollWidth <= window.innerWidth + 1")
             page.get_by_label("Lọc theo chủ đề").select_option("travel")
             page.get_by_label("Lọc theo trình độ").select_option("A1")
             page.get_by_label("Tìm khóa học theo tên").fill("Travel")
@@ -202,6 +246,9 @@ def verify(url, container, database, browser_base=None, screenshot_dir=None):
         IF EXISTS (SELECT 1 FROM learning.Enrollments)
           OR EXISTS (SELECT 1 FROM learning.Sessions)
           OR EXISTS (SELECT 1 FROM learning.SessionStartRequests)
+          OR EXISTS (SELECT 1 FROM learning.AnswerSubmissions)
+          OR EXISTS (SELECT 1 FROM learning.SessionCompletions)
+          OR EXISTS (SELECT 1 FROM engagement.XpLedger)
           OR EXISTS (SELECT 1 FROM [identity].LearningProfiles)
             THROW 51002, 'Public catalog or preview created learning data.', 1;
     """)
