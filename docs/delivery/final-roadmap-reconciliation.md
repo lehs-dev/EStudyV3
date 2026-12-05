@@ -100,3 +100,37 @@ Evidence: [main Verify](https://github.com/lehs-dev/EStudyV3/actions/runs/474711
 | A-08 | Moderation và disputes | P2 | Implemented and verified | Prior slice gate; combined product QA pending. |
 | A-09 | Read-only analytics và policy | P2 | Implemented and verified | Prior slice gate; combined product QA pending. |
 | A-10 | Audit, ops và privacy | P0 | Public-release blocker | Separate operational/privacy/legal acceptance. |
+
+## E2E-01–25 evidence disposition
+
+The baseline acceptance plan is [here](../testing/acceptance-test-plan.md). Prior exact-main slice evidence below is not an independent combined walkthrough. Keep the QA gaps open; do not run tests against the operator's populated DB.
+
+| Case | Main evidence or gap |
+|---|---|
+| E2E-01 Identity | UC01/02/03 live SQL/HTTP and UI slices in Verify; combined register/reset/onboarding walkthrough pending. |
+| E2E-02 Governance | governance/governed-runtime Verify, current grants and rollback. |
+| E2E-03 Admin MFA | mfa and governed-runtime Verify; support recovery when all factors lost remains gated. |
+| E2E-04 Partnership | teacher-partnership and teacher-guidance Verify; independent Teacher activation. |
+| E2E-05 Content | studio, UC22, UC23, UC26 and actual Teacher Studio; combined media authoring gate separate. |
+| E2E-06 Learning | UC06/07/09, fresh SQL, real browser, scoring history. |
+| E2E-07 Versioning | UC24/UC27 SQL publication switch and current approval audit. Media clone acceptance pending. |
+| E2E-08 Takedown | text entitlement verified; media takedown/byte deny test added, pending exact gate. |
+| E2E-09 Retention | retention workflow, canonical sense/rights redaction; external source P14 remains open. |
+| E2E-10 Engagement | retention, governed-runtime and committed XP/leaderboard/goal tests; final integrated UI walkthrough pending. |
+| E2E-11 Moderation | teacher-guidance moderation acceptance; private suggestion/content-error exact parity still review. |
+| E2E-12 Analytics | UC25/30/P01 actual Teacher/Admin/SQL/HTTP/Chromium on main; no retrospective policy mutation. |
+| E2E-13 Teacher-guided | teacher-guidance actual consent, scope, progress, transfers, revocation. |
+| E2E-14 Guest to lesson | Partial; landing local demo and uninterrupted four-actor walkthrough need QA. |
+| E2E-15 Module routing | Partial; per-slice real routes, combined Back/refresh/navigation still pending. |
+| E2E-16 Daily Plan | implemented, prior acceptance of actual committed facts; combined UI walkthrough pending. |
+| E2E-17 Curriculum | verified in [UC-X01](ucx01-curriculum.md); pinned curriculum/lesson facts. |
+| E2E-18 Interaction/difficulty | D05 approved direction, non-default capability/variant implementation and acceptance not established. |
+| E2E-19 Vocabulary collections | prior candidate collection and shared save/SRS tests, retention; combined QA pending. |
+| E2E-20 Basic Grammar | verified in [D07](e2e20-basic-grammar.md); mastery extension separate. |
+| E2E-21 Assignments | teacher-guidance actual scoped assignment/revoke/committed status. |
+| E2E-22 Teacher profile | teacher-profiles and teacher-guidance actual approval/public/discovery. |
+| E2E-23 Routes | partial per-slice deep link/negative authorization; combined route matrix pending. |
+| E2E-24 UX | partial real 390/1280px and renderer tests; 768/1440, keyboard/focus/loading/empty/error and reference review not signed off. |
+| E2E-25 Account isolation | governed-runtime, teacher-guidance and retention/leaderboard tests; combined switch/stale request walkthrough pending. |
+
+Evidence links: [main Verify 17/17](https://github.com/lehs-dev/EStudyV3/actions/runs/47471128958), [main publication review acceptance](https://github.com/lehs-dev/EStudyV3/actions/runs/47471129016/job/145519679154), [media scaffold suite](https://github.com/lehs-dev/EStudyV3/actions/runs/47473340893). A green Verify workflow alone is not the E2E-24 UX sign-off or #49 handover.
