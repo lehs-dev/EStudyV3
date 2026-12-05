@@ -969,6 +969,8 @@ def main():
         with m0.run_api(URL,env):
             browser_flow(args.browser_base,data,username,result)
             feedback_acceptance(db,env,args.database,args.browser_base,data,tid,username,result)
+        # Independent fixture host: retain DB and keys, not prior scenario's login rate bucket.
+        with m0.run_api(URL,env):
             course_assignment_acceptance(db,env,args.database,args.browser_base,data,tid,username)
 
 if __name__=="__main__":
