@@ -1,0 +1,32 @@
+name: Scaffold scoring policy migration
+on:
+  push:
+    branches: [scaffold/uc30-p01-f891eb7]
+permissions:
+  contents: read
+jobs:
+  ef-scaffold:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '10.0.x'
+      - run: dotnet restore EStudy.slnx
+      - run: dotnet build EStudy.slnx -c Release --no-restore
+      - run: dotnet test EStudy.slnx -c Release --no-build
+      - run: dotnet tool restore
+      - name: Generate migration with EF CLI
+        run: dotnet ef migrations add AddScoringPolicies --project src/EStudy.Infrastructure --startup-project src/EStudy.Api --context StudyDbContext --configuration Release --no-build
+      - run: dotnet build EStudy.slnx -c Release --no-restore
+      - run: dotnet ef migrations has-pending-model-changes --project src/EStudy.Infrastructure --startup-project src/EStudy.Api --context StudyDbContext --configuration Release --no-build
+      - name: Emit generated migration sources
+        shell: bash
+        run: |
+          set -euo pipefail
+          for f in src/EStudy.Infrastructure/Persistence/Migrations/*_AddScoringPolicies.cs src/EStudy.Infrastructure/Persistence/Migrations/*_AddScoringPolicies.Designer.cs src/EStudy.Infrastructure/Persistence/Migrations/StudyDbContextModelSnapshot.cs; do
+            echo "BEGIN_SCORING:$(basename "$f")"
+            base64 -w 0 "$f" | fold -w 2048
+            echo
+            echo "END_SCORING:$(basename "$f")"
+          done

@@ -13,6 +13,7 @@ import { ReportModerationPage } from './ReportModerationPage';
 import { TeacherCourseScopePage } from './TeacherCourseScopePage';
 import { TeacherAnalyticsPage, TeacherAnalyticsSealPage } from './TeacherAnalyticsPage';
 import { AdminAnalyticsPage } from './AdminAnalyticsPage';
+import { ScoringPoliciesPage, ScoringOverrideForm } from './ScoringPoliciesPage';
 import { GovernancePage } from './GovernancePage';
 import { EngagementModerationPage } from './EngagementModerationPage';
 import { AdminTakedownPage } from './AdminTakedownPage';
@@ -37,7 +38,7 @@ import type { ActivityAnswer } from '../shared/ActivityRenderer';
 import { DraftPreview } from './DraftPreview';
 import type { PreviewTarget } from './DraftPreview';
 import type { Actor, AnswerResult, AssistanceResult, Course, CourseBlock, CourseLesson, CourseSection, CatalogItem, CatalogPage, CoursePreview, Enrollment, Session, SessionActivity, SessionMode } from '../shared/api';
-type Space = 'learn' | 'studio' | 'admin' | 'roles' | 'takedown' | 'teacher-applications' | 'mfa' | 'governance' | 'moderation' | 'teacher' | 'teacher-profile' | 'teacher-discovery' | 'teacher-profile-review' | 'teacher-offerings' | 'teacher-roster' | 'learner-guided' | 'own-reports' | 'report-moderation' | 'teacher-course-scope' | 'teacher-analytics' | 'teacher-analytics-seal' | 'admin-analytics';
+type Space = 'learn' | 'studio' | 'admin' | 'roles' | 'takedown' | 'teacher-applications' | 'mfa' | 'governance' | 'moderation' | 'teacher' | 'teacher-profile' | 'teacher-discovery' | 'teacher-profile-review' | 'teacher-offerings' | 'teacher-roster' | 'learner-guided' | 'own-reports' | 'report-moderation' | 'teacher-course-scope' | 'teacher-analytics' | 'teacher-analytics-seal' | 'admin-analytics' | 'scoring-policies';
 const progressPath = '/learn/progress';
 const vocabularyPath = '/learn/vocabulary';
 const dictionaryPath = '/learn/dictionary';
@@ -144,7 +145,7 @@ function LessonBlocks({ course, lesson, editable, busy, mutate, onPreview }: { c
     </>}
   </>;
 }
-function CourseSections({ course, busy, mutate, onPreview }: { course: Course; busy: boolean; mutate: (path: string, body: object) => void; onPreview?: (target: PreviewTarget) => void }) {
+function CourseSections({ course, busy, mutate, onPreview, scoringAccountId }: { course: Course; busy: boolean; mutate: (path: string, body: object) => void; onPreview?: (target: PreviewTarget) => void; scoringAccountId?: string }) {
   const editable = ['Draft', 'ChangesRequested'].includes(course.status);
   const moveItem = (list: { id: string }[], index: number, delta: number, url: string) => {
     const next = [...list];
@@ -153,11 +154,13 @@ function CourseSections({ course, busy, mutate, onPreview }: { course: Course; b
     mutate(url, { revision: course.revision, ids: next.map(i => i.id) });
   };
   return <>
+    {editable && scoringAccountId && <ScoringOverrideForm key={course.revision} label="Ngưỡng đạt khóa học (%)" value={course.passThresholdOverride} busy={busy} onSave={value => mutate(`/studio/courses/${course.id}/scoring`, {expectedAccountId: scoringAccountId, revision: course.revision, passThreshold: value})} />}
     {(course.sections ?? []).map((s: CourseSection, si: number) => <section key={s.id}>
       <h4>{s.position}. {s.title}{s.isDefault ? ' (mặc định)' : ''}</h4>
       {s.objective && <p className="breakable">{s.objective}</p>}
       <ol>{s.lessons.map((l, li) => <li key={l.id}><strong>{l.title}</strong>
         <LessonBlocks course={course} lesson={l} editable={editable} busy={busy} mutate={mutate} onPreview={onPreview} />
+        {editable && scoringAccountId && <ScoringOverrideForm key={course.revision + ':' + l.id} label="Ngưỡng đạt bài học (%)" value={l.passThresholdOverride} busy={busy} onSave={value => mutate(`/studio/courses/${course.id}/lessons/${l.id}/scoring`, {expectedAccountId: scoringAccountId, revision: course.revision, passThreshold: value})} />}
         {editable && <div className="actions">
           <button type="button" className="secondary" disabled={busy || li === 0} onClick={() => moveItem(s.lessons, li, -1, `/studio/courses/${course.id}/sections/${s.id}/lessons/reorder`)}>Bài lên ↑</button>
           <button type="button" className="secondary" disabled={busy || li === s.lessons.length - 1} onClick={() => moveItem(s.lessons, li, 1, `/studio/courses/${course.id}/sections/${s.id}/lessons/reorder`)}>Bài xuống ↓</button>
@@ -719,6 +722,7 @@ function Workspace() {
       {has('admin.access') && has('teachers.applications.review') && <button className={space === 'teacher-applications' ? 'active' : ''} onClick={() => select('teacher-applications')}>Admin · Hồ sơ Teacher</button>}
       {actorId && !has('admin.access') && <button onClick={() => select('own-reports')}>Báo cáo của tôi</button>}
       {has('admin.access') && has('analytics.read') && <button onClick={() => select('admin-analytics')}>Admin · Thống kê hệ thống</button>}
+      {has('admin.access') && has('system.configure') && <button onClick={() => select('scoring-policies')}>Admin · Chính sách điểm đạt</button>}
       {has('admin.access') && has('teachers.analytics.read') && has('system.configure') && <button onClick={() => select('teacher-analytics-seal')}>Admin · Chốt kỳ Teacher analytics</button>}
       {has('admin.access') && has('teachers.assign') && <button onClick={() => select('teacher-course-scope')}>Admin · Phân công Teacher</button>}
       {has('admin.access') && has('reports.read') && <button onClick={() => select('report-moderation')}>Admin · Báo cáo</button>}
@@ -843,6 +847,7 @@ function Workspace() {
       {space === 'own-reports' && actorId && !has('admin.access') && <OwnReportsPanel key={actorId} accountId={actorId} teacher={isTeacher} />}
       {space === 'teacher-analytics' && isTeacher && actorId && has('teachers.analytics.read') && <TeacherAnalyticsPage key={actorId} accountId={actorId} />}
       {space === 'admin-analytics' && actor && has('admin.access') && has('analytics.read') && <AdminAnalyticsPage key={actor.id} actor={actor} onDenied={refreshActor} />}
+      {space === 'scoring-policies' && actor && has('admin.access') && has('system.configure') && <ScoringPoliciesPage key={actor.id} actor={actor} onDenied={refreshActor} />}
       {space === 'teacher-analytics-seal' && actorId && has('admin.access') && has('teachers.analytics.read') && has('system.configure') && <TeacherAnalyticsSealPage key={actorId} accountId={actorId} />}
       {space === 'teacher-course-scope' && actor && has('admin.access') && has('teachers.assign') && <TeacherCourseScopePage key={actor.id} actor={actor} />}
       {space === 'report-moderation' && actor && has('admin.access') && has('reports.read') && <ReportModerationPage key={actor.id} actor={actor} />}
@@ -860,7 +865,7 @@ function Workspace() {
         <AdminReviewQueue key={actor.id} accountId={actor.id} permissions={actor.permissions}
           refreshKey={adminRefresh} refreshing={busy || loading} onDenied={refreshActor} />}
       {space === 'admin' && (!has('admin.access') || !has('content.review')) && <p role="alert">Bạn không có quyền kiểm duyệt.</p>}
-      {actor && space === 'studio' && has('content.create') && !draftPreview && courses.map(c => <article className="panel" key={c.id}><span className="tag">{c.level} · {statuses[c.status] ?? c.status}{c.versionNumber ? ` · Phiên bản ${c.versionNumber}` : ''}</span><h3>{c.title}</h3>{c.summary && <p className="breakable">{c.summary}</p>}{c.objective && <p className="breakable">Mục tiêu: {c.objective}</p>}{c.topics?.length > 0 && <p>{c.topics.map(t => t.name).join(' · ')}</p>}{c.reviewNote && <p>Lý do trả lại: {c.reviewNote}</p>}<CourseSections course={c} busy={busy || cloning} mutate={mutate} onPreview={setDraftPreview} />
+      {actor && space === 'studio' && has('content.create') && !draftPreview && courses.map(c => <article className="panel" key={c.id}><span className="tag">{c.level} · {statuses[c.status] ?? c.status}{c.versionNumber ? ` · Phiên bản ${c.versionNumber}` : ''}</span><h3>{c.title}</h3>{c.summary && <p className="breakable">{c.summary}</p>}{c.objective && <p className="breakable">Mục tiêu: {c.objective}</p>}{c.topics?.length > 0 && <p>{c.topics.map(t => t.name).join(' · ')}</p>}{c.reviewNote && <p>Lý do trả lại: {c.reviewNote}</p>}<CourseSections course={c} busy={busy || cloning} mutate={mutate} onPreview={setDraftPreview} scoringAccountId={isTeacher && has('content.scoring.configure') ? actor.id : undefined} />
         {c.status === 'Published' && <button type="button" className="secondary" disabled={busy || cloning || loading} onClick={() => void cloneCourse(c)}>Tạo bản nháp từ phiên bản này</button>}
         {space === 'studio' && ['Draft','ChangesRequested'].includes(c.status) && <button className="secondary" disabled={busy || !c.lessons.length} onClick={() => mutate(`/studio/courses/${c.id}/submit`, { revision: c.revision })}>Gửi duyệt</button>}
       </article>)}
