@@ -1460,6 +1460,11 @@ def main():
             admin_analytics_acceptance(db,env,args.database,args.browser_base,data,tid,username)
         with m0.run_api(URL,env):
             scoring_policy_acceptance(db,args.browser_base,data,tid,username)
+        from media_product_acceptance import fixtures, acceptance
+        with tempfile.TemporaryDirectory() as media_dir:
+            entries, media_env=fixtures(media_dir,env)
+            with m0.run_api(URL,media_env):
+                acceptance(db,args.browser_base,data,tid,username,entries)
 
 if __name__=="__main__":
     main()
