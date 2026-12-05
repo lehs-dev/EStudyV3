@@ -1,0 +1,38 @@
+name: TG04 feedback EF scaffold
+on:
+  push:
+    branches: [scaffold/tg04-uc17-4d6ae58]
+permissions:
+  contents: read
+jobs:
+  scaffold:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '10.0.x'
+      - run: dotnet tool restore
+      - run: dotnet build EStudy.slnx -c Release
+      - run: dotnet test EStudy.slnx -c Release --no-build
+      - run: dotnet ef migrations add AddCourseFeedback --project src/EStudy.Infrastructure --startup-project src/EStudy.Api --context StudyDbContext --configuration Release --no-build
+      - name: Emit generated deltas
+        run: |
+          python3 - <<'PY'
+          import pathlib, subprocess, difflib
+          root=pathlib.Path('src/EStudy.Infrastructure/Persistence/Migrations')
+          snapshot=root/'StudyDbContextModelSnapshot.cs'
+          migration,=root.glob('*_AddCourseFeedback.cs')
+          designer=migration.with_name(migration.stem+'.Designer.cs')
+          previous=root/'20261205003752_AddTeacherAssignments.Designer.cs'
+          def delta(a,b): return ''.join(difflib.unified_diff(a.splitlines(keepends=True),b.splitlines(keepends=True),n=3))
+          def emit(n,c):
+              print('GEN-BEGIN '+n)
+              print(c,end='' if c.endswith('\n') else '\n')
+              print('GEN-END '+n)
+          emit(migration.name,migration.read_text())
+          emit(designer.name,delta(previous.read_text(),designer.read_text()))
+          emit(snapshot.name,delta(subprocess.check_output(['git','show','HEAD:'+str(snapshot)]).decode(),snapshot.read_text()))
+          PY
+      - run: dotnet build EStudy.slnx -c Release
+      - run: dotnet ef migrations has-pending-model-changes --project src/EStudy.Infrastructure --startup-project src/EStudy.Api --context StudyDbContext --configuration Release --no-build
