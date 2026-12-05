@@ -2185,6 +2185,34 @@ namespace EStudy.Infrastructure.Persistence.Migrations
                         });
                 });
 
+            modelBuilder.Entity("EStudy.Domain.Media.VideoAttachment", b =>
+                {
+                    b.Property<Guid>("BlockId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<Guid>("CaptionsAssetId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<Guid>("TranscriptAssetId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<Guid>("VideoAssetId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.HasKey("BlockId");
+
+                    b.HasIndex("CaptionsAssetId");
+
+                    b.HasIndex("TranscriptAssetId");
+
+                    b.HasIndex("VideoAssetId");
+
+                    b.ToTable("VideoAttachments", "content", t =>
+                        {
+                            t.HasCheckConstraint("CK_VideoAttachments_Distinct", "[VideoAssetId] <> [CaptionsAssetId] AND [VideoAssetId] <> [TranscriptAssetId] AND [CaptionsAssetId] <> [TranscriptAssetId]");
+                        });
+                });
+
             modelBuilder.Entity("EStudy.Domain.Retention.LearnerVocabulary", b =>
                 {
                     b.Property<Guid>("Id")
@@ -4116,6 +4144,33 @@ namespace EStudy.Infrastructure.Persistence.Migrations
                         .IsRequired();
                 });
 
+            modelBuilder.Entity("EStudy.Domain.Media.VideoAttachment", b =>
+                {
+                    b.HasOne("EStudy.Domain.Content.ContentBlock", null)
+                        .WithOne("Video")
+                        .HasForeignKey("EStudy.Domain.Media.VideoAttachment", "BlockId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("EStudy.Domain.Media.MediaAsset", null)
+                        .WithMany()
+                        .HasForeignKey("CaptionsAssetId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("EStudy.Domain.Media.MediaAsset", null)
+                        .WithMany()
+                        .HasForeignKey("TranscriptAssetId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("EStudy.Domain.Media.MediaAsset", null)
+                        .WithMany()
+                        .HasForeignKey("VideoAssetId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+                });
+
             modelBuilder.Entity("EStudy.Domain.Retention.LearnerVocabulary", b =>
                 {
                     b.HasOne("EStudy.Domain.Retention.VocabularyEntry", null)
@@ -4520,6 +4575,8 @@ namespace EStudy.Infrastructure.Persistence.Migrations
             modelBuilder.Entity("EStudy.Domain.Content.ContentBlock", b =>
                 {
                     b.Navigation("Exercise");
+
+                    b.Navigation("Video");
                 });
 
             modelBuilder.Entity("EStudy.Domain.Content.CourseVersion", b =>
