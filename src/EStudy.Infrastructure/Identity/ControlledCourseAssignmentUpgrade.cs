@@ -13,6 +13,10 @@ internal static class ControlledCourseAssignmentUpgrade
 {
     internal const string Version = "course-assignment/v1";
     internal const string AnalyticsVersion = "uc25/v1";
+    internal const string AdminAnalyticsVersion = "uc30-analytics/v1";
+    internal const string ScoringVersion = "p01-scoring/v1";
+    internal const string ScoringAction = "identity.bootstrap.upgrade.p01.scoring.v1";
+    internal const string AdminAnalyticsAction = "identity.bootstrap.upgrade.uc30.analytics.v1";
     private const string AssignmentAction = "identity.bootstrap.upgrade.course-assignment.v1";
     internal const string AnalyticsAction = "identity.bootstrap.upgrade.uc25.v1";
     internal static async Task RunAsync(IServiceProvider services, string database, string version, string reason, CancellationToken ct)
@@ -21,6 +25,8 @@ internal static class ControlledCourseAssignmentUpgrade
         {
             Version => (AssignmentAction, Permissions.AssignTeachers),
             AnalyticsVersion => (AnalyticsAction, Permissions.ReadTeacherAnalytics),
+            AdminAnalyticsVersion => (AdminAnalyticsAction, Permissions.ReadAnalytics),
+            ScoringVersion => (ScoringAction, Permissions.ConfigureScoring),
             _ => throw Invalid()
         };
         using var scope = services.CreateScope();
@@ -45,6 +51,8 @@ internal static class ControlledCourseAssignmentUpgrade
             original.UnionWith([Permissions.ReadReports, Permissions.AssignReports, Permissions.InvestigateReports, Permissions.ResolveReports, Permissions.DismissReports]);
         if (await audits.AnyAsync(a => a.Action == AssignmentAction, ct)) original.Add(Permissions.AssignTeachers);
         if (await audits.AnyAsync(a => a.Action == AnalyticsAction, ct)) original.Add(Permissions.ReadTeacherAnalytics);
+        if (await audits.AnyAsync(a => a.Action == AdminAnalyticsAction, ct)) original.Add(Permissions.ReadAnalytics);
+        if (await audits.AnyAsync(a => a.Action == ScoringAction, ct)) original.Add(Permissions.ConfigureScoring);
         var normalizer = sp.GetRequiredService<ILookupNormalizer>();
         var role = await db.Roles.SingleOrDefaultAsync(r => r.Id == roleId && r.NormalizedName == normalizer.NormalizeName("ControlledInitialAdministrator"), ct) ?? throw Invalid();
         if (!await db.Set<RoleGovernanceState>().AnyAsync(s => s.RoleId == roleId && s.ArchivedAt == null, ct) ||
@@ -59,6 +67,8 @@ internal static class ControlledCourseAssignmentUpgrade
             grants.Any(g => g.GrantedBy != target) ||
             !original.SetEquals(claims.Select(c => c.ClaimValue!).Concat(grants.Select(g => g.PermissionCode))) ||
             original.Contains(permission)) throw Invalid();
+        if (version == AdminAnalyticsVersion && !await db.Set<AccountGovernanceState>()
+            .AnyAsync(s => s.UserId == target && s.AllLearners, ct)) throw Invalid();
         var now = sp.GetRequiredService<TimeProvider>().GetUtcNow();
         db.Set<GovernedRoleGrant>().Add(new(roleId, permission, target, now));
         role.ConcurrencyStamp = Guid.NewGuid().ToString("D");

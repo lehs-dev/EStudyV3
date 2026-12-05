@@ -27,6 +27,7 @@ public sealed class StudyDbContext(DbContextOptions<StudyDbContext> options)
     protected override void OnModelCreating(ModelBuilder builder)
     {
         base.OnModelCreating(builder);
+        builder.ConfigureScoringPolicies();
         builder.ConfigureIdentityGovernance();
         builder.ConfigureContributorProvenance();
         builder.ConfigureAdminMfa();
@@ -141,7 +142,8 @@ public sealed class StudyDbContext(DbContextOptions<StudyDbContext> options)
         });
         builder.Entity<CourseVersion>(b =>
         {
-            b.ToTable("CourseVersions", "content"); b.HasKey(c => c.Id);
+            b.ToTable("CourseVersions", "content", t => t.HasCheckConstraint("CK_CourseVersions_Threshold", "[PassThresholdOverride] BETWEEN 0 AND 100")); b.HasKey(c => c.Id);
+            b.Property(c => c.PassThresholdOverride).HasPrecision(9, 6);
             b.HasAlternateKey(c => new { c.CourseId, c.Id });
             b.HasOne<CourseVersion>().WithMany().HasForeignKey(c => new { c.CourseId, c.BasedOnVersionId })
                 .HasPrincipalKey(c => new { c.CourseId, c.Id }).OnDelete(DeleteBehavior.Restrict);
@@ -261,7 +263,8 @@ public sealed class StudyDbContext(DbContextOptions<StudyDbContext> options)
         });
         builder.Entity<Lesson>(b =>
         {
-            b.ToTable("Lessons", "content", t => t.HasCheckConstraint("CK_Lessons_Position", "[Position] >= 1")); b.HasKey(l => l.Id); b.Property(l => l.Id).ValueGeneratedNever();
+            b.ToTable("Lessons", "content", t => { t.HasCheckConstraint("CK_Lessons_Position", "[Position] >= 1"); t.HasCheckConstraint("CK_Lessons_Threshold", "[PassThresholdOverride] BETWEEN 0 AND 100"); });
+            b.Property(l => l.PassThresholdOverride).HasPrecision(9, 6); b.HasKey(l => l.Id); b.Property(l => l.Id).ValueGeneratedNever();
             b.Property(l => l.Title).HasMaxLength(160).IsRequired();
             b.HasIndex(nameof(Lesson.SectionId), nameof(Lesson.Position)).IsUnique();
             b.HasIndex("CourseVersionId", nameof(Lesson.LogicalId)).IsUnique().HasFilter("[LogicalId] IS NOT NULL");
@@ -333,6 +336,8 @@ public sealed class StudyDbContext(DbContextOptions<StudyDbContext> options)
                 t.HasCheckConstraint("CK_Sessions_ThresholdSource", "[ThresholdSource] IN ('Global', 'Course', 'Lesson')");
             });
             b.HasKey(s => s.Id);
+            b.Property(s => s.EffectivePassThreshold).HasPrecision(9, 6);
+            b.HasOne<ScoringPolicyVersion>().WithMany().HasForeignKey(s => s.ScorePolicyId).OnDelete(DeleteBehavior.Restrict);
             b.HasAlternateKey(s => new { s.Id, s.CourseVersionId, s.LessonId });
             b.HasAlternateKey(s => new { s.Id, s.EnrollmentId, s.LessonId });
             b.Property(s => s.Id).ValueGeneratedNever();

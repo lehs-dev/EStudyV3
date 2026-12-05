@@ -32,6 +32,7 @@ internal sealed class CourseVersionAccessStore(StudyDbContext db, CoursePublicat
     {
         var pending = db.ChangeTracker.Entries().Where(entry => entry.State is EntityState.Added or EntityState.Modified)
             .Select(entry => entry.Entity).ToArray();
+        var newSessions = db.ChangeTracker.Entries<Session>().Where(e => e.State == EntityState.Added).Select(e => e.Entity).ToArray();
         var sessions = pending.OfType<Session>().ToDictionary(session => session.Id, session => session.CourseVersionId);
         var versionIds = sessions.Values.ToHashSet();
         var requests = pending.OfType<SessionStartRequest>().Select(request => request.SessionId)
@@ -51,6 +52,13 @@ internal sealed class CourseVersionAccessStore(StudyDbContext db, CoursePublicat
             await publications.AcquireAsync(courseId, PublicationLock.Shared, ct);
         if (await db.Set<CourseVersionAccessBlock>().AnyAsync(block => versionIds.Contains(block.CourseVersionId), ct))
             throw CourseVersionAccess.Denied();
+        if (newSessions.Length > 0)
+        {
+            await ScoringPolicyLock.AcquireAsync(db, false, ct);
+            var activeId = await db.Set<ScoringPolicyVersion>().Where(p => p.Status == ScoringPolicyStatus.Active).Select(p => p.Id).SingleAsync(ct);
+            if (newSessions.Any(s => s.ScorePolicyId != activeId))
+                throw new EStudy.Application.Common.UseCaseException(409, "learning.scoring_policy_changed", "Scoring policy changed. Retry session start.");
+        }
         await db.SaveChangesAsync(ct);
         if (transaction is not null) await transaction.CommitAsync(ct);
     }

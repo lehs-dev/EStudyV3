@@ -6,6 +6,10 @@ namespace EStudy.Infrastructure.Persistence;
 
 internal sealed class SessionStore(StudyDbContext db) : ISessionRepository, ISessionQueries
 {
+    public async Task<ScoringPolicyPin> ReadActiveScoringPolicyAsync(CancellationToken ct) =>
+        await db.Set<ScoringPolicyVersion>().AsNoTracking().Where(p => p.Status == ScoringPolicyStatus.Active)
+            .Select(p => new ScoringPolicyPin(p.Id, p.PassThreshold)).SingleAsync(ct);
+
     public Task<Session?> FindOpenAsync(Guid enrollmentId, Guid lessonId, CancellationToken ct) =>
         db.Sessions.Include(s => s.Activities).Include(s => s.AnswerSubmissions).Include(s => s.Assistance).Include(s => s.Completion).AsSingleQuery().SingleOrDefaultAsync(
             s => s.EnrollmentId == enrollmentId && s.LessonId == lessonId && s.EndedAt == null, ct);

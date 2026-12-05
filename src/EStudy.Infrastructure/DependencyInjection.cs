@@ -119,6 +119,8 @@ public static class DependencyInjection
         services.AddScoped<TeacherCourseScopeUseCases>();
         services.AddScoped<ITeacherAnalytics, TeacherAnalyticsStore>();
         services.AddScoped<TeacherAnalyticsUseCases>();
+        services.AddScoped<IAdminAnalytics, AdminAnalyticsStore>();
+        services.AddScoped<IScoringPolicies, ScoringPolicyStore>();
         services.AddScoped<IDraftPreviewReader, DraftPreviewReader>();
         services.AddScoped<DraftPreviewUseCases>();
         services.AddScoped<IAdminReviewQueries, AdminReviewStore>();

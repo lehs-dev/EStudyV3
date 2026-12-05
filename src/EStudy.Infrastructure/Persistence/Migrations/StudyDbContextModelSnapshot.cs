@@ -112,6 +112,10 @@ namespace EStudy.Infrastructure.Persistence.Migrations
                         .HasMaxLength(1000)
                         .HasColumnType("nvarchar(1000)");
 
+                    b.Property<decimal?>("PassThresholdOverride")
+                        .HasPrecision(9, 6)
+                        .HasColumnType("decimal(9,6)");
+
                     b.Property<DateTimeOffset?>("PublishedAt")
                         .HasColumnType("datetimeoffset");
 
@@ -151,7 +155,10 @@ namespace EStudy.Infrastructure.Persistence.Migrations
 
                     b.HasIndex("Status", "PublishedAt");
 
-                    b.ToTable("CourseVersions", "content");
+                    b.ToTable("CourseVersions", "content", t =>
+                        {
+                            t.HasCheckConstraint("CK_CourseVersions_Threshold", "[PassThresholdOverride] BETWEEN 0 AND 100");
+                        });
                 });
 
             modelBuilder.Entity("EStudy.Domain.Content.CourseVersionAccessBlock", b =>
@@ -287,6 +294,10 @@ namespace EStudy.Infrastructure.Persistence.Migrations
                     b.Property<Guid?>("LogicalId")
                         .HasColumnType("uniqueidentifier");
 
+                    b.Property<decimal?>("PassThresholdOverride")
+                        .HasPrecision(9, 6)
+                        .HasColumnType("decimal(9,6)");
+
                     b.Property<int>("Position")
                         .HasColumnType("int");
 
@@ -310,6 +321,8 @@ namespace EStudy.Infrastructure.Persistence.Migrations
                     b.ToTable("Lessons", "content", t =>
                         {
                             t.HasCheckConstraint("CK_Lessons_Position", "[Position] >= 1");
+
+                            t.HasCheckConstraint("CK_Lessons_Threshold", "[PassThresholdOverride] BETWEEN 0 AND 100");
                         });
                 });
 
@@ -1578,6 +1591,74 @@ namespace EStudy.Infrastructure.Persistence.Migrations
                         });
                 });
 
+            modelBuilder.Entity("EStudy.Domain.Learning.ScoringPolicyVersion", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<DateTimeOffset?>("ApprovedAt")
+                        .HasColumnType("datetimeoffset");
+
+                    b.Property<Guid?>("ApprovedBy")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("datetimeoffset");
+
+                    b.Property<Guid?>("CreatedBy")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<DateTimeOffset?>("EffectiveAt")
+                        .HasColumnType("datetimeoffset");
+
+                    b.Property<decimal>("PassThreshold")
+                        .HasPrecision(9, 6)
+                        .HasColumnType("decimal(9,6)");
+
+                    b.Property<string>("PolicyType")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("nvarchar(64)");
+
+                    b.Property<DateTimeOffset?>("RetiredAt")
+                        .HasColumnType("datetimeoffset");
+
+                    b.Property<Guid>("Revision")
+                        .IsConcurrencyToken()
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<int>("SchemaVersion")
+                        .HasColumnType("int");
+
+                    b.Property<string>("Status")
+                        .IsRequired()
+                        .HasMaxLength(16)
+                        .HasColumnType("nvarchar(16)");
+
+                    b.Property<int>("VersionNumber")
+                        .HasColumnType("int");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("PolicyType")
+                        .IsUnique()
+                        .HasFilter("[Status] = 'Active'");
+
+                    b.HasIndex("PolicyType", "VersionNumber")
+                        .IsUnique();
+
+                    b.ToTable("PolicyVersions", "ops", t =>
+                        {
+                            t.HasCheckConstraint("CK_PolicyVersions_Origin", "([VersionNumber] = 1 AND [CreatedBy] IS NULL AND [ApprovedBy] IS NULL AND [PassThreshold] = 80 AND [Status] IN ('Active','Retired')) OR ([VersionNumber] > 1 AND [CreatedBy] IS NOT NULL AND ([Status] = 'Draft' OR [ApprovedBy] IS NOT NULL))");
+
+                            t.HasCheckConstraint("CK_PolicyVersions_Schema", "[PolicyType] = 'GlobalScoringThreshold' AND [SchemaVersion] = 1 AND [VersionNumber] >= 1");
+
+                            t.HasCheckConstraint("CK_PolicyVersions_State", "([Status] = 'Draft' AND [ApprovedAt] IS NULL AND [ApprovedBy] IS NULL AND [EffectiveAt] IS NULL AND [RetiredAt] IS NULL) OR ([Status] = 'Approved' AND [ApprovedAt] >= [CreatedAt] AND [ApprovedAt] IS NOT NULL AND [EffectiveAt] IS NULL AND [RetiredAt] IS NULL) OR ([Status] = 'Active' AND [ApprovedAt] IS NOT NULL AND [EffectiveAt] IS NOT NULL AND [ApprovedAt] >= [CreatedAt] AND [EffectiveAt] >= [ApprovedAt] AND [RetiredAt] IS NULL) OR ([Status] = 'Retired' AND [ApprovedAt] IS NOT NULL AND [EffectiveAt] IS NOT NULL AND [RetiredAt] IS NOT NULL AND [ApprovedAt] >= [CreatedAt] AND [EffectiveAt] >= [ApprovedAt] AND [RetiredAt] >= [EffectiveAt])");
+
+                            t.HasCheckConstraint("CK_PolicyVersions_Threshold", "[PassThreshold] BETWEEN 0 AND 100");
+                        });
+                });
+
             modelBuilder.Entity("EStudy.Domain.Learning.Session", b =>
                 {
                     b.Property<Guid>("Id")
@@ -1597,7 +1678,8 @@ namespace EStudy.Infrastructure.Persistence.Migrations
                         .HasColumnType("int");
 
                     b.Property<decimal>("EffectivePassThreshold")
-                        .HasColumnType("decimal(18,2)");
+                        .HasPrecision(9, 6)
+                        .HasColumnType("decimal(9,6)");
 
                     b.Property<DateTimeOffset?>("EndedAt")
                         .HasColumnType("datetimeoffset");
@@ -1636,6 +1718,9 @@ namespace EStudy.Infrastructure.Persistence.Migrations
                         .IsConcurrencyToken()
                         .HasColumnType("uniqueidentifier");
 
+                    b.Property<Guid?>("ScorePolicyId")
+                        .HasColumnType("uniqueidentifier");
+
                     b.Property<int?>("SnapshotVersion")
                         .HasColumnType("int");
 
@@ -1670,6 +1755,8 @@ namespace EStudy.Infrastructure.Persistence.Migrations
                     b.HasAlternateKey("Id", "CourseVersionId", "LessonId");
 
                     b.HasAlternateKey("Id", "EnrollmentId", "LessonId");
+
+                    b.HasIndex("ScorePolicyId");
 
                     b.HasIndex("CourseVersionId", "LessonId");
 
@@ -3829,6 +3916,11 @@ namespace EStudy.Infrastructure.Persistence.Migrations
 
             modelBuilder.Entity("EStudy.Domain.Learning.Session", b =>
                 {
+                    b.HasOne("EStudy.Domain.Learning.ScoringPolicyVersion", null)
+                        .WithMany()
+                        .HasForeignKey("ScorePolicyId")
+                        .OnDelete(DeleteBehavior.Restrict);
+
                     b.HasOne("EStudy.Domain.Content.Lesson", null)
                         .WithMany()
                         .HasForeignKey("CourseVersionId", "LessonId")

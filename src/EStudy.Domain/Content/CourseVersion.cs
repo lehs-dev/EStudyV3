@@ -30,6 +30,7 @@ public sealed class CourseVersion
     public Guid? ReviewerId { get; private set; }
     public DateTimeOffset? PublishedAt { get; private set; }
     public Guid Revision { get; private set; }
+    public decimal? PassThresholdOverride { get; private set; }
     public IReadOnlyList<Section> Sections => _sections.AsReadOnly();
     // Flat lesson list, kept in sync with the section lists by the methods
     // below: EF maps it (with the CourseVersionId shadow FK) for reads, while
@@ -128,6 +129,7 @@ public sealed class CourseVersion
             Number = number,
             Title = Title,
             Level = Level,
+            PassThresholdOverride = PassThresholdOverride,
             Summary = Summary,
             Objective = Objective,
             Status = PublicationStatus.Draft,
@@ -149,6 +151,7 @@ public sealed class CourseVersion
             foreach (var lesson in section.Lessons.OrderBy(l => l.Position))
             {
                 var newLesson = new Lesson(physicalIds[lesson.Id], newSection.Id, lesson.Title, lesson.Position, lesson.LogicalId);
+                newLesson.SetPassThreshold(lesson.PassThresholdOverride);
                 newSection.AddLesson(newLesson);
                 draft._lessons.Add(newLesson);
                 foreach (var block in lesson.Blocks.OrderBy(b => b.Position))
@@ -413,6 +416,21 @@ public sealed class CourseVersion
         Status = PublicationStatus.Published; PublishedAt = now; Revision = revision;
     }
 
+    public void ConfigurePassThreshold(Guid? lessonId, decimal? threshold, Guid revision)
+    {
+        RequireEditable();
+        CheckRevision(revision);
+        if (threshold.HasValue && !EStudy.Domain.Learning.ScoringPolicyVersion.IsThresholdValid(threshold.Value))
+            throw new DomainException("content.invalid_threshold", "Pass threshold must be 0–100 with at most six decimal places.");
+        if (lessonId is { } id)
+        {
+            var lesson = _lessons.SingleOrDefault(l => l.Id == id) ?? throw new DomainException("content.not_found", "Lesson not found.");
+            lesson.SetPassThreshold(threshold);
+        }
+        else PassThresholdOverride = threshold;
+        Revision = revision;
+    }
+
     private void RequireEditable()
     {
         if (Status is not (PublicationStatus.Draft or PublicationStatus.ChangesRequested))
@@ -518,6 +536,8 @@ public sealed class Lesson
     public string Title { get; private set; } = null!;
     public int Position { get; private set; }
     public IReadOnlyList<ContentBlock> Blocks => _blocks.AsReadOnly();
+    public decimal? PassThresholdOverride { get; private set; }
+    internal void SetPassThreshold(decimal? threshold) => PassThresholdOverride = threshold;
     internal void Rename(string title) => Title = title;
     internal void SetPosition(int position) => Position = position;
     internal void Relocate(Guid sectionId, int position) { SectionId = sectionId; Position = position; }
