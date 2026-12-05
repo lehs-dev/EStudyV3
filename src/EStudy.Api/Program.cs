@@ -496,6 +496,7 @@ TeacherProfileEndpoints.Map(api);
 TeacherGuidanceEndpoints.Map(api);
 CourseFeedbackEndpoints.Map(api);
 TeacherCourseScopeEndpoints.Map(api);
+TeacherAnalyticsEndpoints.Map(api);
 var admin = api.MapGroup("/admin/courses").RequireAuthorization();
 admin.MapGet("/published", async (int? page, HttpContext http, ClaimsPrincipal user, IIdentityAccess identity, CourseTakedownUseCases useCases, IGovernedAdminRead read, CancellationToken ct) =>
 {

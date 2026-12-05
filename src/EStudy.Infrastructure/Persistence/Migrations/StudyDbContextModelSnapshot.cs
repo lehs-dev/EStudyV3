@@ -484,6 +484,40 @@ namespace EStudy.Infrastructure.Persistence.Migrations
                         });
                 });
 
+            modelBuilder.Entity("EStudy.Domain.Content.TeacherAnalyticsSeal", b =>
+                {
+                    b.Property<Guid>("CourseVersionId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<DateTimeOffset>("PeriodStartUtc")
+                        .HasColumnType("datetimeoffset");
+
+                    b.Property<decimal?>("CompletionRatePercent")
+                        .HasPrecision(5, 2)
+                        .HasColumnType("decimal(5,2)");
+
+                    b.Property<decimal?>("ErrorRatePercent")
+                        .HasPrecision(5, 2)
+                        .HasColumnType("decimal(5,2)");
+
+                    b.Property<DateTimeOffset>("SealedAt")
+                        .HasColumnType("datetimeoffset");
+
+                    b.Property<Guid>("SealedBy")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.HasKey("CourseVersionId", "PeriodStartUtc");
+
+                    b.HasIndex("SealedBy");
+
+                    b.ToTable("TeacherAnalyticsSeals", "content", t =>
+                        {
+                            t.HasCheckConstraint("CK_TeacherAnalyticsSeals_ClosedMonth", "DATEPART(TZOFFSET,[PeriodStartUtc])=0 AND DAY([PeriodStartUtc])=1 AND CONVERT(time,[PeriodStartUtc])='00:00:00' AND [SealedAt]>=DATEADD(month,1,[PeriodStartUtc])");
+
+                            t.HasCheckConstraint("CK_TeacherAnalyticsSeals_Rates", "([CompletionRatePercent] IS NULL AND [ErrorRatePercent] IS NULL) OR ([CompletionRatePercent] IS NOT NULL AND [ErrorRatePercent] IS NOT NULL AND [CompletionRatePercent] BETWEEN 0 AND 100 AND [ErrorRatePercent] BETWEEN 0 AND 100)");
+                        });
+                });
+
             modelBuilder.Entity("EStudy.Domain.Content.TeacherCourseScope", b =>
                 {
                     b.Property<Guid>("TeacherId")
@@ -3439,6 +3473,21 @@ namespace EStudy.Infrastructure.Persistence.Migrations
                         .WithMany("Sections")
                         .HasForeignKey("CourseVersionId")
                         .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("EStudy.Domain.Content.TeacherAnalyticsSeal", b =>
+                {
+                    b.HasOne("EStudy.Domain.Content.CourseVersion", null)
+                        .WithMany()
+                        .HasForeignKey("CourseVersionId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("Microsoft.AspNetCore.Identity.IdentityUser<System.Guid>", null)
+                        .WithMany()
+                        .HasForeignKey("SealedBy")
+                        .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired();
                 });
 

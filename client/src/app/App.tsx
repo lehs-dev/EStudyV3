@@ -11,6 +11,7 @@ import { AdminMfaPage } from './AdminMfaPage';
 import { CourseFeedbackPanel, OwnReportsPanel } from './CourseFeedbackPanel';
 import { ReportModerationPage } from './ReportModerationPage';
 import { TeacherCourseScopePage } from './TeacherCourseScopePage';
+import { TeacherAnalyticsPage, TeacherAnalyticsSealPage } from './TeacherAnalyticsPage';
 import { GovernancePage } from './GovernancePage';
 import { EngagementModerationPage } from './EngagementModerationPage';
 import { AdminTakedownPage } from './AdminTakedownPage';
@@ -35,7 +36,7 @@ import type { ActivityAnswer } from '../shared/ActivityRenderer';
 import { DraftPreview } from './DraftPreview';
 import type { PreviewTarget } from './DraftPreview';
 import type { Actor, AnswerResult, AssistanceResult, Course, CourseBlock, CourseLesson, CourseSection, CatalogItem, CatalogPage, CoursePreview, Enrollment, Session, SessionActivity, SessionMode } from '../shared/api';
-type Space = 'learn' | 'studio' | 'admin' | 'roles' | 'takedown' | 'teacher-applications' | 'mfa' | 'governance' | 'moderation' | 'teacher' | 'teacher-profile' | 'teacher-discovery' | 'teacher-profile-review' | 'teacher-offerings' | 'teacher-roster' | 'learner-guided' | 'own-reports' | 'report-moderation' | 'teacher-course-scope';
+type Space = 'learn' | 'studio' | 'admin' | 'roles' | 'takedown' | 'teacher-applications' | 'mfa' | 'governance' | 'moderation' | 'teacher' | 'teacher-profile' | 'teacher-discovery' | 'teacher-profile-review' | 'teacher-offerings' | 'teacher-roster' | 'learner-guided' | 'own-reports' | 'report-moderation' | 'teacher-course-scope' | 'teacher-analytics' | 'teacher-analytics-seal';
 const progressPath = '/learn/progress';
 const vocabularyPath = '/learn/vocabulary';
 const dictionaryPath = '/learn/dictionary';
@@ -672,7 +673,7 @@ function Workspace() {
   const applySearch = (event: FormEvent<HTMLFormElement>) => { event.preventDefault(); setCatalogPage(1); setSearch(searchInput.trim()); };
   const create = (event: FormEvent<HTMLFormElement>) => { event.preventDefault(); const form = new FormData(event.currentTarget); mutate('/studio/courses', { title: form.get('title'), level: form.get('level'), summary: form.get('summary') || null, objective: form.get('objective') || null, topics: selectedTopics }); };
   const select = (s: Space) => {
-    if (isTeacher && s !== 'teacher' && s !== 'studio' && s !== 'teacher-profile' && s !== 'teacher-offerings' && s !== 'teacher-roster') return;
+    if (isTeacher && s !== 'teacher' && s !== 'studio' && s !== 'teacher-profile' && s !== 'teacher-offerings' && s !== 'teacher-roster' && s !== 'teacher-analytics') return;
     if (!showCatalog && s === 'learn') navigateLearning('/');
     setDraftPreview(null); setSpace(s); setSettings(false); setNotice('');
     if (s === 'learn') setBrowseAccount(actorId ?? null);
@@ -689,6 +690,7 @@ function Workspace() {
       {isTeacher && <button className={space === 'teacher' ? 'active' : ''} onClick={() => select('teacher')}>Workspace Teacher</button>}
       {isTeacher && has('teachers.profiles.manage-own') && <button onClick={() => select('teacher-profile')}>Hồ sơ gia sư</button>}
       {isTeacher && has('teachers.offerings.manage-own') && <button onClick={() => select('teacher-offerings')}>Khóa học hướng dẫn</button>}
+      {isTeacher && has('teachers.analytics.read') && <button onClick={() => select('teacher-analytics')}>Thống kê khóa học</button>}
       {isTeacher && has('teachers.relationships.manage-own') && <button onClick={() => select('teacher-roster')}>Học viên hướng dẫn</button>}
       {!isTeacher && <>
       {actorId && profileReady && !has('admin.access') && <button onClick={() => select('learner-guided')}>Khóa học với gia sư</button>}
@@ -715,6 +717,7 @@ function Workspace() {
       {has('admin.access') && has('teachers.profiles.review') && <button onClick={() => select('teacher-profile-review')}>Admin · Duyệt hồ sơ công khai</button>}
       {has('admin.access') && has('teachers.applications.review') && <button className={space === 'teacher-applications' ? 'active' : ''} onClick={() => select('teacher-applications')}>Admin · Hồ sơ Teacher</button>}
       {actorId && !has('admin.access') && <button onClick={() => select('own-reports')}>Báo cáo của tôi</button>}
+      {has('admin.access') && has('teachers.analytics.read') && has('system.configure') && <button onClick={() => select('teacher-analytics-seal')}>Admin · Chốt kỳ Teacher analytics</button>}
       {has('admin.access') && has('teachers.assign') && <button onClick={() => select('teacher-course-scope')}>Admin · Phân công Teacher</button>}
       {has('admin.access') && has('reports.read') && <button onClick={() => select('report-moderation')}>Admin · Báo cáo</button>}
       {has('admin.access') && has('roles.manage') && <button className={space === 'roles' ? 'active' : ''} onClick={() => select('roles')}>Admin · Role và quyền</button>}
@@ -836,6 +839,8 @@ function Workspace() {
       {space === 'moderation' && actor && has('admin.access') && <EngagementModerationPage key={actor.id} actor={actor} onDenied={refreshActor} />}
       {space === 'governance' && actor && has('admin.access') && <GovernancePage key={actor.id} actor={actor} onDenied={refreshActor} />}
       {space === 'own-reports' && actorId && !has('admin.access') && <OwnReportsPanel key={actorId} accountId={actorId} teacher={isTeacher} />}
+      {space === 'teacher-analytics' && isTeacher && actorId && has('teachers.analytics.read') && <TeacherAnalyticsPage key={actorId} accountId={actorId} />}
+      {space === 'teacher-analytics-seal' && actorId && has('admin.access') && has('teachers.analytics.read') && has('system.configure') && <TeacherAnalyticsSealPage key={actorId} accountId={actorId} />}
       {space === 'teacher-course-scope' && actor && has('admin.access') && has('teachers.assign') && <TeacherCourseScopePage key={actor.id} actor={actor} />}
       {space === 'report-moderation' && actor && has('admin.access') && has('reports.read') && <ReportModerationPage key={actor.id} actor={actor} />}
       {space === 'mfa' && actor && has('admin.access') && <AdminMfaPage key={actor.id} accountId={actor.id} />}
