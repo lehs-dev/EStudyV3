@@ -1103,6 +1103,116 @@ def teacher_analytics_acceptance(db,env,database,base,data,tid,username):
     print("PASS UC25 P11 SQL/HTTP/Chromium: actual committed engine outcomes, final attempts, fixed UTC month/version, cohort 4/5, immutable suppression/replay, grant+scope isolation, audit rollback and revoke",flush=True)
 
 
+
+def admin_analytics_acceptance(db,env,database,base,data,tid,username):
+    from datetime import datetime, timedelta
+    from urllib.parse import urlencode
+    from playwright.sync_api import expect,sync_playwright
+    from uc12_dictionary_live import attach_cookies
+    owner_client,owner_login,owner,other,other_login,other_id,_,admin_login,uid,recovery,_=data
+    route="/admin/analytics"
+    guest=m0.Session(URL)
+    guest.request(route,H.UNAUTHORIZED)
+    owner_client.request(route,H.FORBIDDEN)
+    admin=fresh(admin_login)
+    verify(admin,uid,start(admin,uid),recovery[6],"recovery")
+    assert "system.configure" in admin.request("/auth/me")["permissions"]
+    admin.request(route,H.FORBIDDEN)
+    db("ALTER TABLE governance.AuditLogs WITH NOCHECK ADD CONSTRAINT CK_AdminAnalyticsUpgradeTest CHECK (Action <> 'identity.bootstrap.upgrade.uc30.analytics.v1');")
+    try:
+        upgrade(env,database,"uc30-analytics/v1",ok=False)
+        db("IF EXISTS (SELECT 1 FROM [identity].GovernedRoleGrants WHERE PermissionCode='analytics.read') THROW 51000,'Partial admin analytics activation',1;")
+    finally:
+        db("ALTER TABLE governance.AuditLogs DROP CONSTRAINT CK_AdminAnalyticsUpgradeTest;")
+    upgrade(env,database,"uc30-analytics/v1")
+    upgrade(env,database,"uc30-analytics/v1")
+    admin.request(route,H.FORBIDDEN)  # old privileged proof is invalid
+    admin=fresh(admin_login)
+    admin.request(route,H.FORBIDDEN)
+    verify(admin,uid,start(admin,uid),recovery[7],"recovery")
+    assert "analytics.read" in admin.request("/auth/me")["permissions"]
+    teacher=teacher_login(username)
+    teacher.request(route,H.FORBIDDEN)
+    def window(start,end):
+        return route+"?"+urlencode({"from":start,"to":end})
+    beginning="2000-01-02T00:00:00Z"
+    ending="2000-01-04T00:00:00Z"
+    bounded=window(beginning,ending)
+    def result(path,e,s):
+        x=admin.request(path)
+        assert set(x)=={"fromUtc","toUtc","newEnrollments","sessionStarts"}
+        assert x["newEnrollments"]==e and x["sessionStarts"]==s, x
+        return x
+    result(bounded,0,0)
+    for bad in (route+"?preset=7&preset=30",route+"?preset=14",route+"?learnerId="+str(owner),
+                window("2000-01-02T00:00:00","2000-01-03T00:00:00Z"),
+                window("2000-01-02T00:00:00+07:00",ending),
+                window(ending,beginning),window(beginning,beginning),
+                window("2000-01-01T00:00:00Z","2000-04-02T00:00:00Z")):
+        admin.request(bad,H.BAD_REQUEST)
+    path,payload=publish_body(prepare_original(teacher,admin,"Admin committed analytics facts"))
+    version=admin.post(path,payload)
+    # Create only actual committed facts; shift fixture dates, not counts or outcomes.
+    dates=["2000-01-01T23:59:59+00:00","2000-01-02T00:00:00+00:00",
+           "2000-01-03T12:00:00+00:00","2000-01-04T00:00:00+00:00"]
+    for stamp in dates:
+        learner,_,_=register_and_confirm(URL)
+        learner.post("/profile/me",m0.profile_input(learner))
+        e=learner.post("/enrollments",{"courseVersionId":version["id"]})
+        s=start_lesson(learner,e["id"],version)
+        db(f"""UPDATE learning.Enrollments SET EnrolledAt='{stamp}' WHERE Id='{UUID(e["id"])}';
+            UPDATE learning.Sessions SET StartedAt='{stamp}', LastActivityAt='{stamp}', UpdatedAt='{stamp}' WHERE Id='{UUID(s["id"])}';""")
+    result(bounded,2,2)
+    result(window("2000-01-04T00:00:00Z","2000-01-05T00:00:00Z"),1,1)
+    result(window("2000-01-05T00:00:00Z","2000-01-06T00:00:00Z"),0,0)
+    for days in (7,30):
+        x=admin.request(route+"?preset="+str(days))
+        assert set(x)=={"fromUtc","toUtc","newEnrollments","sessionStarts"}
+        a,b=(datetime.fromisoformat(x[k]) for k in ("fromUtc","toUtc"))
+        assert a.utcoffset()==b.utcoffset()==timedelta(0) and b-a==timedelta(days=days)
+        # Independent SQL count oracle at the returned exact server clock bounds.
+        db(f"""IF (SELECT COUNT_BIG(*) FROM learning.Enrollments WHERE EnrolledAt >= '{a.isoformat()}' AND EnrolledAt < '{b.isoformat()}') <> {int(x["newEnrollments"])}
+              THROW 51000,'Enrollment aggregate mismatch',1;
+            IF (SELECT COUNT_BIG(*) FROM learning.Sessions WHERE StartedAt >= '{a.isoformat()}' AND StartedAt < '{b.isoformat()}') <> {int(x["sessionStarts"])}
+              THROW 51000,'Session-start aggregate mismatch',1;""")
+    # Isolated DB authority fixture: test the current scope read even with an otherwise valid proof.
+    db(f"UPDATE [identity].AccountGovernanceStates SET AllLearners=0 WHERE UserId='{UUID(str(uid))}';")
+    try:
+        admin.request(bounded,H.FORBIDDEN)
+    finally:
+        db(f"UPDATE [identity].AccountGovernanceStates SET AllLearners=1 WHERE UserId='{UUID(str(uid))}';")
+    for viewport in (390,1280):
+        with sync_playwright() as playwright:
+            browser=playwright.chromium.launch()
+            ctx=browser.new_context(viewport={"width":viewport,"height":900})
+            attach_cookies(ctx,admin,base)
+            page=ctx.new_page()
+            page.goto(base)
+            page.get_by_role("button",name="Admin · Thống kê hệ thống",exact=True).click()
+            pane=page.get_by_role("region",name="Thống kê hệ thống",exact=True)
+            pane.get_by_role("combobox",name="Khoảng thời gian",exact=True).select_option("custom")
+            pane.get_by_label("Từ UTC (bao gồm)",exact=True).fill("2000-01-02T00:00")
+            pane.get_by_label("Đến UTC (không bao gồm)",exact=True).fill("2000-01-04T00:00")
+            with page.expect_response(lambda response:response.request.method=="GET" and "/api/v1/admin/analytics?" in response.url) as response:
+                pane.get_by_role("button",name="Xem thống kê hệ thống",exact=True).click()
+            assert response.value.ok and "no-store" in response.value.headers.get("cache-control","")
+            expect(pane.get_by_role("region",name="Kết quả tổng hợp").locator("dd")).to_have_text(["2","2"])
+            assert page.evaluate("document.documentElement.scrollWidth <= window.innerWidth + 1")
+            pane.get_by_role("combobox",name="Khoảng thời gian",exact=True).select_option("7")
+            expect(pane.get_by_role("region",name="Kết quả tổng hợp")).to_have_count(0)
+            ctx.close()
+            browser.close()
+    # Exact governed grant, not protected system.configure; retain audit marker.
+    db(f"""DELETE g FROM [identity].GovernedRoleGrants g JOIN dbo.AspNetUserRoles m ON m.RoleId=g.RoleId
+        WHERE m.UserId='{UUID(str(uid))}' AND g.PermissionCode='analytics.read';
+        IF @@ROWCOUNT<>1 THROW 51000,'Expected one explicit analytics grant',1;""")
+    assert "system.configure" in admin.request("/auth/me")["permissions"]
+    admin.request(bounded,H.FORBIDDEN)
+    upgrade(env,database,"uc30-analytics/v1")
+    admin.request(bounded,H.FORBIDDEN)
+    print("PASS UC30 Admin analytics SQL/HTTP/Chromium: committed facts, exact UTC boundaries, no PII, 7/30/custom, scope/MFA/current-grant denial, controlled upgrade rollback and revoke",flush=True)
+
+
 def main():
     parser=argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--sql-container",required=True)
@@ -1173,6 +1283,8 @@ def main():
             course_assignment_acceptance(db,env,args.database,args.browser_base,data,tid,username)
         with m0.run_api(URL,env):
             teacher_analytics_acceptance(db,env,args.database,args.browser_base,data,tid,username)
+        with m0.run_api(URL,env):
+            admin_analytics_acceptance(db,env,args.database,args.browser_base,data,tid,username)
 
 if __name__=="__main__":
     main()
