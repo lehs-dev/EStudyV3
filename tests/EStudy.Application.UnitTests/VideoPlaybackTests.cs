@@ -126,17 +126,15 @@ public sealed class VideoPlaybackTests
         Assert.Null(dto.LanguageCode);
     }
 
-    private sealed class Store : ISessionQueries, IVideoPlaybackSource
+    private sealed class Store : IVideoSessionQueries, IVideoPlaybackSource
     {
         public VideoReadSnapshot? Value { get; init; } = Snapshot();
         public string SessionStatus { get; init; } = "Active";
         public int Reads { get; private set; }
 
-        public Task<SessionDto?> GetAsync(Guid sessionId, Guid userId, CancellationToken ct) =>
-            Task.FromResult<SessionDto?>(sessionId == Session && userId == Learner
-                ? new SessionDto(Session, Enrollment, Version, Lesson, "Lesson", "Instruction",
-                    "Study", SessionStatus, 0, 80m, "Global",
-                    DateTimeOffset.UnixEpoch, DateTimeOffset.UnixEpoch) : null);
+        public Task<VideoSessionPin?> GetAsync(Guid sessionId, Guid userId, CancellationToken ct) =>
+            Task.FromResult<VideoSessionPin?>(sessionId == Session && userId == Learner
+                ? new VideoSessionPin(Session, Enrollment, Version, Lesson, SessionStatus) : null);
 
         public Task<VideoReadSnapshot?> ReadAuthorizedAsync(Guid actorId, Guid enrollmentId,
             Guid courseVersionId, Guid lessonId, Guid blockId, CancellationToken ct)

@@ -27,7 +27,15 @@ public sealed record VideoPlaybackDto(string State, Guid SessionId, Guid BlockId
     string? TranscriptAttribution = null, string? Transcript = null,
     string? VideoUrl = null, string? CaptionsUrl = null);
 
-public sealed class VideoPlaybackUseCase(ISessionQueries sessions, IVideoPlaybackSource source)
+public sealed record VideoSessionPin(Guid Id, Guid EnrollmentId, Guid CourseVersionId, Guid LessonId, string Status);
+
+// A separate narrow media read port avoids restoring the obsolete full-session query.
+public interface IVideoSessionQueries
+{
+    Task<VideoSessionPin?> GetAsync(Guid sessionId, Guid actorId, CancellationToken ct);
+}
+
+public sealed class VideoPlaybackUseCase(IVideoSessionQueries sessions, IVideoPlaybackSource source)
 {
     // Contract only; not registered in DI or exposed as HTTP yet.
     public async Task<VideoPlaybackDto> GetAsync(Actor? actor, Guid sessionId, Guid blockId,
