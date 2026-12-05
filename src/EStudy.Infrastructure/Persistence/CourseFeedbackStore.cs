@@ -221,7 +221,7 @@ internal sealed class CourseFeedbackStore(StudyDbContext db, MfaSessionContext s
         var now = clock.GetUtcNow();
         Domain(() => { report.Apply(decision, actor.UserId, Guid.NewGuid(), now); return true; });
         if (input.Remediation is not null)
-            await RemediateAsync(report, actor, input.Remediation, input.ExpectedTargetRevision!.Value, decision.Reason, now, ct);
+            await RemediateAsync(report, actor, input.Remediation, input.ExpectedTargetRevision!.Value, now, ct);
         MutationReceipts.Add(new(actor.UserId, input.RequestKey, id, hash, report.Revision, now));
         db.Set<GovernanceAuditLog>().Add(new(actor.UserId, "reports." + action.ToString().ToLowerInvariant(), "Report", id, now,
             report.Revision, new { report.CourseId, kind = report.Kind.ToString(), stage = report.Stage.ToString(), report.AssigneeId, requestKey = input.RequestKey }));
@@ -261,7 +261,7 @@ internal sealed class CourseFeedbackStore(StudyDbContext db, MfaSessionContext s
     }
 
     private async Task RemediateAsync(ReportCase report, CurrentGovernanceActor actor, string action, Guid expected,
-        string reason, DateTimeOffset now, CancellationToken ct)
+        DateTimeOffset now, CancellationToken ct)
     {
         var options = await RemediationsAsync(report, actor, ct);
         if (!options.Any(x => x.Action == action)) throw Missing();
@@ -294,7 +294,7 @@ internal sealed class CourseFeedbackStore(StudyDbContext db, MfaSessionContext s
                 // Do not copy private dispute details into a broadly visible
                 // account field. The exact reason is on the assigned case.
                 var suspension = await governance.StageSuspensionAsync(actor, relation.TeacherId, expected, true,
-                    "Resolved guided dispute " + report.Id.ToString("D"), ct);
+                    "Guided dispute moderation decision", ct);
                 next = suspension.Revision;
                 target = relation.TeacherId; type = "Account";
                 break;
