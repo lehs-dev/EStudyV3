@@ -120,7 +120,7 @@ function AddExerciseForm({ course, lesson, busy, mutate }: { course: Course; les
 }
 function LessonBlocks({ course, lesson, editable, busy, mutate, onPreview, mediaAccountId }: { course: Course; lesson: CourseLesson; mediaAccountId?: string; editable: boolean; busy: boolean; mutate: (path: string, body: object) => void; onPreview?: (target: PreviewTarget) => void }) {
   return <>
-    <ol>{(lesson.blocks ?? []).map(b => <li key={b.id}>
+    <ol>{(lesson.blocks ?? []).map(b => <li key={b.id} data-block-id={b.id} data-block-type={b.type}>
       {b.type === 'Instruction' ? <p className="breakable">{String(b.payload?.text ?? '')}</p> : <div>
         <span className="tag">{exerciseLabel(b.exercise?.type ?? '')} · {b.exercise?.maxPoints} điểm{b.exercise?.required ? '' : ' · không bắt buộc'}</span>
         <p className="breakable">{String(b.payload?.prompt ?? '')}</p>

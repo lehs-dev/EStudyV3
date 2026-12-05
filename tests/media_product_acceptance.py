@@ -82,6 +82,7 @@ def acceptance(db, base, data, tid, username, entries):
         "answer": {"correctOptionIds": [option_ids[0]]}, "feedback": None, "hint": None,
         "maxPoints": 1, "required": False})
     assert draft["lessons"][0]["blocks"][0]["id"] == block
+    exercise_id=next(item["id"] for item in draft["lessons"][0]["blocks"] if item["type"]=="Exercise")
     route = "/studio/courses/"+draft["id"]+"/video/"+block
     video_bytes = entries[0][0].read_bytes()
     request_id = str(uuid4())
@@ -138,11 +139,14 @@ def acceptance(db, base, data, tid, username, entries):
         page.goto(base)
         page.get_by_role("button",name="Teacher Studio",exact=True).click()
         pane=page.get_by_role("article").filter(has=page.get_by_role("heading",name=draft["title"],exact=True))
-        # Select the block item, not its enclosing lesson <li> (also contains both texts).
-        instruction=pane.get_by_text("UC26 read-only content.",exact=True).locator("xpath=..")
-        exercise=pane.get_by_text(exercise_prompt,exact=True).locator("xpath=../..")
+        # Resolve the actual API block identities, independent of repeated editor text.
+        instruction=pane.locator(f'[data-block-id="{UUID(block)}"]')
+        exercise=pane.locator(f'[data-block-id="{UUID(exercise_id)}"]')
         expect(instruction).to_have_count(1)
         expect(exercise).to_have_count(1)
+        expect(instruction).to_have_attribute("data-block-type","Instruction")
+        expect(exercise).to_have_attribute("data-block-type","Exercise")
+        expect(exercise.get_by_text(exercise_prompt,exact=True)).to_be_visible()
         expect(exercise.get_by_role("group",name="Video Development")).to_have_count(0)
         form=instruction.get_by_role("group",name="Video Development",exact=True)
         expect(pane.get_by_role("group",name="Video Development",exact=True)).to_have_count(1)
@@ -174,7 +178,6 @@ def acceptance(db, base, data, tid, username, entries):
     video_id,captions_id,transcript_id=asset_ids
     valid_attach={"expectedAccountId":str(tid),"revision":draft["revision"],
         "videoAssetId":video_id,"captionsAssetId":captions_id,"transcriptAssetId":transcript_id}
-    exercise_id=next(item["id"] for item in draft["lessons"][0]["blocks"] if item["type"]=="Exercise")
     teacher.post("/studio/courses/"+draft["id"]+"/video/"+exercise_id,valid_attach,H.CONFLICT)
     teacher.post(route,valid_attach|{"expectedAccountId":str(uuid4())},H.FORBIDDEN)
     teacher.post(route,valid_attach,H.CONFLICT)
