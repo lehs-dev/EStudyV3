@@ -521,8 +521,10 @@ def feedback_acceptance(db, env, database, base, data, tid, username, result):
         assert other.request("/feedback/reports")["total"]==0
     finally:
         db("ALTER TABLE governance.AuditLogs DROP CONSTRAINT CK_ReportIntakeTest;")
-    ordinary=other.post(root+"/report",report_cmd)
-    assert other.post(root+"/report",report_cmd)==ordinary
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        ordinary_replays=list(pool.map(lambda client:client.post(root+"/report",report_cmd),[other,partnership.clone(other)]))
+    assert ordinary_replays[0]==ordinary_replays[1]
+    ordinary=ordinary_replays[0]
     other.post(root+"/report",report_cmd|{"reason":"Conflict changed payload"},H.CONFLICT)
     assert other.request("/feedback/reports")["total"]==1
     # Two real guided relationships from browser_flow; both parties can submit
@@ -532,6 +534,7 @@ def feedback_acceptance(db, env, database, base, data, tid, username, result):
     assert own_rel["courseVersionId"]==version_id and other_rel["courseVersionId"]==version_id
     other.post("/feedback/relationships/"+own_rel["id"]+"/dispute",report_command(other_id,"Foreign relationship"),H.NOT_FOUND)
     owner_dispute=owner_client.post("/feedback/relationships/"+own_rel["id"]+"/dispute",report_command(owner,"Private learner dispute end"))
+    dismiss_case=owner_client.post(root+"/report",report_command(owner,"Review for dismissal"))
     teacher_disputes=[teacher.post("/teacher/feedback/relationships/"+other_rel["id"]+"/dispute",
         report_command(tid,"Private teacher dispute "+action)) for action in ("CloseOffering","HideProfile","SuspendTeacher")]
     assert teacher.request("/teacher/feedback/reports")["total"]==3
@@ -556,7 +559,7 @@ def feedback_acceptance(db, env, database, base, data, tid, username, result):
     admin.request(adminroot,H.FORBIDDEN)
     verify(admin,uid,start(admin,uid),recovery[2],"recovery")
     queue=admin.request(adminroot)
-    expected={ordinary["id"],owner_dispute["id"],*[x["id"] for x in teacher_disputes]}
+    expected={ordinary["id"],owner_dispute["id"],dismiss_case["id"],*[x["id"] for x in teacher_disputes]}
     assert queue["total"]==len(expected) and {x["id"] for x in queue["items"]}==expected
     assert set(queue["items"][0])=={"id","kind","courseId","stage","assignedToMe","revision","createdAt","resolvedAt"}
     admin.request(adminroot+"/"+off_scope["id"],H.NOT_FOUND)
@@ -637,9 +640,15 @@ def feedback_acceptance(db, env, database, base, data, tid, username, result):
         payload=decision_input(case,"Assign",assignee=str(uid))
         invalid=payload|{"requestKey":str(uuid4()),"assigneeId":str(owner)}
         admin.post(route+"/decision",invalid,H.BAD_REQUEST)
-        assigned=admin.post(route+"/decision",payload)
-        assert assigned["stage"]=="Assigned" and admin.post(route+"/decision",payload)==assigned
+        with ThreadPoolExecutor(max_workers=2) as pool:
+            replies=list(pool.map(lambda client:client.post(route+"/decision",payload),[admin,partnership.clone(admin)]))
+        assert replies[0]==replies[1] and replies[0]["stage"]=="Assigned"
+        assigned=replies[0]
         return route,assigned
+    dismiss_route,dismiss_assigned=assign(dismiss_case)
+    dismissed=admin.post(dismiss_route+"/decision",decision_input(dismiss_assigned,"Dismiss",outcome="No policy breach"))
+    assert dismissed["stage"]=="Dismissed"
+    admin.post(dismiss_route+"/decision",decision_input(dismissed,"Resolve",outcome="Terminal must not change"),H.CONFLICT)
     route,assigned=assign(owner_dispute)
     detail=admin.request(route)
     assert detail["reason"]=="Private learner dispute end"
@@ -661,7 +670,7 @@ def feedback_acceptance(db, env, database, base, data, tid, username, result):
     assert relation["status"]=="Revoked" and relation["endReason"]=="moderation_dispute"
     assert any(x["id"]==own_rel["enrollmentId"] for x in owner_client.request("/enrollments"))
     teacher.request(ROSTER+"/"+own_rel["id"]+"/progress",H.NOT_FOUND)
-    assert owner_client.request("/feedback/reports")["items"][0]["stage"]=="Resolved"
+    assert next(x for x in owner_client.request("/feedback/reports")["items"] if x["id"]==owner_dispute["id"])["stage"]=="Resolved"
     for action,case in zip(("CloseOffering","HideProfile","SuspendTeacher"),teacher_disputes):
         route,assigned=assign(case)
         detail=admin.request(route)

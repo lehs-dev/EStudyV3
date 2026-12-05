@@ -118,6 +118,10 @@ export function OwnReportsPanel({ accountId, teacher }: { accountId: string; tea
     void load();
     return () => abort.abort();
   }, [accountId, teacher, page, reload]);
+  useEffect(() => {
+    const refresh = () => { setData(null); setReload(n => n + 1); };
+    window.addEventListener('focus', refresh); return () => window.removeEventListener('focus', refresh);
+  }, []);
   return <section className="panel" aria-label="Báo cáo của tôi"><h2>Báo cáo của tôi</h2>
     <button className="secondary" onClick={() => setReload(x => x + 1)}>Tải lại báo cáo</button>
     {error && <p role="alert">{error}</p>}

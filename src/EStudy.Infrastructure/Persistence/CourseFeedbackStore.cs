@@ -219,12 +219,15 @@ internal sealed class CourseFeedbackStore(StudyDbContext db, MfaSessionContext s
             !await EligibleAsync(decision.AssigneeId!.Value, report, ct)))
             throw new UseCaseException(400, "reports.ineligible_assignee", "Assignee is not eligible for this course.");
         var now = clock.GetUtcNow();
+        var previousStage = report.Stage;
+        var previousRevision = report.Revision;
         Domain(() => { report.Apply(decision, actor.UserId, Guid.NewGuid(), now); return true; });
         if (input.Remediation is not null)
             await RemediateAsync(report, actor, input.Remediation, input.ExpectedTargetRevision!.Value, now, ct);
         MutationReceipts.Add(new(actor.UserId, input.RequestKey, id, hash, report.Revision, now));
         db.Set<GovernanceAuditLog>().Add(new(actor.UserId, "reports." + action.ToString().ToLowerInvariant(), "Report", id, now,
-            report.Revision, new { report.CourseId, kind = report.Kind.ToString(), stage = report.Stage.ToString(), report.AssigneeId, requestKey = input.RequestKey }));
+            report.Revision, new { report.CourseId, kind = report.Kind.ToString(), previousStage = previousStage.ToString(), stage = report.Stage.ToString(),
+                previousRevision, revision = report.Revision, report.AssigneeId, requestKey = input.RequestKey, remediation = input.Remediation }));
         await db.SaveChangesAsync(ct);
         if (input.Remediation == "SuspendTeacher") await authority.RequireLastEligibleAsync(ct);
         await tx.CommitAsync(ct);

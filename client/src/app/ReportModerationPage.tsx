@@ -34,7 +34,7 @@ export function ReportModerationPage({ actor }: { actor: Actor }) {
       try {
         const value = await api<Page>(root + '?page=' + page + (stage ? '&stage=' + stage : ''), undefined, abort.signal);
         const current = await api<Actor>('/auth/me', undefined, abort.signal);
-        if (!abort.signal.aborted && current.id === actor.id && current.permissions.includes('reports.read')) setQueue(value);
+        if (!abort.signal.aborted && current.id === actor.id && current.permissions.includes('admin.access') && current.permissions.slice().sort().join('|') === actor.permissions.slice().sort().join('|')) setQueue(value);
       } catch (e) { if (!abort.signal.aborted) setError(err(e)); }
     }
     void load(); return () => abort.abort();
@@ -47,7 +47,7 @@ export function ReportModerationPage({ actor }: { actor: Actor }) {
       try {
         const value = await api<Detail>(root + '/' + selected, undefined, abort.signal);
         const current = await api<Actor>('/auth/me', undefined, abort.signal);
-        if (!abort.signal.aborted && current.id === actor.id && current.permissions.includes('reports.read') && value.item.id === selected) setDetail(value);
+        if (!abort.signal.aborted && current.id === actor.id && current.permissions.includes('admin.access') && current.permissions.slice().sort().join('|') === actor.permissions.slice().sort().join('|') && value.item.id === selected) setDetail(value);
       } catch (e) { if (!abort.signal.aborted) setError(err(e)); }
     }
     void load(); return () => abort.abort();
@@ -74,7 +74,7 @@ export function ReportModerationPage({ actor }: { actor: Actor }) {
   return <section className="panel" aria-label="Kiểm duyệt báo cáo">
     <h2>Kiểm duyệt báo cáo và tranh chấp</h2><p>Chỉ hồ sơ trong phạm vi được cấp. Thao tác quyết định yêu cầu MFA và xác minh gần đây.</p>
     <label>Trạng thái báo cáo<select value={stage} onChange={e => { setStage(e.target.value); setPage(1); }}><option value="">Tất cả</option>{states.map(s => <option key={s} value={s}>{label[s]}</option>)}</select></label>
-    <button className="secondary" disabled={busy} onClick={() => setReload(x => x + 1)}>Tải lại hàng đợi</button>
+    <button className="secondary" disabled={busy} onClick={() => { setQueue(null); setDetail(null); setSelected(''); setReload(x => x + 1); }}>Tải lại hàng đợi</button>
     {error && <p role="alert">{error}</p>}
     {queue && <><p>{queue.total} hồ sơ</p><ul>{queue.items.map(x => <li key={x.id} className="breakable">{x.kind} · {label[x.stage]} · {x.id}
       <button disabled={busy} onClick={() => setSelected(x.id)}>Mở hồ sơ {x.id.slice(0,8)}</button></li>)}</ul>
