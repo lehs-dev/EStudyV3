@@ -2112,6 +2112,79 @@ namespace EStudy.Infrastructure.Persistence.Migrations
                         });
                 });
 
+            modelBuilder.Entity("EStudy.Domain.Media.MediaAsset", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<string>("Attribution")
+                        .IsRequired()
+                        .HasMaxLength(1000)
+                        .HasColumnType("nvarchar(1000)");
+
+                    b.Property<long>("ByteLength")
+                        .HasColumnType("bigint");
+
+                    b.Property<string>("ContentHash")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .IsUnicode(false)
+                        .HasColumnType("varchar(64)");
+
+                    b.Property<string>("LicenseCode")
+                        .IsRequired()
+                        .HasMaxLength(128)
+                        .HasColumnType("nvarchar(128)");
+
+                    b.Property<string>("LicenseEvidence")
+                        .IsRequired()
+                        .HasMaxLength(1000)
+                        .HasColumnType("nvarchar(1000)");
+
+                    b.Property<string>("MimeType")
+                        .IsRequired()
+                        .HasMaxLength(128)
+                        .HasColumnType("nvarchar(128)");
+
+                    b.Property<string>("ObjectKey")
+                        .IsRequired()
+                        .HasMaxLength(450)
+                        .HasColumnType("nvarchar(450)");
+
+                    b.Property<Guid>("OwnerId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<Guid>("Revision")
+                        .IsConcurrencyToken()
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<DateTimeOffset>("RightsConfirmedAt")
+                        .HasColumnType("datetimeoffset");
+
+                    b.Property<string>("Status")
+                        .IsRequired()
+                        .HasMaxLength(16)
+                        .HasColumnType("nvarchar(16)");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("ObjectKey")
+                        .IsUnique();
+
+                    b.HasIndex("OwnerId");
+
+                    b.ToTable("MediaAssets", "content", t =>
+                        {
+                            t.HasCheckConstraint("CK_MediaAssets_Hash", "LEN([ContentHash]) = 64 AND [ContentHash] COLLATE Latin1_General_100_BIN2 NOT LIKE '%[^0-9a-f]%'");
+
+                            t.HasCheckConstraint("CK_MediaAssets_Length", "[ByteLength] BETWEEN 1 AND 16777216");
+
+                            t.HasCheckConstraint("CK_MediaAssets_Rights", "LEN([LicenseCode])>0 AND LEN([LicenseEvidence])>0 AND LEN([Attribution])>0 AND DATEPART(TZOFFSET,[RightsConfirmedAt])=0");
+
+                            t.HasCheckConstraint("CK_MediaAssets_Status", "[Status] IN ('PendingScan','Ready','Quarantined')");
+                        });
+                });
+
             modelBuilder.Entity("EStudy.Domain.Retention.LearnerVocabulary", b =>
                 {
                     b.Property<Guid>("Id")
@@ -2885,6 +2958,23 @@ namespace EStudy.Infrastructure.Persistence.Migrations
                             t.HasCheckConstraint("CK_LeaderboardModeration_Reason", "LEN(LTRIM(RTRIM([Reason]))) BETWEEN 1 AND 1000");
 
                             t.HasCheckConstraint("CK_LeaderboardModeration_Utc", "DATEPART(TZOFFSET,[OccurredAt])=0");
+                        });
+                });
+
+            modelBuilder.Entity("EStudy.Infrastructure.Persistence.PrivateMediaPayload", b =>
+                {
+                    b.Property<Guid>("AssetId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<byte[]>("Bytes")
+                        .IsRequired()
+                        .HasColumnType("varbinary(max)");
+
+                    b.HasKey("AssetId");
+
+                    b.ToTable("PrivateMediaPayloads", "content", t =>
+                        {
+                            t.HasCheckConstraint("CK_PrivateMediaPayloads_Length", "DATALENGTH([Bytes]) BETWEEN 1 AND 16777216");
                         });
                 });
 
@@ -4017,6 +4107,15 @@ namespace EStudy.Infrastructure.Persistence.Migrations
                         .IsRequired();
                 });
 
+            modelBuilder.Entity("EStudy.Domain.Media.MediaAsset", b =>
+                {
+                    b.HasOne("Microsoft.AspNetCore.Identity.IdentityUser<System.Guid>", null)
+                        .WithMany()
+                        .HasForeignKey("OwnerId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+                });
+
             modelBuilder.Entity("EStudy.Domain.Retention.LearnerVocabulary", b =>
                 {
                     b.HasOne("EStudy.Domain.Retention.VocabularyEntry", null)
@@ -4229,6 +4328,15 @@ namespace EStudy.Infrastructure.Persistence.Migrations
                         .HasForeignKey("LearnerId", "PreviousEventId")
                         .HasPrincipalKey("LearnerId", "Id")
                         .OnDelete(DeleteBehavior.Restrict);
+                });
+
+            modelBuilder.Entity("EStudy.Infrastructure.Persistence.PrivateMediaPayload", b =>
+                {
+                    b.HasOne("EStudy.Domain.Media.MediaAsset", null)
+                        .WithOne()
+                        .HasForeignKey("EStudy.Infrastructure.Persistence.PrivateMediaPayload", "AssetId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
                 });
 
             modelBuilder.Entity("EStudy.Infrastructure.Persistence.ReportModeratorScope", b =>
