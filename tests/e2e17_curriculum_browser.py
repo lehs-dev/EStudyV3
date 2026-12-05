@@ -16,7 +16,7 @@ from ucx04_collections import TICKET, TRAVEL
 
 
 PATHS = "/learn/paths"
-WIDTHS = (390, 1280)
+WIDTHS = (390, 768, 1280)
 
 
 def chapter_path(version, chapter):
@@ -169,6 +169,29 @@ def verify_first_version(page, learner, base, fixture, width, screenshot_dir):
     page.get_by_role("link", name="Trang chủ", exact=True).click()
     expect(page.get_by_text("1/1 bài hoàn thành · Đã từng đạt 1 bài", exact=True)).to_be_visible()
     expect(page.get_by_role("link", name="Mở phiên học", exact=True)).to_have_count(0)
+
+    # Real module-card routes, keyboard activation, history and no new learning writes.
+    before_modules = writes[:]
+    for label, path in (
+        ("Khóa học", "/"), ("Ngữ pháp", "/learn/grammar"),
+        ("Bộ từ vựng", "/learn/vocabulary/collections"), ("Từ điển", "/learn/dictionary"),
+        ("Lộ trình theo CEFR", "/learn/paths"), ("Từ đã lưu", "/learn/vocabulary"),
+        ("Theo dõi tiến độ", "/learn/progress"),
+    ):
+        nav = page.get_by_role("navigation", name="Mô-đun học tập", exact=True)
+        expect(nav.get_by_role("link")).to_have_count(7)
+        link = nav.get_by_role("link", name=label, exact=True)
+        expect(link).to_have_attribute("href", path)
+        link.focus()
+        expect(link).to_be_focused()
+        link.press("Enter")
+        expect(page).to_have_url(base + path)
+        expect(nav).to_have_count(0)
+        check_layout(page, None, "module-route", width)
+        page.go_back()
+        expect(page.get_by_role("heading", name="Trang chủ học tập", exact=True)).to_be_visible()
+    assert writes == before_modules, "Opening module cards must not create learning facts."
+    print(f"PASS Learner Home module navigation {width}px: seven actual routes, keyboard, Back and no learning writes", flush=True)
 
     page.goto(base + chapter_path(version, alternate["chapters"]["first"]))
     expect(page.get_by_role("alert").filter(has_text="Chương này không thuộc phiên bản lộ trình.")).to_be_visible()

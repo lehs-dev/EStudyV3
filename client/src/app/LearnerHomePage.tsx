@@ -19,10 +19,13 @@ type LearnerHome = {
 };
 
 const modules = [
-  { href: '/', label: 'Khóa học' },
-  { href: '/learn/grammar', label: 'Ngữ pháp' },
-  { href: '/learn/vocabulary/collections', label: 'Bộ từ vựng' },
-  { href: '/learn/dictionary', label: 'Từ điển' },
+  { href: '/', label: 'Khóa học', detail: 'Khám phá học liệu đã xuất bản, theo trình độ và chủ đề.' },
+  { href: '/learn/grammar', label: 'Ngữ pháp', detail: 'Chọn bài ngữ pháp theo chủ đề và luyện tập.' },
+  { href: '/learn/vocabulary/collections', label: 'Bộ từ vựng', detail: 'Học theo bộ và nhóm từ đã xuất bản.' },
+  { href: '/learn/dictionary', label: 'Từ điển', detail: 'Tra nghĩa và lưu từ vào kho cá nhân.' },
+  { href: '/learn/paths', label: 'Lộ trình theo CEFR', detail: 'Chọn hoặc tiếp tục lộ trình đã ghim.' },
+  { href: '/learn/vocabulary', label: 'Từ đã lưu', detail: 'Xem kho từ và ôn tập theo lịch.' },
+  { href: '/learn/progress', label: 'Theo dõi tiến độ', detail: 'Xem kết quả học tập đã ghi nhận.' },
 ] as const;
 
 export function LearnerHomePage({ accountId, profile, refreshKey, route, onStartLesson, onEnrollCourse, onNavigate, onUnauthorized }: {
@@ -90,7 +93,10 @@ export function LearnerHomePage({ accountId, profile, refreshKey, route, onStart
     </div>
     <h2>Hôm nay học gì?</h2>
     <nav className="home-modules" aria-label="Mô-đun học tập">
-      {modules.map(module => <LearningLink key={module.href} href={module.href} onNavigate={onNavigate}>{module.label}</LearningLink>)}
+      {modules.map(module => <article className="home-module-card" key={module.href}>
+        <LearningLink href={module.href} onNavigate={onNavigate}>{module.label}</LearningLink>
+        <p>{module.detail}</p>
+      </article>)}
     </nav>
     {error && <div className="panel">
       <p role="alert">Không tải được dữ liệu học tập.</p>

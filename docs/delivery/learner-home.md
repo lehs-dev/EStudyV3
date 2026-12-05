@@ -11,3 +11,7 @@ Tổng XP đọc committed ledger của Learner. Active time, Daily Goal và str
 - `tests/uc07_submit.py` qua Mailpit, onboarding, Home và vào Catalog để học.
 - `tests/e2e17_curriculum.py` kiểm Home theo owner, quyền, số từ đến hạn, link đến phiên đang học, lộ trình ghim và số bài hoàn thành trước/sau khi học. Ca Chromium chạy 390 và 1280 px trên API thật.
 - `tests/uc03_browser.py` kiểm onboarding, Home và chuyển tài khoản trên Chromium với API mô phỏng.
+
+## Product UX module cards (candidate)
+
+Bổ sung mô tả tác vụ và ba thẻ Lộ trình theo CEFR, Từ đã lưu, Theo dõi tiến độ; giữ các route hiện hữu và Daily Plan/summary API. Không tạo số liệu hoặc ghi dữ liệu khi mở thẻ. E2E-17 mở cả bảy tuyến bằng bàn phím, quay lại Home và kiểm tra không phát sinh learning writes ở 390/768/1280 px. Chỉ đánh dấu verified sau exact-head CI.

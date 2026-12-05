@@ -93,11 +93,13 @@ body:has(.auth-dialog[open]){overflow:hidden}
 
 .learner-home a{color:#315e50;text-underline-offset:3px}
 .home-modules,.home-work{display:grid;gap:12px;grid-template-columns:repeat(auto-fit,minmax(min(100%,11rem),1fr))}
-.home-modules{grid-template-columns:repeat(auto-fit,minmax(min(100%,9rem),1fr));margin-bottom:18px}
-.home-modules a{padding:16px;border-radius:12px;background:#e1e9ed;border:1px solid #cddadf;font-weight:700}
-.home-modules a:nth-child(2){background:#f1e0ce;border-color:#e1cdb6}
-.home-modules a:nth-child(3){background:#e9e1ef;border-color:#dfd1e6}
-.home-modules a:nth-child(4){background:#f0e9ce;border-color:#e6d4ab}
+.home-modules{grid-template-columns:repeat(auto-fit,minmax(min(100%,13rem),1fr));margin-bottom:18px}
+.home-module-card{min-width:0;display:flex;flex-direction:column;gap:6px;padding:16px;border-radius:12px;background:#fffdf8;border:1px solid #cddadf}
+.home-module-card a{display:flex;align-items:center;min-height:44px;color:#315e50;font-weight:750;overflow-wrap:anywhere}
+.home-module-card p{margin:0;font-size:.9rem;color:#52645b}
+.home-module-card:nth-child(3n+1){border-top:4px solid #779b8e}
+.home-module-card:nth-child(3n+2){border-top:4px solid #c6a06c}
+.home-module-card:nth-child(3n){border-top:4px solid #9b8eaf}
 .home-work h2,.learner-home .panel h2{margin-top:0;font-size:1.1rem}
 .home-work{margin-bottom:16px}
 .home-work .panel{margin:0}
