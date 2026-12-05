@@ -124,12 +124,12 @@ function LessonBlocks({ course, lesson, editable, busy, mutate, onPreview, media
       {b.type === 'Instruction' ? <p className="breakable">{String(b.payload?.text ?? '')}</p> : <div>
         <span className="tag">{exerciseLabel(b.exercise?.type ?? '')} · {b.exercise?.maxPoints} điểm{b.exercise?.required ? '' : ' · không bắt buộc'}</span>
         <p className="breakable">{String(b.payload?.prompt ?? '')}</p>
-        {Array.isArray(b.payload?.options) && <ol>{b.payload.options.map((o: { id: string; text: string }) => <li key={o.id}>{o.text}{b.exercise && Array.isArray(b.exercise.answer?.correctOptionIds) && b.exercise.answer.correctOptionIds.includes(o.id) ? ' ✓' : ''}{b.type === 'Instruction' && b.payload?.hasVideo && <p role="status">Đã gắn video có phụ đề và bản chép lời.</p>}
-      {editable && mediaAccountId && b.type === 'Instruction' && !b.payload?.hasVideo && <StudioMediaForm key={mediaAccountId + ':' + course.revision + ':' + b.id} accountId={mediaAccountId} versionId={course.id} revision={course.revision} blockId={b.id} busy={busy} onAttach={mutate} />}
-    </li>)}</ol>}
+        {Array.isArray(b.payload?.options) && <ol>{b.payload.options.map((o: { id: string; text: string }) => <li key={o.id}>{o.text}{b.exercise && Array.isArray(b.exercise.answer?.correctOptionIds) && b.exercise.answer.correctOptionIds.includes(o.id) ? ' ✓' : ''}</li>)}</ol>}
         {b.exercise && <p className="muted">Đáp án (chỉ creator thấy): {b.exercise.type === 'mcq' ? (Array.isArray(b.payload?.options) ? b.payload.options.filter((o: { id: string }) => b.exercise!.answer?.correctOptionIds?.includes(o.id)).map((o: { text: string }) => o.text).join(', ') : '') : b.exercise.type === 'fill-blank' ? (b.exercise.answer?.acceptedAnswers ?? []).map((a: string[]) => a.join(' / ')).join(' | ') : b.exercise.answer?.expected ?? ''}</p>}
         {b.exercise?.feedback && <p className="muted">Phản hồi: {b.exercise.feedback}</p>}
       </div>}
+      {b.type === 'Instruction' && b.payload?.hasVideo && <p role="status">Đã gắn video có phụ đề và bản chép lời.</p>}
+      {editable && mediaAccountId && b.type === 'Instruction' && !b.payload?.hasVideo && <StudioMediaForm key={mediaAccountId + ':' + course.revision + ':' + b.id} accountId={mediaAccountId} versionId={course.id} revision={course.revision} blockId={b.id} busy={busy} onAttach={mutate} />}
     </li>)}</ol>
     {editable && onPreview && <button type="button" className="secondary" disabled={busy} onClick={() => onPreview({ courseId: course.id, lessonId: lesson.id, revision: course.revision })}>Xem trước như learner</button>}
     {editable && <>
