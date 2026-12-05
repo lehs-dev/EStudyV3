@@ -161,11 +161,60 @@ def verify_http(db, data, tid, username):
     guest.request(progress_path,H.UNAUTHORIZED)
     assert teacher.request(progress_path+"?page=2")["lessons"]["items"]==[]
     assert not progress()["completed"] and progress()["activeSeconds"]==0
+    # TG05 uses the actual active relationship, pinned lesson and committed learning facts.
+    relation = next(x for x in teacher.request(ROSTER)["items"] if x["id"] == owner_receipt["relationshipId"])
+    assign_path = ROSTER + "/" + relation["id"] + "/assignments"
+    own_assign_path = RELATIONS + "/" + relation["id"] + "/assignments"
+    command_assign = {"expectedAccountId":tid,"expectedRelationshipRevision":relation["revision"],
+        "requestId":str(uuid4()),"lessonId":course["lessons"][0]["id"],"instructions":"First guided exercise",
+        "dueAt":"2000-01-01T00:00:00Z","requirePass":True}
+    foreign.request(assign_path,H.NOT_FOUND)
+    foreign.post(assign_path,command_assign|{"expectedAccountId":foreign_id},H.NOT_FOUND)
+    other.request(own_assign_path,H.NOT_FOUND)
+    owner_client.request(assign_path,H.FORBIDDEN)
+    guest.request(assign_path,H.UNAUTHORIZED)
+    teacher.post(assign_path,command_assign|{"expectedRelationshipRevision":str(uuid4())},H.CONFLICT)
+    teacher.post(assign_path,command_assign|{"lessonId":str(uuid4())},H.NOT_FOUND)
+    db("ALTER TABLE governance.AuditLogs WITH NOCHECK ADD CONSTRAINT CK_AssignmentAuditTest CHECK (Action <> 'teachers.assignment.create');")
+    try:
+        teacher.post(assign_path,command_assign,H.INTERNAL_SERVER_ERROR)
+        assert owner_client.request(own_assign_path)["total"]==0
+    finally:
+        db("ALTER TABLE governance.AuditLogs DROP CONSTRAINT CK_AssignmentAuditTest;")
+    assignment=teacher.post(assign_path,command_assign)
+    assert assignment["status"]=="Overdue" and assignment["completionSessionId"] is None
+    assert teacher.post(assign_path,command_assign)==assignment
+    teacher.post(assign_path,command_assign|{"instructions":"Conflicting replay"},H.CONFLICT)
+    teacher.post(assign_path,command_assign|{"requestId":str(uuid4())},H.CONFLICT)
+    cancel={"expectedAccountId":tid,"expectedRevision":assignment["revision"],"text":"Replace instructions"}
+    cancelled=teacher.post(assign_path+"/"+assignment["id"]+"/cancel",cancel)
+    assert cancelled["status"]=="Cancelled"
+    teacher.post(assign_path+"/"+assignment["id"]+"/cancel",cancel,H.CONFLICT)
+    new_command=command_assign|{"requestId":str(uuid4()),"instructions":"Practice the target sentence",
+        "previousAssignmentId":cancelled["id"],"expectedPreviousRevision":cancelled["revision"]}
+    # Two independent authenticated clients must receive the same committed receipt.
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        assigned=list(pool.map(lambda client:client.post(assign_path,new_command),[teacher,teacher_login(username)]))
+    assert assigned[0]==assigned[1]
+    assignment=assigned[0]
+    assert assignment["previousAssignmentId"]==cancelled["id"]
+    def own_assignment():
+        return next(x for x in owner_client.request(own_assign_path)["items"] if x["id"]==assignment["id"])
+    assert own_assignment()["status"]=="Overdue" and owner_client.request(own_assign_path)["total"]==2
     # Complete a pre-consent session after join: all its facts must remain private.
     complete_lesson(owner_client, owner_client.request("/sessions/"+old_session["id"]), "Typed answer version 1.", 1)
     hidden=progress()
     assert not hidden["completed"] and hidden["passed"] is None and hidden["bestScorePercent"] is None
     assert hidden["lastStudiedAt"] is None and hidden["activeSeconds"]==0
+    assert own_assignment()["status"]=="Overdue" and own_assignment()["completionSessionId"] is None
+    initial=owner_client.request("/daily-plan")
+    plan=owner_client.post("/daily-plan/materialize",{"expectedAccountId":str(owner),"expectedDate":initial["date"],
+        "requestId":str(uuid4()),"expectedRevision":None})["plan"]
+    task=next(t for t in plan["tasks"] if t["target"]["kind"]=="Assignment")
+    assert task["target"]["targetId"]==assignment["id"] and task["status"]=="Pending"
+    launch_path=f"/daily-plan/{plan['id']}/tasks/{task['id']}"
+    assert owner_client.request(launch_path)["target"]["targetId"]==assignment["id"]
+    other.request(launch_path,H.NOT_FOUND)
     # Same actual enrollment, new session after consent. No client-supplied
     # duration: compare projected seconds to committed observed SQL intervals.
     scoped=owner_client.post("/sessions", {"enrollmentId":self_enrollment["id"],"lessonId":course["lessons"][0]["id"],
@@ -193,6 +242,21 @@ def verify_http(db, data, tid, username):
           THROW 51000,'Scoped seconds do not match committed observations',1;
     """)
     assert progress()==visible
+    completed=own_assignment()
+    assert completed["status"]=="Late" and completed["completionSessionId"]==scoped["id"]
+    teacher_view=next(x for x in teacher.request(assign_path)["items"] if x["id"]==assignment["id"])
+    assert teacher_view["status"]=="Late" and teacher_view["completionSessionId"] is None
+    xp=owner_client.request("/learner-home")["totalXp"]
+    feedback={"expectedAccountId":tid,"expectedRevision":teacher_view["revision"],"text":"Well done; review pronunciation."}
+    reviewed=teacher.post(assign_path+"/"+assignment["id"]+"/feedback",feedback)
+    assert reviewed["feedback"]==feedback["text"] and own_assignment()["feedback"]==feedback["text"]
+    teacher.post(assign_path+"/"+assignment["id"]+"/feedback",feedback,H.CONFLICT)
+    teacher.post(assign_path+"/"+assignment["id"]+"/cancel",feedback|{"expectedRevision":reviewed["revision"]},H.CONFLICT)
+    projected=next(t for t in owner_client.request("/daily-plan")["plan"]["tasks"] if t["id"]==task["id"])
+    assert projected["status"]=="Completed" and projected["completionFactId"]==scoped["id"]
+    owner_client.request(launch_path,H.NOT_FOUND)
+    assert owner_client.request("/learner-home")["totalXp"]==xp
+    print("PASS E2E-21 TG05 SQL/HTTP: actual assignment, deadline, rollback, concurrent replay, cancellation/reissue, pre-assignment isolation, committed completion, feedback, planner and unchanged XP",flush=True)
     print("PASS E2E-13 scoped facts: real pre-consent session completion excluded, new session completion/pass/score/time, exact allowlist and foreign denial",flush=True)
     foreign.post(OFFERINGS+"/"+offering["id"],offering_input(foreign_id,course,offering),H.NOT_FOUND)
     foreign.post(ROSTER+"/"+receipt["relationshipId"]+"/end",{"expectedAccountId":foreign_id,"expectedRevision":receipt["relationshipId"],"reason":"Foreign"},H.NOT_FOUND)
@@ -212,6 +276,8 @@ def verify_http(db, data, tid, username):
     ended2 = teacher.post(ROSTER+"/"+target["id"]+"/end",{"expectedAccountId":tid,"expectedRevision":target["revision"],"reason":"End guidance"})
     assert ended2["status"]=="TeacherEnded" and teacher.request(ROSTER)["total"]==0
     teacher.request(progress_path,H.NOT_FOUND)
+    teacher.request(assign_path,H.NOT_FOUND)
+    assert own_assignment()["status"]=="Late" and own_assignment()["feedback"]==feedback["text"]
     # Explicit end followed by fresh consent may reuse the same pinned Enrollment.
     offering = teacher.post(OFFERINGS+"/"+offering["id"],offering_input(tid,course,offering,capacity=None))
     public = public_offer(guest,profile,offering)
@@ -219,7 +285,13 @@ def verify_http(db, data, tid, username):
     assert rejoined["relationshipId"]!=owner_receipt["relationshipId"] and rejoined["enrollmentId"]==self_enrollment["id"]
     assert not teacher.request(ROSTER+"/"+rejoined["relationshipId"]+"/progress")["lessons"]["items"][0]["completed"]
     row = next(x for x in owner_client.request(RELATIONS)["items"] if x["id"]==rejoined["relationshipId"])
+    new_path=ROSTER+"/"+row["id"]+"/assignments"
+    pending=teacher.post(new_path,command_assign|{"requestId":str(uuid4()),"expectedRelationshipRevision":row["revision"]})
+    assert pending["status"]=="Overdue"
     owner_client.post(RELATIONS+"/"+row["id"]+"/end",{"expectedAccountId":str(owner),"expectedRevision":row["revision"]})
+    teacher.request(new_path,H.NOT_FOUND)
+    history=owner_client.request(RELATIONS+"/"+row["id"]+"/assignments")["items"]
+    assert len(history)==1 and history[0]["status"]=="Unavailable" and history[0]["available"] is False
     # Logical offering follows publication, not a cloned Teacher-specific course.
     offering = teacher.post(OFFERINGS+"/"+offering["id"],offering_input(tid,course,offering,capacity=None))
     public = public_offer(guest,profile,offering)
@@ -354,7 +426,37 @@ def browser_flow(base,data,username,result):
         assert set(loaded.value.json())=={"relationshipId","alias","courseTitle","lessons"}
         page.get_by_role("button",name="Tải lại quan hệ",exact=True).click()
         expect(panel).to_have_count(0)
+        first=page.locator("article").filter(has_text="Browser learner 390")
+        first.get_by_role("button",name="Quản lý bài giao",exact=True).click()
+        assignments=page.get_by_role("region",name="Quản lý bài giao")
+        assignments.get_by_label("Hướng dẫn bài giao").fill("Browser assignment notice 390")
+        with page.expect_response(lambda r:r.request.method=="POST" and r.url.endswith("/assignments")) as made:
+            assignments.get_by_role("button",name="Giao bài",exact=True).click()
+        assert made.value.ok
+        expect(assignments.get_by_text("Browser assignment notice 390",exact=True)).to_be_visible()
+        assert page.evaluate("document.documentElement.scrollWidth <= window.innerWidth + 1")
+        second=page.locator("article").filter(has_text="Browser learner 1280")
+        second.get_by_role("button",name="Quản lý bài giao",exact=True).click()
+        assignments=second.get_by_role("region",name="Quản lý bài giao")
+        assignments.get_by_label("Hướng dẫn bài giao").fill("Browser assignment notice 1280")
+        with page.expect_response(lambda r:r.request.method=="POST" and r.url.endswith("/assignments")) as made:
+            assignments.get_by_role("button",name="Giao bài",exact=True).click()
+        assert made.value.ok
         page.close()
+        for width,login,uid in [(390,owner_login,owner),(1280,other_login,other_id)]:
+            page=browser.new_page(base_url=base,viewport={"width":width,"height":900})
+            page.goto(base)
+            browser_login(page,login,uid,expect)
+            page.get_by_role("button",name="Khóa học với gia sư",exact=True).click()
+            active=page.locator("article").filter(has_text="· Active")
+            notice=active.get_by_role("region",name="Thông báo bài được giao")
+            expect(notice.get_by_text("Browser assignment notice "+str(width),exact=True)).to_be_visible()
+            with page.expect_response(lambda r:r.request.method=="POST" and r.url.endswith("/api/v1/sessions")) as launched:
+                notice.get_by_role("button",name="Học bài được giao",exact=True).click()
+            assert launched.value.ok
+            assert page.evaluate("document.documentElement.scrollWidth <= window.innerWidth + 1")
+            page.close()
+            print(f"PASS TG05 Chromium {width}px own notice and shared learning launch",flush=True)
         print("PASS E2E-13 Chromium scoped progress and stale detail clear",flush=True)
         browser.close()
     print("PASS TG02 Chromium actual Teacher offerings and roster",flush=True)
@@ -409,8 +511,15 @@ def main():
             db("ALTER TABLE governance.AuditLogs DROP CONSTRAINT CK_ProgressUpgradeTest;")
         upgrade(env,args.database,"tg03/v1")
         upgrade(env,args.database,"tg03/v1")
+        db("ALTER TABLE governance.AuditLogs WITH NOCHECK ADD CONSTRAINT CK_AssignmentUpgradeTest CHECK (Action <> 'identity.bootstrap.upgrade.tg05.v1');")
+        try:
+            upgrade(env,args.database,"tg05/v1",ok=False)
+            db("IF EXISTS (SELECT 1 FROM [identity].GovernedRoleGrants WHERE PermissionCode='teachers.assignments.manage-scoped') THROW 51000,'Partial assignment grant upgrade',1;")
+        finally:
+            db("ALTER TABLE governance.AuditLogs DROP CONSTRAINT CK_AssignmentUpgradeTest;")
         upgrade(env,args.database,"tg05/v1")
         upgrade(env,args.database,"tg05/v1")
+        db("IF (SELECT COUNT(*) FROM governance.AuditLogs WHERE Action='identity.bootstrap.upgrade.tg05.v1')<>1 THROW 51000,'Assignment upgrade repeated mutation',1;")
         db("IF (SELECT COUNT(*) FROM governance.AuditLogs WHERE Action='identity.bootstrap.upgrade.tg03.v1')<>1 THROW 51000,'Progress upgrade repeated mutation',1;")
         db("IF (SELECT COUNT(*) FROM governance.AuditLogs WHERE Action='identity.bootstrap.upgrade.tg02.v1')<>1 THROW 51000,'Upgrade repeated mutation',1;")
         with m0.run_api(URL,env):
