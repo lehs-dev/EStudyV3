@@ -240,3 +240,5 @@ D1–D3 actual acceptance on `dd32b5152590356f08e043038ff318c037bc2589`: [SQL/HT
 - Scope scaffold `f862d427`: Verify 16/17; teacher-guidance reached new acceptance but login hit existing HTTP 429 after TG04. Separate host lifecycle for new scenario, same populated SQL DB and data-protection keys; no rate-limit or assertion changes. Exact new-head gate pending.
 
 - UC25 scaffold begins from `2097ed2`: reused PR #35 fixed-cohort contract, tests and SQL oracle; wired current Teacher grant + owner/analytics scope and closed-month immutable seal, paired suppression, rates-only DTO (no exact small counts), explicit audited MFA+step-up seal. Independent `uc25/v1` activation grants only controlled initial administrator delegation authority; no default Teacher grants. Migration, UI, actual acceptance and exact gate not yet verified.
+
+- UC25 mounted Teacher closed-month analytics and privileged seal UI (explicit confirmation); temporary branch-only EF scaffold workflow requests actual generated migration and unit tests. No PR promotion until actual HTTP/SQL/Chromium acceptance.
