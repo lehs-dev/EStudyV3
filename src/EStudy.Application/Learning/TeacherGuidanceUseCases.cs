@@ -7,7 +7,9 @@ public sealed record OfferingView(Guid Id, Guid CourseId, string Title, string L
     int ActiveRelationships, Guid? ActiveVersionId);
 public sealed record PublicOffering(Guid Id, Guid ProfileId, string Title, string Level, Guid CourseVersionId, Guid Revision, bool HasSeat);
 public sealed record GuidedJoinInput(Guid ExpectedAccountId, Guid ExpectedCourseVersionId, Guid ExpectedOfferingRevision,
-    Guid RequestId, bool Consent, string? SharingPolicyVersion, string? Alias);
+    Guid RequestId, bool Consent, string? SharingPolicyVersion, string? Alias,
+    Guid? PreviousRelationshipId = null, Guid? ExpectedPreviousRevision = null);
+public sealed record TransferChoice(Guid Id, string TeacherName, string CourseTitle, Guid CourseVersionId, Guid Revision, bool HasSeat);
 public sealed record GuidedJoinReceipt(Guid RelationshipId, Guid EnrollmentId, Guid CourseVersionId);
 public sealed record GuidedRelationshipView(Guid Id, Guid EnrollmentId, Guid CourseVersionId, string CourseTitle, string TeacherName,
     string Alias, string SharingPolicyVersion, DateTimeOffset ActivatedAt, Guid Revision, string Status, DateTimeOffset? EndedAt,
@@ -32,6 +34,7 @@ public interface ITeacherGuidance
     Task<GuidedPage<OfferingView>> OwnOfferingsAsync(int page, CancellationToken ct);
     Task<OfferingView> SaveOfferingAsync(Guid? id, OfferingInput input, CancellationToken ct);
     Task<GuidedPage<PublicOffering>> PublicOfferingsAsync(Guid profileId, int page, CancellationToken ct);
+    Task<GuidedPage<TransferChoice>> TransferChoicesAsync(Guid relationshipId, int page, CancellationToken ct);
     Task<GuidedJoinReceipt> JoinAsync(Guid offeringId, GuidedJoinInput input, CancellationToken ct);
     Task<GuidedPage<GuidedRelationshipView>> LearnerRelationshipsAsync(int page, CancellationToken ct);
     Task<GuidedPage<GuidedRelationshipView>> TeacherRelationshipsAsync(int page, CancellationToken ct);
@@ -53,10 +56,13 @@ public sealed class TeacherGuidanceUseCases(ITeacherGuidance store)
     }
     public Task<GuidedPage<PublicOffering>> PublicOfferingsAsync(Guid profileId, int page, CancellationToken ct) =>
         store.PublicOfferingsAsync(profileId, Page(page), ct);
+    public Task<GuidedPage<TransferChoice>> TransferChoicesAsync(Guid id, int page, CancellationToken ct) => store.TransferChoicesAsync(id, Page(page), ct);
     public Task<GuidedJoinReceipt> JoinAsync(Guid id, GuidedJoinInput input, CancellationToken ct)
     {
         if (!input.Consent || input.SharingPolicyVersion != EStudy.Domain.Learning.LearningRelationship.SharingPolicy ||
-            input.RequestId == Guid.Empty || input.ExpectedCourseVersionId == Guid.Empty || input.ExpectedOfferingRevision == Guid.Empty)
+            input.RequestId == Guid.Empty || input.ExpectedCourseVersionId == Guid.Empty || input.ExpectedOfferingRevision == Guid.Empty ||
+            input.PreviousRelationshipId.HasValue != input.ExpectedPreviousRevision.HasValue ||
+            input.PreviousRelationshipId == Guid.Empty || input.ExpectedPreviousRevision == Guid.Empty)
             throw new UseCaseException(400, "guided.consent_required", "Explicit current sharing consent and expected offering/version required.");
         string alias;
         try { alias = EStudy.Domain.Learning.LearningRelationship.ValidateAlias(input.Alias); }

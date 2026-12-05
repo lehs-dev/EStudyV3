@@ -133,6 +133,45 @@ internal sealed class TeacherGuidanceStore(StudyDbContext db, MfaSessionContext 
         return view;
     }
 
+    // Transfer is explicitly end first, then new consent. The old Enrollment
+    // and its version remain pinned even if a newer version is now public.
+    private async Task<LearningRelationship> TransferSourceAsync(Guid id, Guid learnerId, CancellationToken ct)
+    {
+        var previous = await Relations.AsNoTracking().SingleOrDefaultAsync(r => r.Id == id && r.LearnerId == learnerId, ct) ?? throw Missing();
+        if (previous.EndedAt is null || await Relations.AnyAsync(r => r.EnrollmentId == previous.EnrollmentId &&
+                r.Id != previous.Id && (r.EndedAt == null || r.ActivatedAt >= previous.EndedAt), ct))
+            throw Conflict("guided.transfer_source_changed");
+        if (!await db.Enrollments.AnyAsync(e => e.Id == previous.EnrollmentId && e.UserId == learnerId &&
+                e.CourseVersionId == previous.CourseVersionId && e.Status != EnrollmentStatus.Withdrawn, ct) ||
+            !await db.CourseVersions.AnyAsync(v => v.Id == previous.CourseVersionId && v.Status == PublicationStatus.Published &&
+                db.Set<PublicationWindow>().Any(w => w.CourseVersionId == v.Id) &&
+                !db.Set<CourseVersionAccessBlock>().Any(b => b.CourseVersionId == v.Id), ct))
+            throw Missing();
+        return previous;
+    }
+
+    public async Task<GuidedPage<TransferChoice>> TransferChoicesAsync(Guid relationshipId, int page, CancellationToken ct)
+    {
+        await using var tx = await GovernanceSecurityTransaction.BeginAsync(db, ct);
+        var actor = await LearnerAsync(ct);
+        await studyDays.AcquireAsync(actor.Id, ct);
+        var previous = await TransferSourceAsync(relationshipId, actor.Id, ct);
+        var pinned = await db.CourseVersions.AsNoTracking().SingleAsync(v => v.Id == previous.CourseVersionId, ct);
+        await publications.AcquireAsync(pinned.CourseId, PublicationLock.Shared, ct);
+        previous = await TransferSourceAsync(relationshipId, actor.Id, ct);
+        var query = from offer in PublicOffers()
+                    join offering in Offerings.AsNoTracking() on offer.Id equals offering.Id
+                    join profile in TeacherAccessQuery.VisibleProfiles(db) on offer.ProfileId equals profile.Id
+                    join snapshot in db.Set<TeacherProfileSnapshot>() on profile.ApprovedSnapshotId equals (Guid?)snapshot.Id
+                    where offering.CourseId == pinned.CourseId && offering.TeacherId != previous.TeacherId &&
+                        snapshot.Outcome == TeacherProfileStatus.Approved
+                    select new { offer.Id, snapshot.DisplayName, offer.Revision, offer.HasSeat };
+        var total = await query.CountAsync(ct);
+        var rows = await query.OrderBy(x => x.DisplayName).ThenBy(x => x.Id).Skip((page - 1) * Size).Take(Size).ToArrayAsync(ct);
+        await tx.CommitAsync(ct);
+        return new(rows.Select(x => new TransferChoice(x.Id, x.DisplayName, pinned.Title, pinned.Id, x.Revision, x.HasSeat)).ToArray(), total, page, Size);
+    }
+
     public async Task<GuidedJoinReceipt> JoinAsync(Guid offeringId, GuidedJoinInput input, CancellationToken ct)
     {
         await using var tx = await GovernanceSecurityTransaction.BeginAsync(db, ct);
@@ -143,7 +182,8 @@ internal sealed class TeacherGuidanceStore(StudyDbContext db, MfaSessionContext 
         {
             if (replay.LearnerId != actor.Id || replay.OfferingId != offeringId ||
                 replay.CourseVersionId != input.ExpectedCourseVersionId || replay.OfferingRevisionAtJoin != input.ExpectedOfferingRevision ||
-                replay.SharingPolicyVersion != input.SharingPolicyVersion || replay.Alias != input.Alias) throw Conflict("guided.request_conflict");
+                replay.SharingPolicyVersion != input.SharingPolicyVersion || replay.Alias != input.Alias ||
+                replay.TransferFromRelationshipId != input.PreviousRelationshipId || replay.TransferFromRevision != input.ExpectedPreviousRevision) throw Conflict("guided.request_conflict");
             await tx.CommitAsync(ct);
             return Receipt(replay);
         }
@@ -152,15 +192,27 @@ internal sealed class TeacherGuidanceStore(StudyDbContext db, MfaSessionContext 
         // prevents the self/guided insert race without a duplicate Enrollment.
         await publications.AcquireAsync(offering.CourseId, PublicationLock.Exclusive, ct);
         var view = await PublicOffers().SingleOrDefaultAsync(x => x.Id == offeringId, ct) ?? throw Missing();
-        if (view.CourseVersionId != input.ExpectedCourseVersionId || view.Revision != input.ExpectedOfferingRevision)
+        if (view.Revision != input.ExpectedOfferingRevision ||
+            (input.PreviousRelationshipId is null && view.CourseVersionId != input.ExpectedCourseVersionId))
             throw Conflict("guided.stale_offering");
+        LearningRelationship? previous = null;
+        if (input.PreviousRelationshipId is Guid sourceId)
+        {
+            previous = await TransferSourceAsync(sourceId, actor.Id, ct);
+            if (previous.Revision != input.ExpectedPreviousRevision || previous.CourseVersionId != input.ExpectedCourseVersionId)
+                throw Conflict("guided.transfer_source_changed");
+            if (previous.TeacherId == offering.TeacherId ||
+                !await db.CourseVersions.AnyAsync(v => v.Id == previous.CourseVersionId && v.CourseId == offering.CourseId, ct))
+                throw Missing();
+        }
         if (!view.HasSeat) throw Conflict("guided.capacity_full");
         var profileName = await (from profile in TeacherAccessQuery.VisibleProfiles(db)
                                  join snapshot in db.Set<TeacherProfileSnapshot>() on profile.ApprovedSnapshotId equals (Guid?)snapshot.Id
                                  where profile.TeacherId == offering.TeacherId && snapshot.Outcome == TeacherProfileStatus.Approved
                                  select snapshot.DisplayName).SingleAsync(ct);
-        var enrollmentDto = await enrollmentUseCases.EnrollAsync(actor, view.CourseVersionId, ct, actor.Id);
-        var enrollment = await db.Enrollments.AsNoTracking().SingleAsync(e => e.Id == enrollmentDto.Id && e.UserId == actor.Id, ct);
+        var enrollmentId = previous?.EnrollmentId ??
+            (await enrollmentUseCases.EnrollAsync(actor, view.CourseVersionId, ct, actor.Id)).Id;
+        var enrollment = await db.Enrollments.AsNoTracking().SingleAsync(e => e.Id == enrollmentId && e.UserId == actor.Id, ct);
         if (enrollment.Status == EnrollmentStatus.Withdrawn) throw Conflict("guided.enrollment_withdrawn");
         var old = await Relations.SingleOrDefaultAsync(r => r.EnrollmentId == enrollment.Id && r.EndedAt == null, ct);
         if (old is not null)
@@ -172,10 +224,11 @@ internal sealed class TeacherGuidanceStore(StudyDbContext db, MfaSessionContext 
         }
         var relation = new LearningRelationship(Guid.NewGuid(), offering, enrollment, input.ExpectedOfferingRevision,
             input.RequestId, input.Alias!, profileName, await AuthorizationEpochs.ReadAsync(db, offering.TeacherId, ct),
-            await AuthorizationEpochs.ReadAsync(db, actor.Id, ct), clock.GetUtcNow());
+            await AuthorizationEpochs.ReadAsync(db, actor.Id, ct), clock.GetUtcNow(), previous);
         Relations.Add(relation);
-        Audit(actor.Id, "teachers.relationship.join", "LearningRelationship", relation.Id, input.RequestId,
-            new { offeringId, enrollmentId = enrollment.Id, courseVersionId = enrollment.CourseVersionId, policy = relation.SharingPolicyVersion });
+        Audit(actor.Id, previous is null ? "teachers.relationship.join" : "teachers.relationship.transfer", "LearningRelationship", relation.Id, input.RequestId,
+            new { offeringId, enrollmentId = enrollment.Id, courseVersionId = enrollment.CourseVersionId, policy = relation.SharingPolicyVersion,
+                previousRelationshipId = previous?.Id, previousRevision = previous?.Revision });
         await SaveAsync(ct);
         await tx.CommitAsync(ct);
         return Receipt(relation);
