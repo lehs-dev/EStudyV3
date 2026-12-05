@@ -4,7 +4,7 @@ using EStudy.Application.Identity;
 namespace EStudy.Application.Learning;
 
 // Read projection of the UC-21 asset, not a second aggregate or an ingest policy.
-// The future adapter must obtain these facts from the current authorized attachment.
+// The adapter obtains these facts from the current authorized attachment.
 public sealed record VideoResource(Guid AssetId, string Status, bool RightsApproved,
     DateTimeOffset? RightsConfirmedAt, string? LicenseCode, string? LicenseEvidence,
     string? Attribution, string? LanguageCode, string? Accent);
@@ -16,7 +16,7 @@ public interface IVideoPlaybackSource
 {
     // Null means no authorized video block. Recheck current account, enrollment,
     // version access (including takedown), block membership and immutable asset slots.
-    // Never return a public bucket URL. No production implementation until UC-21/24.
+    // Never return a public bucket URL. The current adapter is Development-only.
     Task<VideoReadSnapshot?> ReadAuthorizedAsync(Guid actorId, Guid sessionId, Guid enrollmentId,
         Guid courseVersionId, Guid lessonId, Guid blockId, CancellationToken ct);
 }
@@ -37,7 +37,7 @@ public interface IVideoSessionQueries
 
 public sealed class VideoPlaybackUseCase(IVideoSessionQueries sessions, IVideoPlaybackSource source)
 {
-    // Contract only; not registered in DI or exposed as HTTP yet.
+    // The Development media endpoint invokes this projection inside its read transaction.
     public async Task<VideoPlaybackDto> GetAsync(Actor? actor, Guid sessionId, Guid blockId,
         CancellationToken ct)
     {
@@ -69,8 +69,8 @@ public sealed class VideoPlaybackUseCase(IVideoSessionQueries sessions, IVideoPl
             string.IsNullOrWhiteSpace(snapshot.TranscriptText))
             return new VideoPlaybackDto("Unavailable", sessionId, blockId);
 
-        // Proposed same-origin resource paths, not yet routable. Each future GET,
-        // including Range and caption requests, must repeat authorization and Ready checks.
+        // Same-origin media endpoints. Every GET, including Range and captions,
+        // repeats current authorization, rights and byte-integrity checks.
         var path = $"/api/v1/sessions/{sessionId:D}/video/{blockId:D}";
         return new VideoPlaybackDto("Ready", sessionId, blockId, video.LanguageCode,
             video.Accent, video.LicenseCode, video.Attribution, captions.Attribution,

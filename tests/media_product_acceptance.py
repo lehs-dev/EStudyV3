@@ -1,4 +1,5 @@
 """Real UC21/M6 Development media acceptance, invoked only by isolated TG fixture."""
+from concurrent.futures import ThreadPoolExecutor
 import hashlib
 import json
 from http import HTTPStatus as H
@@ -10,7 +11,7 @@ from uuid import UUID, uuid4
 
 import m0_workflow as m0
 from admin_mfa_acceptance import URL, fresh, start, verify
-from teacher_partnership_acceptance import teacher_login, PART
+from teacher_partnership_acceptance import teacher_login, PART, ROOT
 from uc26_admin_queue import version
 from uc24_publication_switch import approve_version, publish_body, clone_version
 from uc28_role_inventory_browser import register_and_confirm
@@ -61,7 +62,7 @@ def acceptance(db, base, data, tid, username, entries):
     _, _, owner, other, _, _, _, admin_login, uid, recovery, _ = data
     guest = m0.Session(URL)
     foreign = teacher_login(other.request(PART)["teacher"]["username"])
-    learner, _, learner_id = register_and_confirm(URL)
+    learner, learner_login, learner_id = register_and_confirm(URL)
     learner.post("/profile/me", m0.profile_input(learner))
     stranger, _, _ = register_and_confirm(URL)
     stranger.post("/profile/me", m0.profile_input(stranger))
@@ -78,7 +79,8 @@ def acceptance(db, base, data, tid, username, entries):
         "revision": draft["revision"], "type": "mcq",
         "prompt": {"prompt": exercise_prompt, "options": [
             {"id": option_ids[0], "text": "Blue"}, {"id": option_ids[1], "text": "Red"}]},
-        "answer": {"correctOptionIds": [option_ids[0]]}, "maxPoints": 1, "required": False})
+        "answer": {"correctOptionIds": [option_ids[0]]}, "feedback": None, "hint": None,
+        "maxPoints": 1, "required": False})
     assert draft["lessons"][0]["blocks"][0]["id"] == block
     route = "/studio/courses/"+draft["id"]+"/video/"+block
     video_bytes = entries[0][0].read_bytes()
@@ -88,8 +90,14 @@ def acceptance(db, base, data, tid, username, entries):
     raw(teacher, upload_route, H.FORBIDDEN, data=b"not allowlisted", mime="video/webm")
     raw(teacher, upload_route, H.FORBIDDEN, data=video_bytes, mime="text/plain")
     raw(teacher, upload_route, H.REQUEST_ENTITY_TOO_LARGE, data=b"x"*65537, mime="text/plain")
-    first = json.loads(raw(teacher, upload_route, data=video_bytes, mime="video/webm")[0])
-    assert first["status"]=="PendingScan"
+    # Concurrent identical upload keys from independently authenticated owner sessions.
+    second_owner=teacher_login(username)
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        uploads=[pool.submit(raw, actor, upload_route, data=video_bytes, mime="video/webm")
+                 for actor in (teacher,second_owner)]
+        first,replayed=[json.loads(item.result()[0]) for item in uploads]
+    assert first==replayed and first["status"]=="PendingScan"
+    assert not ({"objectKey","licenseEvidence"} & first.keys())
     assert json.loads(raw(teacher, upload_route, data=video_bytes, mime="video/webm")[0])==first
     owner_route="/studio/media/"+first["id"]+"/content"
     raw(teacher,owner_route,H.CONFLICT)
@@ -101,6 +109,24 @@ def acceptance(db, base, data, tid, username, entries):
     scan="/studio/media/"+first["id"]+"/scan"
     ready=teacher.post(scan,{"expectedAccountId":str(tid),"revision":first["revision"]})
     assert ready["status"]=="Ready"
+    assert raw(teacher,owner_route)[0]==video_bytes
+    # Isolated negative fixture for the protected TeacherAuthoring role:
+    # exact same claim row is restored, with the existing cookie throughout.
+    db("""UPDATE claim SET ClaimValue='media-test.disabled-content-create'
+          FROM dbo.AspNetRoleClaims claim JOIN dbo.AspNetRoles role ON role.Id=claim.RoleId
+          WHERE role.NormalizedName='TEACHERAUTHORING' AND claim.ClaimType='permission'
+          AND claim.ClaimValue='content.create';
+          IF @@ROWCOUNT<>1 THROW 51000,'Expected exactly one Teacher authoring grant',1;""")
+    try:
+        assert teacher.request("/studio/media/enabled")=={"enabled":False}
+        raw(teacher,owner_route,H.FORBIDDEN)
+        raw(teacher,upload_route,H.FORBIDDEN,data=video_bytes,mime="video/webm")
+    finally:
+        db("""UPDATE claim SET ClaimValue='content.create'
+              FROM dbo.AspNetRoleClaims claim JOIN dbo.AspNetRoles role ON role.Id=claim.RoleId
+              WHERE role.NormalizedName='TEACHERAUTHORING' AND claim.ClaimType='permission'
+              AND claim.ClaimValue='media-test.disabled-content-create';
+              IF @@ROWCOUNT<>1 THROW 51000,'Expected exactly one restored Teacher grant',1;""")
     assert raw(teacher,owner_route)[0]==video_bytes
     teacher.post(scan,{"expectedAccountId":str(tid),"revision":first["revision"]},H.CONFLICT)
     # Real Teacher Studio form performs all three uploads, scan requests and attach.
@@ -146,6 +172,12 @@ def acceptance(db, base, data, tid, username, entries):
         browser.close()
     assert draft["lessons"][0]["blocks"][0]["payload"]["hasVideo"] is True
     video_id,captions_id,transcript_id=asset_ids
+    valid_attach={"expectedAccountId":str(tid),"revision":draft["revision"],
+        "videoAssetId":video_id,"captionsAssetId":captions_id,"transcriptAssetId":transcript_id}
+    exercise_id=next(item["id"] for item in draft["lessons"][0]["blocks"] if item["type"]=="Exercise")
+    teacher.post("/studio/courses/"+draft["id"]+"/video/"+exercise_id,valid_attach,H.CONFLICT)
+    teacher.post(route,valid_attach|{"expectedAccountId":str(uuid4())},H.FORBIDDEN)
+    teacher.post(route,valid_attach,H.CONFLICT)
     db(f"""IF NOT EXISTS(SELECT 1 FROM content.VideoAttachments WHERE BlockId='{UUID(block)}' AND VideoAssetId='{video_id}'
       AND CaptionsAssetId='{captions_id}' AND TranscriptAssetId='{transcript_id}')
       OR (SELECT COUNT(*) FROM content.MediaAssets a JOIN content.PrivateMediaPayloads p ON a.Id=p.AssetId
@@ -246,6 +278,22 @@ def acceptance(db, base, data, tid, username, entries):
     admin.post("/admin/courses/"+successor["id"]+"/takedown",{"expectedAccountId":str(uid),
         "revision":successor["revision"],"reason":"Synthetic takedown fixture","requestKey":uuid4().hex})
     raw(learner,next_descriptor+"/content",H.NOT_FOUND)
+    assert learner.request(descriptor)["state"]=="Ready"
+    # Actual governance suspension revokes a current authenticated media reader.
+    account=admin.request(ROOT+"/accounts/"+str(learner_id))
+    suspension={"expectedAccountId":str(uid),"revision":account["revision"],"suspend":True,
+        "reason":"Synthetic media entitlement suspension fixture"}
+    suspended=admin.post(ROOT+"/accounts/"+str(learner_id)+"/suspension",suspension)
+    try:
+        raw(learner,descriptor,H.UNAUTHORIZED)
+        raw(learner,descriptor+"/content",H.UNAUTHORIZED)
+        raw(learner,descriptor+"/captions",H.UNAUTHORIZED)
+    finally:
+        admin.post(ROOT+"/accounts/"+str(learner_id)+"/suspension",
+            suspension|{"revision":suspended["revision"],"suspend":False})
+    raw(learner,descriptor+"/content",H.UNAUTHORIZED)
+    learner=m0.Session(URL)
+    learner.post("/auth/login",learner_login,H.NO_CONTENT)
     assert learner.request(descriptor)["state"]=="Ready"
     # Quarantine an asset of the original still-entitled snapshot; no mutation of binding/rights/history.
     scan_result=next(item for item in scans if item["id"]==video_id)

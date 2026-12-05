@@ -5,8 +5,9 @@ using EStudy.Domain.Media;
 
 namespace EStudy.Application.Media;
 
-// Preconditions only: future SQL attachment transaction must check these
-// against current rows and serialize with course/asset revision updates.
+// Reusable preconditions, not a complete entitlement decision. StudyMediaStore
+// checks current rows, authoring scope, approved bytes and revision under its
+// governance/publication transaction; this guard alone does not authorize playback.
 public static class MediaAccess
 {
     public static void RequireOwnerRead(Actor actor, MediaAsset? asset)

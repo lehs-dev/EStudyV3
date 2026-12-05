@@ -3,6 +3,18 @@
 Base main: `6830f277900c284c5d2427775622402dc45ba171`. Branch riêng: `chatgpt/uc21-media-20261203-0718`. PR phải giữ Draft.
 Trace: UC-21, FR-15, BR-017, P-14, AUTH-009, database dictionary section C.
 
+## Current Development candidate (PR #24)
+
+Private SQL payloads and immutable attachment IDs are implemented in the candidate, with EF-generated AddPrivateMedia and AddVideoAttachments migrations. Media requires an explicit Development opt-in, a loopback EStudy database, current server identity/grants, and exact operator-owned SHA-256 allowlist with EStudyOwned/SyntheticFixture rights. Upload/scan, teacher Studio attach, independent Admin review, authorized pinned learner descriptor/Range/captions and quarantine/takedown use real endpoints. Video limit 16 MiB; WebVTT and UTF-8 transcript 64 KiB each. No external ingest or production provider/scanner approval. See [local runbook](local-product-runbook.md) and [exact acceptance checkpoint](execution-checkpoint.md). PR remains Draft until actual integrated acceptance and required gates pass.
+
+### Bounded overhead and remaining production work
+
+Every descriptor/content/caption request rechecks current identity, enrollment, pinned version and frozen Instruction, then reads each of three metadata/payload pairs (six SQL reads) under the exclusive governance transaction and shared publication lock. For normally admitted max-size payloads, SQL materialization plus detached copies can account for approximately 32.25 MiB of byte arrays per request before provider/response overhead. Full SHA-256 verification also means a small Range or caption request can read/hash the full 16 MiB video. FFmpeg scan may hold the governance lock during its bounded 15-second decode. These are static upper-bound observations, not measured throughput. Retain current fail-closed behavior and lock ordering for bounded local demo; measure SQL reads, allocation and lock wait under concurrent playback and governance mutations before changing the architecture. No cache, unlocked streaming or partial integrity validation is introduced. Already authorized bytes in an in-flight response cannot be recalled; subsequent requests must recheck revocation. Production storage/quota/retention, operational recovery, scanner and license decisions remain separate release gates.
+
+## Historical scaffold baseline (not current runtime)
+
+The original source below records the initial contract and the pre-integration verification limits. It must not be read as a statement that the current Media candidate lacks HTTP or SQL storage.
+
 ## Contract và phạm vi
 
 P-14 yêu cầu approve providers/licenses trước ingest. Tại base chưa có quyết định

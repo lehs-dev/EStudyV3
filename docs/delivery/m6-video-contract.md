@@ -5,6 +5,14 @@ Branch: `chatgpt/m6-video-contract-20261203-6830f27`.
 Trace: FR-24, BR-017, BR-019, P-14, UC-21, UC-10/12, NFR-02/03/04.
 Không đánh dấu FR-24 hoặc UC-21 hoàn thành.
 
+## Current Development candidate (PR #24)
+
+The independent renderer is now mounted in the learner Instruction flow through SessionVideo; StudyMediaStore and MediaEndpoints provide real authorized SQL-backed descriptors and same-origin content/caption routes. Teacher Studio attachment, immutable clone references and current rights/integrity checks are integrated in this candidate, not yet accepted on main. Renderer fixture tests remain separate from actual SQL/HTTP/Chromium acceptance. Default-off and non-Development restrictions, rights and bounded private storage are documented in [UC21](uc21-media.md). No external content or production scanner/storage approval.
+
+## Historical scaffold baseline (not current runtime)
+
+The original source below records the initial contract and the pre-integration verification limits. It must not be read as a statement that the current Media candidate lacks HTTP or SQL storage.
+
 ## Quyết định phạm vi
 
 Main chưa có media/lexicon; P-14 chưa duyệt provider/license. PR #24 (UC-21)

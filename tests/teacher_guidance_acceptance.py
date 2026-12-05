@@ -1460,7 +1460,14 @@ def main():
             admin_analytics_acceptance(db,env,args.database,args.browser_base,data,tid,username)
         with m0.run_api(URL,env):
             scoring_policy_acceptance(db,args.browser_base,data,tid,username)
-        from media_product_acceptance import fixtures, acceptance
+        from media_product_acceptance import fixtures, acceptance, raw
+        # Default-off host; no operator-approved media configuration is installed.
+        with m0.run_api(URL,{key:value for key,value in env.items() if not key.startswith("DevelopmentMedia__")}):
+            teacher=teacher_login(username)
+            assert teacher.request("/studio/media/enabled")=={"enabled":False}
+            raw(teacher,"/studio/media/"+str(uuid4())+"/content",H.SERVICE_UNAVAILABLE)
+            raw(teacher,"/studio/media?expectedAccountId="+str(tid)+"&requestId="+str(uuid4()),
+                H.SERVICE_UNAVAILABLE,data=b"disabled fixture",mime="video/webm")
         with tempfile.TemporaryDirectory() as media_dir:
             entries, media_env=fixtures(media_dir,env)
             with m0.run_api(URL,media_env):
