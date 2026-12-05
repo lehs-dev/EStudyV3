@@ -239,7 +239,7 @@ internal sealed class StudyMediaStore(StudyDbContext db, DemoMediaPolicy policy,
             .Select(a => a.Payload).SingleOrDefaultAsync(ct);
         if (frozen is null || !ContentBlock.HasVideoPayload(frozen)) return null;
         if (!await db.ContentBlocks.AnyAsync(b => b.Id == blockId && b.LessonId == lessonId && b.Type == BlockType.Instruction, ct) ||
-            !await db.Lessons.AnyAsync(l => l.Id == lessonId && EF.Property<Guid>(l, "CourseVersionId") == courseVersionId, ct)) return null;
+            !await db.Set<Lesson>().AnyAsync(l => l.Id == lessonId && EF.Property<Guid>(l, "CourseVersionId") == courseVersionId, ct)) return null;
         var attachment = await db.Set<VideoAttachment>().AsNoTracking().SingleOrDefaultAsync(x => x.BlockId == blockId, ct);
         if (attachment is null) return new(courseVersionId, lessonId, blockId, null, null, null, null);
         var set = await ReadSetAsync(attachment, ct);
