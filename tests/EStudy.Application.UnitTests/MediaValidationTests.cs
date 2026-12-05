@@ -73,11 +73,13 @@ public sealed class MediaValidationTests
         asset.RecordCleanScan(asset.ContentHash, Guid.NewGuid());
         MediaAccess.RequireAttach(actor, course, block.Id, course.Revision, asset);
         Assert.Equal(404, Assert.Throws<UseCaseException>(() => MediaAccess.RequireAttach(actor, course, Guid.NewGuid(), course.Revision, asset)).Status);
-        course.SubmitForReview(Guid.NewGuid());
+        var round = Guid.NewGuid();
+        course.SubmitForReview(Guid.NewGuid(), round, DateTimeOffset.UnixEpoch);
         Assert.Equal(409, Assert.Throws<UseCaseException>(() =>
             MediaAccess.RequireAttach(actor, course, block.Id, course.Revision, asset)).Status);
-        course.Approve(Guid.NewGuid(), Guid.NewGuid());
-        course.Publish(DateTimeOffset.UnixEpoch, Guid.NewGuid());
+        var reviewer = Guid.NewGuid();
+        course.Approve(reviewer, Guid.NewGuid(), DateTimeOffset.UnixEpoch, round);
+        course.Publish(reviewer, DateTimeOffset.UnixEpoch, Guid.NewGuid(), round);
         Assert.Equal(409, Assert.Throws<UseCaseException>(() =>
             MediaAccess.RequireAttach(actor, course, block.Id, course.Revision, asset)).Status);
         asset.Quarantine(Guid.NewGuid());
