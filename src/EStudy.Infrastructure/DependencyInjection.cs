@@ -1,3 +1,4 @@
+using EStudy.Application.Analytics;
 using EStudy.Application.Common;
 using EStudy.Application.Content;
 using EStudy.Application.Engagement;
@@ -116,6 +117,8 @@ public static class DependencyInjection
         services.AddScoped<CourseUseCases>();
         services.AddScoped<ITeacherCourseScopes, TeacherCourseScopeStore>();
         services.AddScoped<TeacherCourseScopeUseCases>();
+        services.AddScoped<ITeacherAnalytics, TeacherAnalyticsStore>();
+        services.AddScoped<TeacherAnalyticsUseCases>();
         services.AddScoped<IDraftPreviewReader, DraftPreviewReader>();
         services.AddScoped<DraftPreviewUseCases>();
         services.AddScoped<IAdminReviewQueries, AdminReviewStore>();

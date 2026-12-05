@@ -46,6 +46,8 @@ internal static class ControlledReportScopeUpgrade
             original.Add(Permissions.TeacherProfileReview);
         if (await audits.AnyAsync(a => a.Action == "identity.bootstrap.upgrade.course-assignment.v1", ct))
             original.Add(Permissions.AssignTeachers);
+        if (await audits.AnyAsync(a => a.Action == ControlledCourseAssignmentUpgrade.AnalyticsAction, ct))
+            original.Add(Permissions.ReadTeacherAnalytics);
         var normalizer = sp.GetRequiredService<ILookupNormalizer>();
         var role = await db.Roles.SingleOrDefaultAsync(r => r.Id == roleId && r.NormalizedName == normalizer.NormalizeName("ControlledInitialAdministrator"), ct) ?? throw Invalid();
         if (!await db.Set<RoleGovernanceState>().AnyAsync(s => s.RoleId == roleId && s.ArchivedAt == null, ct) ||

@@ -19,9 +19,9 @@ public static class ControlledGovernanceUpgrade
     public static async Task RunAsync(IServiceProvider services, string database, string version, string reason,
         CancellationToken ct = default)
     {
-        if (version == ControlledCourseAssignmentUpgrade.Version)
+        if (version is ControlledCourseAssignmentUpgrade.Version or ControlledCourseAssignmentUpgrade.AnalyticsVersion)
         {
-            await ControlledCourseAssignmentUpgrade.RunAsync(services, database, reason, ct);
+            await ControlledCourseAssignmentUpgrade.RunAsync(services, database, version, reason, ct);
             return;
         }
         if (version == ControlledReportScopeUpgrade.Version)
