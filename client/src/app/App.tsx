@@ -12,6 +12,7 @@ import { CourseFeedbackPanel, OwnReportsPanel } from './CourseFeedbackPanel';
 import { ReportModerationPage } from './ReportModerationPage';
 import { TeacherCourseScopePage } from './TeacherCourseScopePage';
 import { TeacherAnalyticsPage, TeacherAnalyticsSealPage } from './TeacherAnalyticsPage';
+import { AdminAnalyticsPage } from './AdminAnalyticsPage';
 import { GovernancePage } from './GovernancePage';
 import { EngagementModerationPage } from './EngagementModerationPage';
 import { AdminTakedownPage } from './AdminTakedownPage';
@@ -36,7 +37,7 @@ import type { ActivityAnswer } from '../shared/ActivityRenderer';
 import { DraftPreview } from './DraftPreview';
 import type { PreviewTarget } from './DraftPreview';
 import type { Actor, AnswerResult, AssistanceResult, Course, CourseBlock, CourseLesson, CourseSection, CatalogItem, CatalogPage, CoursePreview, Enrollment, Session, SessionActivity, SessionMode } from '../shared/api';
-type Space = 'learn' | 'studio' | 'admin' | 'roles' | 'takedown' | 'teacher-applications' | 'mfa' | 'governance' | 'moderation' | 'teacher' | 'teacher-profile' | 'teacher-discovery' | 'teacher-profile-review' | 'teacher-offerings' | 'teacher-roster' | 'learner-guided' | 'own-reports' | 'report-moderation' | 'teacher-course-scope' | 'teacher-analytics' | 'teacher-analytics-seal';
+type Space = 'learn' | 'studio' | 'admin' | 'roles' | 'takedown' | 'teacher-applications' | 'mfa' | 'governance' | 'moderation' | 'teacher' | 'teacher-profile' | 'teacher-discovery' | 'teacher-profile-review' | 'teacher-offerings' | 'teacher-roster' | 'learner-guided' | 'own-reports' | 'report-moderation' | 'teacher-course-scope' | 'teacher-analytics' | 'teacher-analytics-seal' | 'admin-analytics';
 const progressPath = '/learn/progress';
 const vocabularyPath = '/learn/vocabulary';
 const dictionaryPath = '/learn/dictionary';
@@ -717,6 +718,7 @@ function Workspace() {
       {has('admin.access') && has('teachers.profiles.review') && <button onClick={() => select('teacher-profile-review')}>Admin · Duyệt hồ sơ công khai</button>}
       {has('admin.access') && has('teachers.applications.review') && <button className={space === 'teacher-applications' ? 'active' : ''} onClick={() => select('teacher-applications')}>Admin · Hồ sơ Teacher</button>}
       {actorId && !has('admin.access') && <button onClick={() => select('own-reports')}>Báo cáo của tôi</button>}
+      {has('admin.access') && has('analytics.read') && <button onClick={() => select('admin-analytics')}>Admin · Thống kê hệ thống</button>}
       {has('admin.access') && has('teachers.analytics.read') && has('system.configure') && <button onClick={() => select('teacher-analytics-seal')}>Admin · Chốt kỳ Teacher analytics</button>}
       {has('admin.access') && has('teachers.assign') && <button onClick={() => select('teacher-course-scope')}>Admin · Phân công Teacher</button>}
       {has('admin.access') && has('reports.read') && <button onClick={() => select('report-moderation')}>Admin · Báo cáo</button>}
@@ -840,6 +842,7 @@ function Workspace() {
       {space === 'governance' && actor && has('admin.access') && <GovernancePage key={actor.id} actor={actor} onDenied={refreshActor} />}
       {space === 'own-reports' && actorId && !has('admin.access') && <OwnReportsPanel key={actorId} accountId={actorId} teacher={isTeacher} />}
       {space === 'teacher-analytics' && isTeacher && actorId && has('teachers.analytics.read') && <TeacherAnalyticsPage key={actorId} accountId={actorId} />}
+      {space === 'admin-analytics' && actor && has('admin.access') && has('analytics.read') && <AdminAnalyticsPage key={actor.id} actor={actor} onDenied={refreshActor} />}
       {space === 'teacher-analytics-seal' && actorId && has('admin.access') && has('teachers.analytics.read') && has('system.configure') && <TeacherAnalyticsSealPage key={actorId} accountId={actorId} />}
       {space === 'teacher-course-scope' && actor && has('admin.access') && has('teachers.assign') && <TeacherCourseScopePage key={actor.id} actor={actor} />}
       {space === 'report-moderation' && actor && has('admin.access') && has('reports.read') && <ReportModerationPage key={actor.id} actor={actor} />}
