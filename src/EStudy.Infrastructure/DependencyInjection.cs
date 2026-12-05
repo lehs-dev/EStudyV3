@@ -5,6 +5,7 @@ using EStudy.Application.Engagement;
 using EStudy.Application.Identity;
 using EStudy.Application.Governance;
 using EStudy.Application.Learning;
+using EStudy.Application.Media;
 using EStudy.Application.Retention;
 using EStudy.Infrastructure.Identity;
 using EStudy.Infrastructure.Persistence;
@@ -121,6 +122,8 @@ public static class DependencyInjection
         services.AddScoped<TeacherAnalyticsUseCases>();
         services.AddScoped<IAdminAnalytics, AdminAnalyticsStore>();
         services.AddScoped<IScoringPolicies, ScoringPolicyStore>();
+        services.AddScoped<DemoMediaPolicy>();
+        services.AddScoped<IStudyMedia, StudyMediaStore>();
         services.AddScoped<IDraftPreviewReader, DraftPreviewReader>();
         services.AddScoped<DraftPreviewUseCases>();
         services.AddScoped<IAdminReviewQueries, AdminReviewStore>();
