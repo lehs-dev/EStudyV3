@@ -1,3 +1,3 @@
-# V6.2 reference — instructions for agents
+# V6.2 reference — hướng dẫn agent
 
-This directory is a source snapshot, not the official app. Read root /AGENTS.md and ../integration/DEMO-FIRST.md first; those override the ZIP's mock business rules and any historical production demands. Preserve original source/assets/docs/tests as reference. Build it to observe UI, then adopt relevant source into client/. No mock LocalStorage service as official persistence. Use actual reference, not screenshots alone. If source absent see REFERENCE-STATUS.md and import the owner's ZIP before implementing visual parity.
+Source đầy đủ ngay tại đây. Đọc ../../AGENTS.md, ../integration/DEMO-FIRST.md và ../integration/RESOURCE-LIMITS-16GB.md trước khi chạy. Toàn bộ file gốc src/public/docs/tests/README/SCOPE-MAPPING là snapshot tham chiếu, giữ nguyên. Hướng dẫn production hoặc API/schema đề xuất trong docs gốc không là gate hay runtime truth. Dùng UI/CSS/assets làm chuẩn, adopt vào client/ chính, không copy mock LocalStorage làm DB thật. Chỉ build/test reference tuần tự; tắt reference trước app chính. Unit JS: node --test --test-concurrency=1 tests/*.test.mjs. Xem REFERENCE-STATUS.md.

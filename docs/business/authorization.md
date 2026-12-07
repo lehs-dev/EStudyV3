@@ -1,3 +1,5 @@
+> **Tài liệu V3 lịch sử: chính sách demo mới 07/12/2026 ưu tiên.** Xem [DEMO-FIRST](../integration/DEMO-FIRST.md) và [rào RAM 16 GB](../integration/RESOURCE-LIMITS-16GB.md). Production/upgrade/security/full-test gates không bắt buộc cho local demo. Không chạy cả solution/CI matrix trên máy chủ dự án; chỉ reset DB demo local đã xác minh. Nội dung lịch sử giữ làm evidence/reference.
+
 # Actors and Dynamic RBAC
 
 Authorization dựa trên actor từ server principal, account state, current grants và resource scope. Mô hình target có bốn actor. Guest truy cập landing, catalog, preview và hồ sơ Teacher được duyệt công khai. Learner dùng workspace tự học và có thể đăng ký khóa học có Teacher. Teacher có account kind và workspace riêng. Admin dùng workspace quản trị với dynamic RBAC. Creator là role legacy M0 và Reviewer là trách nhiệm content review của Admin.

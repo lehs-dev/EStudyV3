@@ -1,10 +1,13 @@
+> **Tài liệu V3 lịch sử: chính sách demo mới 07/12/2026 ưu tiên.** Xem [DEMO-FIRST](integration/DEMO-FIRST.md) và [rào RAM 16 GB](integration/RESOURCE-LIMITS-16GB.md). Production/upgrade/security/full-test gates không bắt buộc cho local demo. Không chạy cả solution/CI matrix trên máy chủ dự án; chỉ reset DB demo local đã xác minh. Nội dung lịch sử giữ làm evidence/reference.
+
 # EStudy documentation — Academic Demo Edition
 
 ## Active instructions
 
 - [Root AGENTS.md](../AGENTS.md): owner-approved priority and constraints.
 - [Demo-first policy](integration/DEMO-FIRST.md), [integration plan](integration/INTEGRATION-PLAN.md), [Codex master prompt](integration/CODEX-MASTER-PROMPT.md), [acceptance checklist](integration/DEMO-CHECKLIST.md).
-- [V6.2 reference import status](estudy-demo-v6.2/REFERENCE-STATUS.md).
+- [V6.2 source đã nhập](estudy-demo-v6.2/REFERENCE-STATUS.md).
+- [Rào RAM 16 GB bắt buộc](integration/RESOURCE-LIMITS-16GB.md).
 
 All original V3 documents under architecture/, business/, delivery/, design/, domain/, product/, requirements/ and testing/ are historical implementation/specification references unless explicitly reaffirmed by active instructions. Old production-release gates, approvals, compatibility, strict DDD, test matrices and deferred scope do not override the new policy. Use actual runtime source to verify claims. Do not delete historical evidence.
 

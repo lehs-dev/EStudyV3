@@ -1,3 +1,5 @@
+> **Tài liệu V3 lịch sử: chính sách demo mới 07/12/2026 ưu tiên.** Xem [DEMO-FIRST](../integration/DEMO-FIRST.md) và [rào RAM 16 GB](../integration/RESOURCE-LIMITS-16GB.md). Production/upgrade/security/full-test gates không bắt buộc cho local demo. Không chạy cả solution/CI matrix trên máy chủ dự án; chỉ reset DB demo local đã xác minh. Nội dung lịch sử giữ làm evidence/reference.
+
 # Local product runbook — Development/demo
 
 Baseline main đã kiểm chứng: fb2a778203cf4d56dc81f30393ab72a91fe448e9. Các bước dưới đây thay legacy starter flow, chưa phải tuyên bố E2E handover cuối cùng. Mọi thao tác áp dụng trên database Development do operator quản lý.

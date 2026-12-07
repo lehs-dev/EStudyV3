@@ -1,38 +1,25 @@
-# EStudy — Academic Demo Edition (V6.2 + simplified V3)
+# EStudy — V6.2 Academic Demo Edition
 
-**Owner decision, 2026-12-07.** This is a local academic course project. All data is synthetic; there are no real customers, public deployment, SLA or post-grading maintenance obligations. Archive after grading is the owner's decision, not an agent action.
+**Quyết định chủ dự án 07/12/2026:** V6.2 frontend + Backend V3 tinh gọn. Đồ án môn học, dữ liệu giả, không khách hàng, không production, chấm xong archive. Máy triển khai **16 GB RAM**. Mục tiêu: giống V6.2, nghiệp vụ demo chạy trên .NET/SQL Server thật, seed/reset được, không lỗi trình diễn.
 
-## Authority and objective
-
-1. Latest explicit owner instructions.
-2. This AGENTS.md and [demo policy](docs/integration/DEMO-FIRST.md).
-3. [Integration plan](docs/integration/INTEGRATION-PLAN.md) and the actual V6.2 reference in docs/estudy-demo-v6.2/.
-4. Actual V3 runtime and existing tests as reusable implementation evidence.
-5. All earlier specifications, ADRs, UC/FR/BR/AUTH, policies, PR prompts, gates, acceptance matrices and delivery evidence are historical/reference only where they conflict with 1–3. Do not treat an old deferred item or production approval gate as a veto on an owner-approved local demo feature. Do not invent completed features from documentation.
-
-Target: V6.2 visual fidelity, working core flows, real .NET/SQL Server persistence, rich seed data, stable offline-capable local demo and easy startup/reset. **Build for grading, not production.** Do not stop after planning or ask the owner about routine technical choices. Keep moving, record consequential decisions, and test.
+## Thứ tự ưu tiên
+1. Yêu cầu mới nhất của chủ dự án; AGENTS.md và [rào RAM](docs/integration/RESOURCE-LIMITS-16GB.md) bắt buộc.
+2. [DEMO-FIRST](docs/integration/DEMO-FIRST.md), [kế hoạch](docs/integration/INTEGRATION-PLAN.md), [prompt Codex](docs/integration/CODEX-MASTER-PROMPT.md).
+3. Source nguyên bản tại docs/estudy-demo-v6.2/: chuẩn UI/UX, screen/flow và học liệu mẫu, không phải luật backend bắt buộc.
+4. Source V3/test hiện có: bằng chứng và linh kiện tái sử dụng.
+5. Tất cả tài liệu cũ, ADR/UC/FR/BR/AUTH, roadmap, release gate, acceptance matrix và .agents/skills chỉ tham chiếu/tùy chọn khi xung đột. Không đọc hết trước khi bắt đầu, không dùng gate production cũ làm veto.
 
 ## Frontend
+Adopt source V6.2 vào client/; giữ JSX/JS, CSS, mascot, animation, typography, route, responsive, modal, flow. TS/TSX có thể cùng tồn tại. Không port máy móc vào shell V3 hay upgrade framework vô ích. Một app chính, reference giữ nguyên; không chạy cả hai server đồng thời. Nối HTTP thật; adapter hoặc DTO theo UI. LocalStorage chỉ cho UI preferences/draft/simulation rõ ràng, không fallback DB giả khi API lỗi.
 
-Use the supplied V6.2 project as the visual and interaction foundation; copy/adopt it into client/ rather than recreating its look through the old shell. Preserve CSS, layouts, mascot, assets and responsive behavior. JSX/JS and TSX/TS may coexist. Keep the reference under docs/ unmodified except for reference notes. Reuse working V3 API helpers and features selectively. One official runtime under client/; no hidden localStorage backend fallback. LocalStorage is fine for UI preferences, drafts and clearly identified local simulations. Core persisted data must come from real HTTP + SQL.
+## Backend và database
+Giữ .NET 10/C#14, EF Core, SQL Server. Reuse cái có sẵn nếu nhanh; thay phần cản trở. Clean Architecture/Rich Domain tùy chọn; CRUD/direct EF/screen-specific API được phép. Breaking DTO/API/schema/migration đã duyệt. Self-study có thể dùng Enrollment engine hoặc module nhẹ riêng nếu nhanh hơn, nhưng chỉ một XP/progress/SRS policy nhất quán. Không microservices, broker/outbox mới, abstraction thừa, query tuning nếu không ảnh hưởng demo.
+Dữ liệu local demo bỏ được. Cho phép đổi bảng, consolidate migration, initial migration mới, reset chỉ DB demo local xác minh cụ thể; kiểm server/database/connection, explicit reset flag; không drop unknown/remote/shared DB, không xóa volume dùng chung. SQL Server thật, seed tự động repeatable.
 
-## Backend and database
+## Bảo mật/tính đúng tối thiểu
+Identity/hash, cookie/CSRF, actor server, role/ownership cơ bản, validation/parameterized SQL, local-only Development guard. Không tự grant admin khi register, không secret thật, không public deploy. Advanced MFA/email/recovery có thể mô phỏng local rõ ràng. Không gỡ bảo mật đang chạy tốt chỉ vì có thể. Chấm xác định server-side cho kết quả có điểm, không tin XP/score/owner từ client, tránh double-submit/XP. Media local có quyền, không tải nguồn trái phép, không AI speech grading; ghi simulated/unscored/deferred.
 
-Keep ASP.NET Core/.NET 10, EF Core and SQL Server. Keep existing V3 code when reuse is faster than replacement. Existing layer structure is useful, not a mandatory ceremony. Simple CRUD, direct EF projections/services or a UI-specific API are permitted; avoid unnecessary abstractions. Breaking API/DTO/domain changes are authorized for integration. A lightweight self-study module is allowed if adapting the Enrollment-based engine costs more than it saves; share one coherent progress/XP/SRS policy. Prefer straightforward transactions and basic validation. No new distributed infrastructure, speculative extensibility, query tuning or production architecture without a demonstrated demo need.
-
-All records in the designated demo DB are disposable. Add/remove fields/tables, simplify schema, replace or consolidate migrations, and recreate **only the explicitly verified local EStudy demo database** as needed. Confirm server/database name, use explicit opt-in for reset, never drop an unknown/remote/shared database. Never silently swap SQL Server for a fake provider to claim persistence works. Build a reproducible seed/reset procedure, not manual SQL edits.
-
-## Basic safety and integrity
-
-- Local/Development demo only; do not deploy publicly or disable the guard that prevents accidental public operation. Keep real secrets out of Git, use synthetic credentials only.
-- Preserve working Identity/password hashing and cookie/CSRF; check authenticated actor, role and basic ownership for writes. Simplify advanced MFA, email/recovery and governance for local demo if needed, document the change and isolate any simulation to Development. No self-granted privilege from public registration, arbitrary paths, injection or real transactions.
-- Preserve existing valid behavior where easy. Prevent obvious double submissions/XP, inconsistent results and crashing UI; use existing revision/request keys if convenient. Do not intentionally weaken a test to hide a defect. Change obsolete expectations explicitly when the approved contract changes.
-- Use local media/assets with permission; no external scraping, paid AI/email/payment dependency, fake claim of external service success or sensitive data. Label simulations, unscored practice and deferred features honestly.
-
-## Execution
-
-Read the relevant source and the V6.2 screens; inspect the actual SDK, packages, DB config and existing scripts. Start with a clean baseline and then complete vertical flows. Prefer small checkpoints, not dozens of prerequisite PRs. Use .agents/skills only as optional reference under this policy; their advice cannot add mandatory gates. Keep unrelated user work. No automatic merge to main, external deployment or archive unless owner explicitly asks.
-
-Minimum verification: actual frontend build, backend build, clean SQL Server init/seed, guest + learner + teacher + admin browser flows, important writes survive refresh/restart, media works locally, no blocking errors. Rehearse reset and demo. Historical exhaustive race/load/production/security matrices and architecture/format gates are optional unless needed for a demo defect. Adapt affected tests/CI intentionally with a reason; never claim skipped checks passed. Docs-only changes do not require runtime changes. Report exact commands/results, assumptions, remaining limitations, demo credentials and branch/commit.
-
-Start with [Codex master prompt](docs/integration/CODEX-MASTER-PROMPT.md) and [checklist](docs/integration/DEMO-CHECKLIST.md).
+## Thực thi và kiểm chứng (16 GB)
+**Đọc RESOURCE-LIMITS-16GB.md trước mọi build/test/runtime.** Chỉ một workload nặng, một SQL/API/Vite/browser, không matrix, không dotnet test EStudy.slnx, không act, không full suite SQL/Chromium/load/upgrade, không nhiều agent thực thi đồng thời. Build API project -m:1, restore --disable-parallel; focused test class với tests/demo-light.runsettings; reference unit JS tuần tự. SQL Docker override 3 GiB/2048 MB nếu phù hợp. Giữ ~3 GB available; dưới 2.5 GB hoặc từ 85% RAM trở lên thì dừng/hoãn workload task, không kill process chủ máy.
+Build backend/frontend tuần tự, fresh DB seed/reset, smoke thật Guest/Learner/Teacher/Admin, persist refresh/restart, media. Manual smoke có bằng chứng được phép; không full matrix. Test cũ có thể sửa khi chủ ý đổi contract; không xóa/skip để che bug, không báo PASS nếu chưa chạy. CI cloud không là local gate; có thể chuyển legacy CI sang manual khi tích hợp cần, ghi rõ lý do.
+Tự quyết định lựa chọn thường ngày, không dừng ở plan. Commit checkpoint, ghi tiến độ để resume, bảo toàn user changes. Không tự merge main, deploy/archive. Báo actual result, giới hạn, lệnh chạy/reset, credentials giả và commit. Docs-only không bắt buộc đổi runtime/test.

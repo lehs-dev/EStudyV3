@@ -1,18 +1,18 @@
-# Academic demo acceptance checklist
+# Checklist nghiệm thu Academic Demo (16 GB RAM)
 
-Mark only observed results, with command/date/commit. A plan, fixture or mock is not proof of a real integration.
+Chỉ đánh dấu có bằng chứng, ghi commit/lệnh/kết quả. Không full matrix/song song.
 
-- [ ] Original V6.2 imported and reference app runs/builds; desktop/mobile screenshots compared.
-- [ ] Official client/ builds; backend builds/starts; no blocking console or HTTP failures.
-- [ ] Clean designated local SQL Server demo DB can be initialized/reset/seeded reproducibly.
-- [ ] Guest landing, catalogue and interactive sample; navigation/auth usable.
-- [ ] Learner login, onboarding, dashboard, daily plan/curriculum, typing/grammar, completion, persisted XP/progress/history.
-- [ ] Dictionary/Owl, save word, bank and review persisted; vocabulary exercises usable.
-- [ ] IPA/local audio and recording fallback, reading/translation, video/subtitles/local assets work or clearly documented limits.
-- [ ] Teacher dashboard, course/lesson create/edit, roster/assignment and analytics.
-- [ ] Admin dashboard, user/role management, application/content approval/publication.
-- [ ] Refresh/restart retains core writes; logout/role switching does not show wrong account.
-- [ ] No dependency on external providers in live demo; explicitly labeled simulated workflows.
-- [ ] Rehearse reset/start + walkthrough three times where practical; keep stable commit/backup.
-- [ ] Runbook with exact startup/reset/seed, synthetic credentials, known limitations and observed verification.
-- [ ] User decides merge/archive; no automatic external deployment.
+- [x] Source V6.2 nhập 115/115 gốc + lockfile, manifest khớp ZIP.
+- [x] Unit JS 80/80 chạy lại tuần tự, không chứng minh API/SQL/build.
+- [ ] Kiểm RAM, SDK/Node/SQL; reference build và screenshot desktop/mobile; tắt reference trước app chính.
+- [ ] API build, client production build; không lỗi blocking.
+- [ ] Fresh SQL Server demo DB reset/init/seed được; guard local rõ.
+- [ ] Guest sample/catalog/auth, Learner onboarding/home/daily plan/curriculum.
+- [ ] Typing/Grammar answer/complete, XP/progress/history lưu thật, refresh.
+- [ ] Vocabulary/dictionary/Owl/save/review SRS persist.
+- [ ] IPA/Reading/Video/media local, fallback rõ; không AI giả.
+- [ ] Teacher dashboard/course/lesson/roster/assignment; Admin user/role/review/publish.
+- [ ] Browser một page, desktop 1280 và mobile 390 tuần tự; xử lý console/API blocking.
+- [ ] Restart/core persistence; reset/seed và một walkthrough đầy đủ, lặp lỗi khi đủ RAM.
+- [ ] Runbook/credentials giả/start-reset-seed/demo script; simulated/deferred/PASS/FAIL/SKIP trung thực.
+- [ ] Không chạy local full CI/heavy suite, không tự merge/archive/deploy.

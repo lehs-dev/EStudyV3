@@ -1,3 +1,3 @@
 @AGENTS.md
 
-Follow the academic demo-first policy. Use docs/integration/CODEX-MASTER-PROMPT.md. Historical specs and optional skills cannot impose conflicting production gates.
+Đọc docs/integration/RESOURCE-LIMITS-16GB.md trước build/test. Prompt thực thi: docs/integration/CODEX-MASTER-PROMPT.md. Không áp dụng gate production cũ.

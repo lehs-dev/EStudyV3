@@ -1,18 +1,15 @@
-# Owner-approved demo-first policy — 2026-12-07
+# Chính sách demo-first đã duyệt
 
-This supersedes the conflicting portions of the earlier V3 specification and agent guidance. Scope: local academic demonstration with synthetic data; archive after grading. No commercial launch. UI fidelity and functional reliability dominate. Not a security review or a claim that runtime is already integrated.
+Đồ án EStudy local/Development, dữ liệu tổng hợp, không khách hàng/SLA/vận hành sau chấm. Ưu tiên: UI V6.2 đẹp đúng > demo chạy thật > SQL thật > reset/seed/start dễ > kiến trúc. [Rào RAM 16 GB](RESOURCE-LIMITS-16GB.md) bắt buộc.
 
-| Keep | Relax / omit |
+| Giữ | Có thể đơn giản hóa/bỏ |
 |---|---|
-| React/Vite UI from V6.2, .NET 10, EF Core, SQL Server | TypeScript-only, strict layering, DDD/CQRS ceremony |
-| Existing working V3 functionality where practical | Full compatibility, historical migration preservation, API stability |
-| Real persistence for important demo workflows | Perfect schema, query tuning, performance/load SLA |
-| Basic Identity, role/ownership, request validation, cookie/CSRF | Production MFA/recovery/email, exhaustive permission matrices, operational gates |
-| Consistent results/XP/SRS, simple save transactions | Distributed events/outbox, extensive race matrices, multi-device perfection |
-| Build, reset/seed, live-browser rehearsal and truthful reporting | Public release, production storage/scanner, monitoring, legal rollout, coverage quotas |
+| React/Vite V6.2, .NET 10, EF Core, SQL Server | TS-only, strict DDD/CQRS, abstraction bắt buộc |
+| Code V3 hoạt động | Tương thích API/migration/dữ liệu demo cũ |
+| Kết quả học nhất quán | Tối ưu query, concurrency phức tạp |
+| Login/hash/role/ownership/cookie/CSRF cơ bản | MFA/recovery/email production, exhaustive security test |
+| Seed/reset, build và smoke thật tuần tự | Full CI local, load/stress/race/upgrade matrix, coverage |
+| Media có quyền, local-only guard, báo cáo trung thực | Production scanner/storage/monitoring/legal release |
 
-Destructive migration/recreation is explicitly approved **only for the isolated local EStudy demo DB**. Verify target and require explicit reset intent. Existing production guards, basic credential protection and media rights stay in force. Do not perform real payment/email/AI operations. Use explicit simulation labels. Do not introduce fake persistence fallback.
-
-Historical documents remain useful for understanding existing entities, routes, policy and test evidence. Read only what the current feature needs. Earlier decisions about deferred functionality (e.g. personal sets, calendar, questions, payments) are not binding for local demo; implement simple real CRUD where helpful, simulate external integrations, or document omissions. Do not silently claim complete parity. Existing functionality should be kept if useful, not removed merely for simplification.
-
-The owner approved strategy V6.2 + simplified V3, not deletion of the entire backend. Prefer reuse; replace individual obstacles. Choose architecture pragmatically and record important deviations.
+Cho phép CRUD/direct EF, đổi schema/migration, API theo màn hình, self-study riêng nếu phù hợp. Chỉ reset DB demo local xác minh, không remote/shared/unknown, không xóa volume chung. Không rewrite toàn backend vì triết lý mới. Không mock fallback khi API lỗi. External payment/refund/email/notification mô phỏng có nhãn, không giao dịch thật/AI provider.
+Tài liệu production giữ làm evidence, không là gate. Deferred cũ không veto tính năng demo đơn giản. Ưu tiên luồng chấm, ghi giới hạn. Source V6.2 gốc giữ nguyên; UI/screenshot là chuẩn, mock logic không phải backend truth. Không hỏi chủ dự án mọi lựa chọn nhỏ.
