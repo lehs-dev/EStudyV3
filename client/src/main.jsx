@@ -74,11 +74,12 @@ function App() {
   }
 
   async function logout() {
-    try {
-      await academic('/auth/logout', {});
-      setAccount(null);
-      go(adminPage ? '/' : '/landing');
-    } catch (error) { notify(error.message); }
+    try { await academic('/auth/logout', {}); }
+    catch (error) {
+      if (error.status !== 401) { notify(error.message); return; }
+    }
+    setAccount(null);
+    go(adminPage ? '/' : '/landing');
   }
 
   if (booting) return <div className="academic-loading" role="status"><Brand/>Đang kiểm tra phiên…</div>;
@@ -205,6 +206,11 @@ function Learner({ account, route, parts, catalog, site, notify, logout }) {
         localStorage.setItem(key, JSON.stringify(changes.videos));
         await home.reload();
       }
+      if ('accent' in changes && current.current.accent !== changes.accent) {
+        await academic('/demo/profile', { ...current.current.preferences, accent: changes.accent }, account.id);
+        const updated = await home.reload();
+        current.current = { ...current.current, ...updated.preferences, preferences: updated.preferences };
+      }
       const bank = Object.fromEntries(['saved', 'customSets', 'dictionaryHistory'].filter(key => key in changes).map(key => [key, changes[key]]));
       if (!Object.keys(bank).length) return;
       await academic('/demo/bank', bank, account.id);
@@ -236,8 +242,8 @@ function Learner({ account, route, parts, catalog, site, notify, logout }) {
   }
 
   function openDictionary(query = '') {
-    if (dictionary.error) { dictionary.reload().catch(e => notify(e.message)); return; }
     setLookup({ query, key: Date.now() });
+    if (dictionary.error) dictionary.reload().catch(() => {});
   }
 
   if (!home.value) return <div className="academic-loading" role={home.error ? 'alert' : 'status'}><Brand/>
@@ -286,8 +292,11 @@ function Learner({ account, route, parts, catalog, site, notify, logout }) {
   </aside><main><div className="mobile-head"><button data-tour="learner-mobile" aria-label="Mở điều hướng" onClick={() => setMenu(!menu)}>☰</button><Brand/></div>
     {home.error && <p role="alert" className="academic-error">{home.error}</p>}{page}
     <footer>{contentDefault.site.footer} · <a href="#/phap-ly">Thông tin bản demo</a></footer>
-  </main>{lookup && dictionary.error && <p role="alert" className="academic-error">{dictionary.error}</p>}
-  <OwlAssistant data={data} patch={patch} words={dictionary.value || []} notify={notify} say={say} lookup={lookup}
+  </main>{lookup && !dictionary.value && <div className="academic-lookup-status">
+    <LoadState remote={dictionary} loading="Đang tải kho từ…"/>
+    <button className="btn" onClick={() => setLookup(null)}>Đóng tra từ</button>
+  </div>}
+  <OwlAssistant data={data} patch={patch} words={dictionary.value || []} notify={notify} say={say} lookup={dictionary.value ? lookup : null}
     onLookup={openDictionary} closeLookup={() => setLookup(null)}
     onTasks={() => { go('/'); setTimeout(() => document.querySelector('[data-tour=learner-plan]')?.scrollIntoView(), 100); }}
     onReport={() => notify('Báo lỗi: gửi mô tả cho nhóm EStudy trong buổi demo.')}
@@ -301,7 +310,7 @@ function Panel({ title, children, color = 'cream', extra, tour }) {
 
 function Home({ data, catalog, site, check, busy, openDictionary }) {
   const done = data.dailyPlan.filter(item => data.todayDone.includes(item.completionKey));
-  const next = data.dailyPlan.find(item => !data.todayDone.includes(item.completionKey)) || data.dailyPlan[0];
+  const next = data.dailyPlan.find(item => !data.todayDone.includes(item.completionKey));
   const cards = contentDefault.modules.filter(module => !module.hidden && module.id !== 'tu-dien');
   const pack = packs.find(item => item.id === 'lo-trinh-' + data.level.toLowerCase()) || packs[0];
   const lessons = typingLessons(pack);
@@ -311,7 +320,7 @@ function Home({ data, catalog, site, check, busy, openDictionary }) {
     <section className="greeting panel cream home61-hero"><div className="home61-intro"><div>
       <span className="home61-kicker">HÀNH TRÌNH TIẾNG ANH CỦA BẠN</span><h1>Chào {data.name}! <span>✦</span></h1>
       <p>Học mỗi ngày một chút, tiến gần hơn đến mục tiêu {data.targetLevel}.</p><div className="actions">
-        <a className="btn dark" href={'#/' + next.id}>Tiếp tục học →</a><button className="btn" onClick={() => openDictionary()}>📖 Tra từ nhanh</button></div>
+        <a className="btn dark" href={next ? '#/' + next.id : '#/lo-trinh'}>{next ? 'Tiếp tục học →' : 'Xem lộ trình →'}</a><button className="btn" onClick={() => openDictionary()}>📖 Tra từ nhanh</button></div>
       </div><img className="home61-owl" src="/owl-estudy.svg" alt=""/></div>
       <div className="streak" data-tour="learner-streak"><span className="date"><small>Hôm nay</small><b>{today.getDate()} Th {today.getMonth() + 1}</b></span>
         <div className="streak-label">🔥 <b>{data.streak} ngày</b><small>Chuỗi học tập</small></div>
@@ -326,10 +335,12 @@ function Home({ data, catalog, site, check, busy, openDictionary }) {
       <div className="study-grid">{catalog.value?.items.slice(0, 3).map(course => <a key={course.id} className="study-tile" href={'#/khoa-hoc/' + course.id}>
         <span className="study-tile-icon">📘</span><div><b>{course.title}</b><small>{course.level} · Miễn phí</small></div><span>›</span></a>)}</div>
     </Panel><div className="split">
-      <Panel title="🗒️ Kế hoạch hôm nay." tour="learner-plan" color="yellow" extra={<span className="ring">{done.length}/{data.dailyPlan.length}<small>bài</small></span>}>
-        <div className="rows">{data.dailyPlan.map(item => <a className={'line ' + (item.id === next.id ? 'highlight' : '')} key={item.id} href={'#/' + item.id}>
+      <Panel title="🗒️ Kế hoạch hôm nay." tour="learner-plan" color="yellow" extra={data.dailyPlan.length > 0 && <span className="ring">{done.length}/{data.dailyPlan.length}<small>bài</small></span>}>
+        <div className="rows">{data.dailyPlan.map(item => <a className={'line ' + (item.id === next?.id ? 'highlight' : '')} key={item.id} href={'#/' + item.id}>
           <span className="line-icon">{done.includes(item) ? '✅' : '◯'}</span><div><small>{item.type}</small><b>{item.title}</b></div><span>{item.minutes} phút ›</span></a>)}</div>
-        <div className="plan-foot"><b>Hôm nay {done.reduce((sum, item) => sum + item.minutes, 0)}/{data.minutes} phút</b></div>
+        {data.dailyPlan.length === 0 && <p>Chưa có bài gợi ý phù hợp với trình độ và thời lượng hiện tại. Bạn có thể mở lộ trình để học thêm.</p>}
+        {data.dailyPlan.length > 0 && !next && <p>Đã hoàn thành các bài gợi ý hôm nay.</p>}
+        <div className="plan-foot"><b>Bài đã làm · {done.reduce((sum, item) => sum + item.minutes, 0)}/{data.minutes} phút ước tính</b></div>
       </Panel>
       <Panel title="🗺️ Lộ trình." tour="learner-road" extra={<a href="#/lo-trinh">Mở →</a>}>
         <div className="road-stat"><strong>{Math.round(count * 100 / lessons.length)}%</strong><p>{count}/{lessons.length} bài gõ trong lộ trình {pack.level}</p></div>
@@ -350,12 +361,12 @@ function Ranking({ account }) {
 }
 
 function History({ data, short }) {
-  const completed = data.sessions.filter(item => item.status === 'Completed');
+  const completed = data.history;
   return <Panel title="📅 Lịch sử học tập" color="pink" extra={short && <a href="#/hoat-dong">Xem tất cả →</a>}>
     {completed.length === 0 && <p>Chưa có phiên học hoàn thành.</p>}
     <div className="rows">{completed.slice(0, short ? 4 : 150).map(s => <div className="line" key={s.id}>
-      <div><b>{s.title}</b><small>{new Date(s.completedAt).toLocaleString('vi-VN')}</small></div>
-      <span>{s.result.percent === null ? 'Tự xác nhận' : s.result.percent + '%'}</span>
+      <div><b>{s.title}</b><small>{s.courseTitle || 'Tự học'} · {new Date(s.completedAt).toLocaleString('vi-VN')}</small></div>
+      <span>{s.percent === null ? 'Không tính điểm' : Number(s.percent.toFixed(1)) + '%'}</span>
     </div>)}</div></Panel>;
 }
 

@@ -26,7 +26,8 @@ export function StaffPortal({ account, parts, logout, onRename }) {
   const tab = (admin ? parts[0] : parts[1]) || 'overview';
   const link = key => '#/' + (admin ? '' : 'teacher/') + key;
   const dashboard = useRemote(admin ? '/admin/demo' : '/teacher/demo', account.id);
-  const studio = useRemote(!admin ? '/studio/courses' : null, account.id);
+  const data = dashboard.value;
+  const studio = useRemote(!admin && tab === 'courses' && data?.canCreateCourses ? '/studio/courses' : null, account.id);
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
   const [busy, setBusy] = useState(false);
@@ -46,7 +47,6 @@ export function StaffPortal({ account, parts, logout, onRename }) {
   }
 
   const go = key => { location.hash = link(key); };
-  const data = dashboard.value;
   let panel;
   if (tab === 'overview' || tab === 'reports') {
     const metrics = admin ? [
@@ -55,7 +55,7 @@ export function StaffPortal({ account, parts, logout, onRename }) {
       ['Lượt ghi danh', data?.enrollments], ['Phiên tự học', data?.studySessions],
     ] : [
       ['Phiên bản khóa', data?.courseCount, () => go('courses')],
-      ['Khóa đã xuất bản', studio.value?.filter(c => c.status === 'Published').length, () => go('courses')],
+      ['Khóa đang công bố', data?.publishedCourseCount, data?.canCreateCourses ? () => go('courses') : undefined],
       ['Học viên ghi danh', data?.roster.length, () => go('students')],
       ['Đã giao', data?.assignments.length, () => go('assignments')], ['Đã hoàn thành đúng hạn', data?.completedAssignments.length],
     ];
@@ -63,7 +63,10 @@ export function StaffPortal({ account, parts, logout, onRename }) {
       <Metrics items={metrics.map(([title, value, action]) => [title, value ?? '…', action])}/></Card>
       {!admin && tab === 'reports' && <Roster rows={data.roster}/>}</>;
   } else if (!admin && tab === 'courses') {
-    panel = <CourseStudio remote={studio} run={run} busy={busy} error={error} courseId={parts[2]} reloadDashboard={dashboard.reload}/>;
+    panel = data && (data.canCreateCourses
+      ? <CourseStudio remote={studio} run={run} busy={busy} error={error} courseId={parts[2]} reloadDashboard={dashboard.reload}/>
+      : <Card title="Quyền soạn khóa"><p>Tài khoản hiện chưa có quyền soạn khóa học. Quản trị viên có thể cấp lại quyền.</p>
+        <a className="btn" href={link('students')}>Xem học viên →</a></Card>);
   } else if (!admin && tab === 'students') {
     panel = data && <Roster rows={data.roster}/>;
   } else if (!admin && tab === 'assignments') {
@@ -221,9 +224,12 @@ function Users({ rows, reload, run, roles, busy }) {
     columns={[
       ['Tên', row => row.name], ['Email', row => row.email], ['Vai trò', row => status(row.kind)],
       ['Trạng thái', row => row.isSuspended ? 'Đã khóa' : 'Hoạt động'],
+      ...(roles ? [['Quyền soạn khóa', row => row.kind === 'Teacher' ? (row.canCreateCourses ? 'Đã cấp' : 'Chưa cấp') : '—']] : []),
       ['Thao tác', row => roles
         ? row.kind === 'Teacher' && <Button disabled={busy} onClick={() => run('/admin/demo/users/' + row.id + '/role',
-          { canCreateCourses: !row.canCreateCourses }, reload)}>{row.canCreateCourses ? 'Thu quyền soạn khóa' : 'Cấp quyền soạn khóa'}</Button>
+          { canCreateCourses: !row.canCreateCourses }, reload,
+          (row.canCreateCourses ? 'Đã thu' : 'Đã cấp') + ' quyền soạn khóa. Giáo viên cần đăng nhập lại.')}>
+          {row.canCreateCourses ? 'Thu quyền soạn khóa' : 'Cấp quyền soạn khóa'}</Button>
         : row.kind !== 'Admin' && <Button disabled={busy} danger={!row.isSuspended} onClick={() => {
           const reason = prompt(row.isSuspended ? 'Lý do mở khóa' : 'Lý do khóa tài khoản');
           if (reason?.trim()) run('/admin/demo/users/' + row.id + '/suspension',
@@ -257,6 +263,9 @@ function ReviewCourses({ account, reloadDashboard }) {
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
   const [busy, setBusy] = useState(false);
+  const [takedown, setTakedown] = useState(null);
+  const [takedownError, setTakedownError] = useState('');
+  const [takedownNotice, setTakedownNotice] = useState('');
   const base = selected && '/admin/courses/' + selected.courseVersionId;
   const details = useRemote(base && base + '/review-detail?' + new URLSearchParams({
     revision: selected.revision, ...(selected.reviewRequestId ? { requestId: selected.reviewRequestId } : {}),
@@ -279,19 +288,20 @@ function ReviewCourses({ account, reloadDashboard }) {
     finally { setBusy(false); }
   }
 
-  async function moderate(row) {
-    if (busy) return;
-    const reason = prompt('Lý do ẩn phiên bản khóa khỏi danh mục');
-    if (!reason?.trim() || !confirm('Ẩn khóa này và dừng truy cập phiên bản đang học?')) return;
-    setBusy(true); setError(''); setNotice('');
+  async function moderate(event) {
+    event.preventDefault();
+    if (busy || !takedown?.reason.trim()) return;
+    setBusy(true); setTakedownError('');
     try {
-      await academic('/admin/courses/' + row.id + '/takedown', {
-        expectedAccountId: account.id, revision: row.revision, reason, requestKey: crypto.randomUUID(),
+      await academic('/admin/courses/' + takedown.row.id + '/takedown', {
+        expectedAccountId: account.id, revision: takedown.row.revision,
+        reason: takedown.reason.trim(), requestKey: takedown.requestKey,
       });
+      setTakedown(null);
+      setTakedownNotice('Đã ẩn phiên bản khóa học.');
       await published.reload();
       await reloadDashboard();
-      setNotice('Đã ẩn phiên bản khóa học.');
-    } catch (error) { setError(error.message); }
+    } catch (error) { setTakedownError(error.message); }
     finally { setBusy(false); }
   }
 
@@ -302,11 +312,29 @@ function ReviewCourses({ account, reloadDashboard }) {
       ['Phiên bản', row => 'v' + row.versionNumber], ['Thao tác', row => <Button onClick={() => setSelected(row)}>Xem hồ sơ</Button>],
     ]}/>}</Card>
     <Card title="Khóa đã xuất bản"><LoadState remote={published}/>
+      {takedownError && !takedown && <p role="alert" className="v6-error">{takedownError}</p>}
+      {takedownNotice && <p role="status" className="v6-notice">{takedownNotice}</p>}
       {published.value && <Table rows={published.value.items || []} columns={[
         ['Khóa học', row => row.title], ['Phiên bản', row => 'v' + row.number],
-        ['Trạng thái', row => row.isBlocked ? 'Đã ẩn' : 'Công khai'],
-        ['Kiểm duyệt', row => !row.isBlocked && <Button danger disabled={busy} onClick={() => moderate(row)}>Ẩn khóa</Button>],
+        ['Trạng thái', row => row.isBlocked ? 'Đã ẩn' : 'Chưa bị ẩn'],
+        ['Kiểm duyệt', row => !row.isBlocked && <Button danger disabled={busy} onClick={() => {
+          setTakedownError(''); setTakedownNotice('');
+          setTakedown({ row, reason: '', requestKey: crypto.randomUUID() });
+        }}>Ẩn khóa</Button>],
       ]}/>}</Card>
+    {takedown && <Modal title={'Ẩn ' + takedown.row.title + ' · v' + takedown.row.number}
+      close={() => { if (!busy) setTakedown(null); }}>
+      <p>Phiên bản sẽ bị ẩn khỏi danh mục và ngừng truy cập. Kết quả đã lưu vẫn có trong lịch sử.</p>
+      <form className="academic-form" onSubmit={moderate}>
+        <label>Lý do<textarea value={takedown.reason} required maxLength={1000} disabled={busy}
+          onChange={event => setTakedown({ ...takedown, reason: event.target.value })}/></label>
+        {takedownError && <p role="alert" className="v6-error">{takedownError}</p>}
+        <div className="v6-actions">
+          <Button type="submit" danger disabled={busy || !takedown.reason.trim()}>Xác nhận ẩn khóa</Button>
+          <Button disabled={busy} onClick={() => { setTakedown(null); setTakedownError(''); }}>Hủy</Button>
+        </div>
+      </form>
+    </Modal>}
     {selected && <Modal title={selected.title} close={() => { if (!busy) setSelected(null); }}>
       <LoadState remote={details}/>{error && <p role="alert" className="v6-error">{error}</p>}
       {details.value && <><p>{details.value.content.summary}</p>

@@ -38,3 +38,15 @@
 - Đã chuyển các workflow browser cũ dùng route V3 sang manual và thêm workflow build nhẹ Academic Demo. Các test lịch sử còn trong repo. CI cloud chưa chạy trong lần bàn giao.
 - Giới hạn đã ghi trong runbook. Xác nhận email demo là mô phỏng, IPA dùng micro giả lập khi smoke. Kích hoạt Teacher mới, thanh toán, live classes và các tiện ích phụ vẫn nằm ngoài kịch bản chấm. Nút ẩn khóa/cấp quyền đã nối API, chưa diễn tập riêng. Build API còn cảnh báo nền CS9107 và seed có cảnh báo truy vấn include nhiều collection.
 - Lệnh mở app, thông tin fixture và bài trình diễn trong [runbook](ACADEMIC-DEMO-RUNBOOK.md).
+
+## Demo Polish · PR #58 — 08/12/2026
+
+- Head được review trước vòng này là `2b6c434`. Review độc lập ghi nhận 8/8 checks và 6/6 workflow runs.
+- Lịch sử tự học trả `durationSeconds` từ lúc bắt đầu đến hoàn thành. Lịch sử chung thêm bản tóm tắt khóa V3 theo quyền sở hữu ghi danh. Streak dùng ngày UTC+7 từ các lượt hoàn thành của cả hai engine và các ngày điểm danh. XP tiếp tục đọc ledger chung.
+- Daily Plan chọn học liệu theo CEFR, giữ bài đã hoàn thành trong ngày và dùng thời lượng ước tính còn lại để đề xuất bài chưa xong. Danh sách bài giao của Teacher vẫn dùng fixture hiện có.
+- Nối lựa chọn giọng với API profile, thay hai liên kết đánh giá chưa triển khai bằng một ghi chú và chỉnh FAQ theo SQL Server. Sửa phản hồi khi lưu từ, tra từ lúc tải kho, lỗi ôn lại từ màn kết quả, và favicon.
+- Admin ẩn phiên bản từ hộp thoại có lý do. Teacher thấy trạng thái quyền soạn khóa sau đăng nhập lại và vẫn truy cập được roster khi quyền soạn bị thu.
+- PASS build API Release `-m:1` và client production tuần tự. API còn cảnh báo CS9107 của baseline. PASS smoke HTTP cho B1 5→15 phút, kết quả khóa V3 cập nhật streak ngay cả trước phiên tự học, lịch sử sắp theo thời điểm hoàn thành và XP khớp leaderboard.
+- PASS một Chromium/page cho FAQ, nút kế hoạch, lịch sử có thời lượng, lịch sử hai nguồn, đổi UK/US và tải lại, đường dẫn lộ trình, Admin hủy/xác nhận ẩn khóa thử, thu rồi cấp lại quyền Teacher. Lượt cuối không có lỗi console ngoài phản hồi 401 dự kiến khi chưa đăng nhập và không có HTTP 5xx. Lượt trước ghi nhận favicon 404 đã sửa và một 429 khi lặp đăng nhập trong cùng cửa sổ rate limit. Lượt cuối qua sau khi cửa sổ hết hạn, giữ nguyên giới hạn.
+- PASS kiểm HTTP sau ẩn khóa. Guest không thấy khóa thử và không mở được trang chi tiết. Phiên đang học bị chặn, kết quả đã hoàn thành còn đọc được với chủ sở hữu và không xuất hiện với Learner khác. Quyền Teacher đã về trạng thái ban đầu.
+- Giữ DB và hai khóa seed. Chỉ dùng SQL/API/Vite local và một Chromium/page, RAM available trước lệnh nặng còn khoảng 7,3–8,5 GiB. Không chạy full suite, full CI local, browser matrix hay load test trong vòng này.

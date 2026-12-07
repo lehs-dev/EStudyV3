@@ -18,13 +18,14 @@ public sealed class AcademicStaff(StudyDbContext db, AcademicCatalog catalog,
     public sealed record AssignmentInput(Guid CourseVersionId, Guid LearnerId, string Title,
         string Instructions, string ActivityId, DateTimeOffset DueAt, Guid RequestId);
     public sealed record SuspensionInput(Guid Revision, bool Suspend, string Reason);
-    public sealed record RoleInput(bool CanCreateCourses);
+    public sealed record RoleInput(bool? CanCreateCourses);
     public sealed record DecisionInput(Guid Revision, bool Approve, string? Reason);
     public sealed record AnnouncementInput(string Announcement);
 
-    public async Task<object> TeacherDashboardAsync(Guid teacher, CancellationToken ct)
+    public async Task<object> TeacherDashboardAsync(Actor actor, CancellationToken ct)
     {
-        var versionIds = db.CourseVersions.Where(v => v.AuthorId == teacher).Select(v => v.Id);
+        var teacher = actor.Id;
+        var versions = db.CourseVersions.AsNoTracking().Where(v => v.AuthorId == teacher);
         var roster = await (from enrollment in db.Enrollments
                             join version in db.CourseVersions on enrollment.CourseVersionId equals version.Id
                             join account in db.AccountStates on enrollment.UserId equals account.UserId
@@ -46,7 +47,15 @@ public sealed class AcademicStaff(StudyDbContext db, AcademicCatalog catalog,
         var completedAssignments = assignments.Where(assignment => sessions.Any(session =>
             session.LearnerId == assignment.LearnerId && IsCompleted(session.Payload, assignment)))
             .Select(row => row.Id).ToArray();
-        return new { roster, assignments, completedAssignments, courseCount = await versionIds.CountAsync(ct) };
+        return new
+        {
+            roster, assignments, completedAssignments,
+            canCreateCourses = actor.Has(Permissions.Create),
+            courseCount = await versions.CountAsync(ct),
+            publishedCourseCount = await versions.CountAsync(v => v.Status == PublicationStatus.Published &&
+                db.Set<PublicationWindow>().Any(window => window.CourseVersionId == v.Id && window.EndedAt == null) &&
+                !db.Set<CourseVersionAccessBlock>().Any(block => block.CourseVersionId == v.Id), ct)
+        };
     }
 
     public async Task CreateAssignmentAsync(Guid teacher, AssignmentInput input, CancellationToken ct)
@@ -152,6 +161,7 @@ public sealed class AcademicStaff(StudyDbContext db, AcademicCatalog catalog,
 
     public async Task SetTeacherRoleAsync(Guid id, RoleInput input, CancellationToken ct)
     {
+        if (!input.CanCreateCourses.HasValue) throw AcademicStudy.Invalid("Chọn cấp hoặc thu quyền soạn khóa.");
         var state = await db.AccountStates.AsNoTracking().SingleOrDefaultAsync(x => x.UserId == id, ct);
         if (state?.AccountKind != "Teacher") throw AcademicStudy.Missing();
         var user = await users.FindByIdAsync(id.ToString()) ?? throw AcademicStudy.Missing();

@@ -26,6 +26,32 @@ public sealed class AcademicCatalog
     public IReadOnlyList<PlanItem> Plan => fixture.Plan.Select(row => new PlanItem(row[0].GetString()!,
         row[1].GetString()!, row[2].GetString()!, row[3].GetInt32())).ToArray();
 
+    internal IReadOnlyList<PlanItem> DailyPlan(string level, int minutes, IReadOnlySet<string> done,
+        IReadOnlySet<string> todayDone)
+    {
+        var candidates = fixture.Activities.Where(a => a.Level == level).Select(a => (a.Module, a.Mode) switch
+        {
+            ("Typing", "copy") => new PlanItem("Gõ câu", a.Title, a.Id, 5),
+            ("Grammar", "choice") => new PlanItem("Ngữ pháp", a.Title, a.Id, 4),
+            ("Reading", "comprehension") => new PlanItem("Đọc hiểu", a.Title, a.Id, 6, a.CompletionKey),
+            ("Video", "dictation") => new PlanItem("Video", a.Title, a.Id, 5, a.CompletionKey),
+            _ => null,
+        }).OfType<PlanItem>().ToList();
+        if (fixture.Words.Any(word => word.Level == level))
+            candidates.Add(new("Từ vựng", $"Từ vựng {level}", $"tu-vung/mo-rong-{level.ToLowerInvariant()}", 5));
+
+        // Keep today's completed suggestions visible and fill only the remaining budget.
+        var plan = candidates.Where(item => todayDone.Contains(item.CompletionKey)).ToList();
+        var remaining = minutes - plan.Sum(item => item.Minutes);
+        foreach (var item in candidates.Where(item => !done.Contains(item.CompletionKey)))
+        {
+            if (item.Minutes > remaining) continue;
+            plan.Add(item);
+            remaining -= item.Minutes;
+        }
+        return plan;
+    }
+
     public IReadOnlyList<Word> Dictionary(string? query)
     {
         var key = SearchKey(query ?? "");
@@ -47,9 +73,9 @@ public sealed class AcademicCatalog
             .Trim().ToLowerInvariant().Replace('đ', 'd');
 
     private sealed record Fixture(Activity[] Activities, Word[] Words, JsonElement[][] Plan);
-    public sealed record PlanItem(string Type, string Title, string Id, int Minutes)
+    public sealed record PlanItem(string Type, string Title, string Id, int Minutes, string? ActivityCompletionKey = null)
     {
-        public string CompletionKey => StudyKey(Id);
+        public string CompletionKey => ActivityCompletionKey ?? StudyKey(Id);
     }
 
     internal static string StudyKey(string id) => id.StartsWith("tu-vung/", StringComparison.Ordinal)

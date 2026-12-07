@@ -83,6 +83,7 @@ def learner_flow(base, suffix):
     learner.request("/demo/profile", prefs, expected=204)
     result = study(learner, ACTIVITY, "copy")
     assert result["xpGranted"] == 20 and result["session"]["result"]["percent"] == 100
+    assert isinstance(result["session"]["durationSeconds"], int) and result["session"]["durationSeconds"] >= 0
     test = study(learner, "ngu-phap/a1-to-be", "fill", "Test", ["am", "Are", "is"])
     assert test["session"]["result"]["percent"] == 100
     assert study(learner, ACTIVITY, "copy")["xpGranted"] == 0
@@ -129,6 +130,12 @@ def learner_flow(base, suffix):
         "revision": result_v3["revision"], "requestKey": str(uuid4()),
     })
     assert final["scorePercent"] == 100
+    home = learner.request("/demo/home")
+    assert home["streak"] >= 1
+    assert home["history"][0]["id"] == session["id"] and home["history"][0]["courseTitle"]
+    assert home["history"][0]["percent"] == 100
+    assert any(row["id"] == result["session"]["id"] and row["courseTitle"] is None for row in home["history"])
+    assert learner.request("/leaderboard?period=all-time")["you"]["xp"] == home["xp"]
     application = learner.request("/teacher-applications/me", {
         "expectedAccountId": learner.account, "requestId": str(uuid4()), "fullName": "Học viên API Smoke",
         "bio": "Hồ sơ giả cho smoke", "teachingExperience": "Sinh hoạt câu lạc bộ tiếng Anh",

@@ -17,4 +17,6 @@ Chỉ đánh dấu các mục có bằng chứng. Lệnh chạy, kết quả và
 - [x] Runbook có lệnh chạy/reset/seed, tài khoản giả, kịch bản chấm và các chức năng mô phỏng hoặc hoãn.
 - [x] Giữ nguyên giới hạn RAM, không chạy full CI/test matrix local và không merge/triển khai.
 
-Chưa kiểm trên micro thật. Luồng ẩn phiên bản khóa và cấp/thu quyền soạn khóa đã nối API nhưng chưa diễn tập riêng. [Runbook](ACADEMIC-DEMO-RUNBOOK.md)
+- [x] Demo Polish kiểm riêng ẩn phiên bản khóa, giữ kết quả cũ, thu quyền Teacher và cấp lại.
+
+Chưa kiểm trên micro thật. [Runbook](ACADEMIC-DEMO-RUNBOOK.md)

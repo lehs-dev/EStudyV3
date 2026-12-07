@@ -36,6 +36,8 @@ public sealed class AcademicStudy(StudyDbContext db, AcademicCatalog catalog, Ti
     }
 
     private sealed record CompletionFact(string CompletionKey, DateTimeOffset CompletedAt);
+    private sealed record HistoryItem(Guid Id, string Title, string? CourseTitle, DateTimeOffset CompletedAt,
+        long DurationSeconds, decimal? Percent);
     private sealed record Answer(string Value, bool? Correct, int? Earned, bool Assisted, bool Skipped, DateTimeOffset AnsweredAt);
     private sealed record Result(int Answered, int TotalItems, int? Earned, int? Total, int? Percent, int Assisted, string[] MissedIds);
     private sealed record State(Guid Id, Activity Activity, string Intent, DateTimeOffset StartedAt)
@@ -61,8 +63,32 @@ public sealed class AcademicStudy(StudyDbContext db, AcademicCatalog catalog, Ti
             FROM [academic].[Sessions]
             WHERE [LearnerId] = {learner} AND JSON_VALUE([Payload], '$.status') = N'Completed'
             """).ToListAsync(ct);
+        var courseCompletions = from session in db.Sessions.AsNoTracking()
+                                join enrollment in db.Enrollments.AsNoTracking()
+                                    on new { Id = session.EnrollmentId, session.CourseVersionId }
+                                    equals new { enrollment.Id, enrollment.CourseVersionId }
+                                where enrollment.UserId == learner && session.Status == SessionStatus.Completed &&
+                                    session.CompletedAt != null && session.Completion != null
+                                select session;
+        var courseDays = await courseCompletions.Select(session => session.CompletedAt!.Value).Distinct().ToListAsync(ct);
+        var courseHistory = await (from session in courseCompletions
+                                   join course in db.CourseVersions.AsNoTracking() on session.CourseVersionId equals course.Id
+                                   orderby session.CompletedAt descending, session.Id
+                                   select new { session.Id, session.LessonTitle, CourseTitle = course.Title, session.StartedAt,
+                                       CompletedAt = session.CompletedAt!.Value, session.Completion!.ScorePercent })
+            .Take(150).ToListAsync(ct);
+        var history = sessions.Where(s => s.CompletedAt.HasValue)
+            .Select(s => new HistoryItem(s.Id, s.Activity.Title, null, s.CompletedAt!.Value,
+                DurationSeconds(s.StartedAt, s.CompletedAt.Value), Grade(s).Percent))
+            .Concat(courseHistory.Select(s => new HistoryItem(s.Id, s.LessonTitle, s.CourseTitle, s.CompletedAt,
+                DurationSeconds(s.StartedAt, s.CompletedAt), s.ScorePercent)))
+            .OrderByDescending(s => s.CompletedAt).ThenBy(s => s.Id).Take(150).ToArray();
         var today = Day(clock.GetUtcNow());
-        var activeDays = profile.CheckIns.Concat(completed.Select(s => Day(s.CompletedAt))).ToHashSet();
+        var done = completed.Select(s => s.CompletionKey).ToHashSet(StringComparer.Ordinal);
+        var todayDone = completed.Where(s => Day(s.CompletedAt) == today)
+            .Select(s => s.CompletionKey).ToHashSet(StringComparer.Ordinal);
+        var activeDays = profile.CheckIns.Concat(completed.Select(s => Day(s.CompletedAt)))
+            .Concat(courseDays.Select(Day)).ToHashSet();
         var anchor = activeDays.Contains(today) ? today : today.AddDays(-1);
         var streak = 0;
         while (activeDays.Contains(anchor.AddDays(-streak))) streak++;
@@ -70,14 +96,14 @@ public sealed class AcademicStudy(StudyDbContext db, AcademicCatalog catalog, Ti
         return new
         {
             profile.Preferences, xp, streak, day = profile.CheckIns.Contains(today) ? today.ToString("yyyy-MM-dd") : "",
-            done = completed.Select(x => x.CompletionKey).Distinct(),
+            done,
             saved = profile.Bank.Keys.Select(id => catalog.Words[id].En),
             srs = profile.Bank.ToDictionary(pair => catalog.Words[pair.Key].En,
                 pair => new { pair.Value.Stage, pair.Value.DueAt, due = pair.Value.DueAt.ToOffset(DemoOffset).ToString("dd/MM HH:mm") }),
             customSets = profile.Sets,
             profile.DictionaryHistory,
-            dailyPlan = catalog.Plan,
-            todayDone = completed.Where(s => Day(s.CompletedAt) == today).Select(x => x.CompletionKey).Distinct(),
+            dailyPlan = catalog.DailyPlan(profile.Preferences.Level, profile.Preferences.Minutes, done, todayDone),
+            todayDone, history,
             sessions = sessions.Select(Project)
         };
     }
@@ -360,6 +386,7 @@ public sealed class AcademicStudy(StudyDbContext db, AcademicCatalog catalog, Ti
         {
             s.Id, activityId = s.Activity.Id, s.Activity.CompletionKey, s.Activity.Module, s.Activity.Mode,
             s.Activity.Title, s.Activity.Level, s.Intent, s.Index, s.Status, s.StartedAt, s.CompletedAt, s.IsRetry,
+            durationSeconds = s.CompletedAt is { } end ? DurationSeconds(s.StartedAt, end) : (long?)null,
             result = showFeedback ? Grade(s) : new Result(s.Answers.Count, s.Activity.Items.Length, null, null, null, 0, []),
             answers = showFeedback ? s.Answers : s.Answers.ToDictionary(pair => pair.Key,
                 pair => pair.Value with { Correct = null, Earned = null }),
@@ -373,6 +400,9 @@ public sealed class AcademicStudy(StudyDbContext db, AcademicCatalog catalog, Ti
             }),
         };
     }
+
+    private static long DurationSeconds(DateTimeOffset start, DateTimeOffset end) =>
+        Math.Max(0, (long)(end - start).TotalSeconds);
 
     private async Task<(AcademicLearner? Row, Profile Data)> LoadAsync(Guid learner, CancellationToken ct)
     {
