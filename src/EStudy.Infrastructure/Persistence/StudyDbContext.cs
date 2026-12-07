@@ -1,4 +1,5 @@
 using EStudy.Domain.Content;
+using EStudy.Infrastructure.AcademicDemo;
 using EStudy.Domain.Learning;
 using EStudy.Infrastructure.Identity;
 using Microsoft.AspNetCore.Identity;
@@ -54,6 +55,7 @@ public sealed class StudyDbContext(DbContextOptions<StudyDbContext> options)
         builder.ConfigureStudyDays();
         builder.ConfigureDailyPlans();
         builder.ConfigureXpLedger();
+        builder.ConfigureAcademicDemo();
         builder.ConfigureLeaderboardModeration();
         builder.ConfigureReview();
         builder.ConfigureTeacherApplications();

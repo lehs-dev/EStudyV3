@@ -255,6 +255,63 @@ public sealed class CourseVersion
         Revision = revision;
     }
 
+    public void EditDetails(string title, string? summary, string? objective, Guid revision)
+    {
+        RequireEditable();
+        var validatedTitle = Required(title, 160);
+        var validatedSummary = Optional(summary, 2000);
+        var validatedObjective = Optional(objective, 1000);
+        CheckRevision(revision);
+        Title = validatedTitle;
+        Summary = validatedSummary;
+        Objective = validatedObjective;
+        Revision = revision;
+    }
+
+    public Lesson RemoveLesson(Guid lessonId, Guid revision)
+    {
+        RequireEditable();
+        CheckRevision(revision);
+        var lesson = FindLesson(lessonId);
+        var section = FindSection(lesson.SectionId);
+        section.RemoveLesson(lesson);
+        section.SortByPosition();
+        section.Renumber();
+        _lessons.Remove(lesson);
+        Revision = revision;
+        return lesson;
+    }
+
+    public ContentBlock RemoveExercise(Guid lessonId, Guid blockId, Guid revision)
+    {
+        RequireEditable();
+        CheckRevision(revision);
+        var lesson = FindLesson(lessonId);
+        var block = ExerciseBlock(lesson, blockId);
+        lesson.RemoveBlock(block);
+        Revision = revision;
+        return block;
+    }
+
+    public void EditTypingExercise(Guid lessonId, Guid blockId, string prompt, string expected, Guid revision)
+    {
+        RequireEditable();
+        CheckRevision(revision);
+        var block = ExerciseBlock(FindLesson(lessonId), blockId);
+        if (block.SchemaVersion != "typing/1")
+            throw new DomainException("content.invalid_exercise", "This editor supports typing exercises.");
+        var payload = System.Text.Json.JsonSerializer.Serialize(new { prompt });
+        var answer = System.Text.Json.JsonSerializer.Serialize(new { expected });
+        ExerciseSchema.Validate(ExerciseType.Typing, payload, answer);
+        block.UpdatePayload(payload);
+        block.Exercise!.ChangeAnswer(answer);
+        Revision = revision;
+    }
+
+    private static ContentBlock ExerciseBlock(Lesson lesson, Guid blockId) =>
+        lesson.Blocks.SingleOrDefault(b => b.Id == blockId && b.Exercise is not null)
+        ?? throw new DomainException("content.not_found", "Exercise not found.");
+
     public void AddInstructionBlock(Guid lessonId, string text, Guid revision, Guid blockId,
         bool requiresAcknowledgment = false)
     {
@@ -554,6 +611,12 @@ public sealed class Lesson
     internal void SetPosition(int position) => Position = position;
     internal void Relocate(Guid sectionId, int position) { SectionId = sectionId; Position = position; }
     internal void AddBlock(ContentBlock block) => _blocks.Add(block);
+    internal void RemoveBlock(ContentBlock block)
+    {
+        _blocks.Remove(block);
+        _blocks.Sort((a, b) => a.Position.CompareTo(b.Position));
+        for (var i = 0; i < _blocks.Count; i++) _blocks[i].SetPosition(i + 1);
+    }
     internal ContentBlock? FirstInstructionBlock => _blocks.Where(b => b.Type == BlockType.Instruction).OrderBy(b => b.Position).FirstOrDefault();
     // The lesson's instruction is the text of its first instruction block;
     // sessions freeze it at start, so it stays readable from the aggregate.

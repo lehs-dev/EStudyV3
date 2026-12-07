@@ -33,8 +33,9 @@ export type VocabularyCollectionDetail = {
   accountId: string; collection: VocabularyCollection; groups: VocabularyCollectionGroup[];
 };
 export class ApiError extends Error { constructor(public status: number, message: string, public code: string | null = null, public existingMode: string | null = null) { super(message); } }
-export async function api<T>(path: string, body?: object, signal?: AbortSignal): Promise<T> {
+export async function api<T>(path: string, body?: object, signal?: AbortSignal, accountId?: string): Promise<T> {
   const headers: Record<string, string> = { Accept: 'application/json' };
+  if (accountId) headers['X-EStudy-Account'] = accountId;
   if (body !== undefined) {
     const csrf = await fetch('/api/v1/auth/csrf', { credentials: 'same-origin', cache: 'no-store' });
     if (!csrf.ok) throw new ApiError(csrf.status, 'Không lấy được CSRF token.');

@@ -8,6 +8,7 @@ using EStudy.Application.Identity;
 using EStudy.Application.Learning;
 using EStudy.Application.Retention;
 using EStudy.Infrastructure;
+using EStudy.Infrastructure.AcademicDemo;
 using EStudy.Infrastructure.Identity;
 using EStudy.Infrastructure.Persistence;
 using EStudy.Infrastructure.Retention;
@@ -15,15 +16,21 @@ using Microsoft.AspNetCore.Antiforgery;
 using Microsoft.AspNetCore.Diagnostics;
 using Microsoft.AspNetCore.RateLimiting;
 
+var resetAcademicDemo = args.Contains("--reset-demo");
+var seedAcademicDemo = args.Contains("--seed-demo");
 var initialGovernance = args.Contains("--bootstrap-governance");
 var upgradeGovernance = args.Contains("--upgrade-governance");
 var seedLocalRoles = args.Contains("--seed-local");
 var seedDemoVocabulary = args.Contains("--seed-demo-vocabulary");
 var seedDemoCurriculum = args.Contains("--seed-demo-curriculum");
-if (new[] { initialGovernance, upgradeGovernance, seedLocalRoles, seedDemoVocabulary, seedDemoCurriculum }.Count(enabled => enabled) > 1)
+if (new[] { initialGovernance, upgradeGovernance, seedLocalRoles, seedDemoVocabulary, seedDemoCurriculum, resetAcademicDemo, seedAcademicDemo }.Count(enabled => enabled) > 1)
     throw new InvalidOperationException("Run one local seed command at a time.");
-var builder = WebApplication.CreateBuilder(args.Where(a => a is not ("--bootstrap-governance" or "--upgrade-governance" or "--seed-local" or "--seed-demo-vocabulary" or "--seed-demo-curriculum")).ToArray());
+var builder = WebApplication.CreateBuilder(args.Where(a => a is not ("--bootstrap-governance" or "--upgrade-governance" or "--seed-local" or "--seed-demo-vocabulary" or "--seed-demo-curriculum" or "--seed-demo" or "--reset-demo")).ToArray());
 builder.Services.AddInfrastructure(builder.Configuration, builder.Environment);
+builder.Services.AddSingleton<AcademicCatalog>();
+builder.Services.AddScoped<AcademicAccounts>();
+builder.Services.AddScoped<AcademicStudy>();
+builder.Services.AddScoped<AcademicStaff>();
 builder.Services.AddAuthorization();
 builder.Services.AddProblemDetails();
 builder.Services.AddOpenApi();
@@ -74,6 +81,11 @@ builder.Services.AddRateLimiter(o =>
         _ => new FixedWindowRateLimiterOptions { PermitLimit = 12, Window = TimeSpan.FromMinutes(1), QueueLimit = 0 }));
 });
 var app = builder.Build();
+if (seedAcademicDemo || resetAcademicDemo)
+{
+    await AcademicBootstrap.RunAsync(app.Services, resetAcademicDemo);
+    return;
+}
 if (initialGovernance)
 {
     if (!Guid.TryParse(builder.Configuration["GovernanceBootstrap:TargetId"], out var target))
@@ -153,6 +165,8 @@ api.AddEndpointFilter(async (context, next) =>
     }
     return await next(context);
 });
+if (app.Environment.IsDevelopment() && AcademicBootstrap.IsTarget(builder.Configuration))
+    api.MapAcademicDemo();
 api.MapGet("/auth/csrf", (HttpContext ctx, IAntiforgery antiforgery) =>
 {
     ctx.Response.Headers.CacheControl = "no-store";

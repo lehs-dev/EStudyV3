@@ -16,6 +16,7 @@ internal sealed class XpLedgerEntry
         OccurredAt = at.ToUniversalTime();
         switch (grant.Kind)
         {
+            case XpGrantKind.SelfStudyCompleted or XpGrantKind.SelfStudyReview: AcademicSessionId = sourceId; break;
             case XpGrantKind.DueReview: ReviewLogId = sourceId; break;
             case XpGrantKind.DailyGoal: StudyDayId = sourceId; break;
             case XpGrantKind.LessonCompleted or XpGrantKind.LessonPerfect or XpGrantKind.SectionCompleted: SessionId = sourceId; break;
@@ -43,6 +44,7 @@ internal sealed class XpLedgerEntry
     public XpGrantKind Kind { get; private set; }
     public int Delta { get; private set; }
     public Guid? SessionId { get; private set; }
+    public Guid? AcademicSessionId { get; private set; }
     public Guid? ReviewLogId { get; private set; }
     public Guid? StudyDayId { get; private set; }
     public DateTimeOffset OccurredAt { get; private set; }

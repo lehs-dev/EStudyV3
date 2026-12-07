@@ -1,0 +1,400 @@
+using System.Text.Json;
+using System.Text.RegularExpressions;
+using EStudy.Application.Common;
+using EStudy.Domain.Engagement;
+using EStudy.Domain.Content;
+using EStudy.Domain.Learning;
+using EStudy.Domain.Retention;
+using EStudy.Infrastructure.Persistence;
+using Microsoft.EntityFrameworkCore;
+using static EStudy.Infrastructure.AcademicDemo.AcademicCatalog;
+
+namespace EStudy.Infrastructure.AcademicDemo;
+
+public sealed class AcademicStudy(StudyDbContext db, AcademicCatalog catalog, TimeProvider clock)
+{
+    private static readonly TimeSpan DemoOffset = TimeSpan.FromHours(7);
+    private static readonly string[] Levels = ["A1", "A2", "B1", "B2", "C1", "C2"];
+    private static readonly string[] Goals = ["Giao tiếp", "IELTS", "TOEIC", "Công việc", "Du lịch"];
+    private static readonly string[] Certificates = ["IELTS", "TOEIC", "Chưa rõ / Chỉ muốn học"];
+    private static readonly int[] Minutes = [5, 10, 15, 30, 45, 60, 180];
+
+    public sealed record Preferences(string? Name, string Level, string TargetLevel, string Goal, string Certificate,
+        string Accent, int Minutes, bool Privacy, bool Onboarded);
+    public sealed record WordSet(string Id, string Name, string[] Words);
+    public sealed record BankInput(string[]? Saved, WordSet[]? CustomSets, string[]? DictionaryHistory);
+    public sealed record StartInput(string ActivityId, string Mode, string? Intent, bool? Resume, Guid? RetrySessionId,
+        string[]? WordIds);
+    public sealed record SessionInput(string Action, string? ItemId, string? Value, bool Skip, int? Index);
+    internal sealed record CardSchedule(int Stage, DateTimeOffset DueAt);
+    internal sealed record Profile(Preferences Preferences)
+    {
+        public Dictionary<string, CardSchedule> Bank { get; set; } = [];
+        public WordSet[] Sets { get; set; } = [];
+        public string[] DictionaryHistory { get; set; } = [];
+        public DateOnly[] CheckIns { get; set; } = [];
+    }
+
+    private sealed record Answer(string Value, bool? Correct, int? Earned, bool Assisted, bool Skipped, DateTimeOffset AnsweredAt);
+    private sealed record Result(int Answered, int TotalItems, int? Earned, int? Total, int? Percent, int Assisted, string[] MissedIds);
+    private sealed record State(Guid Id, Activity Activity, string Intent, DateTimeOffset StartedAt)
+    {
+        public int Index { get; set; }
+        public string Status { get; set; } = "InProgress";
+        public Dictionary<string, Answer> Answers { get; init; } = [];
+        public Dictionary<string, string> Drafts { get; init; } = [];
+        public Dictionary<string, bool> Hints { get; init; } = [];
+        public DateTimeOffset? CompletedAt { get; set; }
+        public bool IsRetry { get; set; }
+    }
+
+    public async Task<object> DashboardAsync(Guid learner, CancellationToken ct)
+    {
+        var (_, profile) = await LoadAsync(learner, ct);
+        var data = await db.Set<AcademicSession>().AsNoTracking().Where(x => x.LearnerId == learner)
+            .OrderByDescending(x => x.UpdatedAt).Take(150).ToListAsync(ct);
+        var sessions = data.Select(x => Decode<State>(x.Payload)).ToArray();
+        var completed = sessions.Where(x => x.Status == "Completed").ToArray();
+        var today = Day(clock.GetUtcNow());
+        var activeDays = profile.CheckIns.Concat(completed.Select(s => Day(s.CompletedAt!.Value))).ToHashSet();
+        var anchor = activeDays.Contains(today) ? today : today.AddDays(-1);
+        var streak = 0;
+        while (activeDays.Contains(anchor.AddDays(-streak))) streak++;
+        var xp = await db.Set<XpLedgerEntry>().Where(x => x.LearnerId == learner).SumAsync(x => (long)x.Delta, ct);
+        return new
+        {
+            profile.Preferences, xp, streak, day = profile.CheckIns.Contains(today) ? today.ToString("yyyy-MM-dd") : "",
+            done = completed.Select(x => x.Activity.CompletionKey).Distinct(),
+            saved = profile.Bank.Keys.Select(id => catalog.Words[id].En),
+            srs = profile.Bank.ToDictionary(pair => catalog.Words[pair.Key].En,
+                pair => new { pair.Value.Stage, pair.Value.DueAt, due = pair.Value.DueAt.ToOffset(DemoOffset).ToString("dd/MM HH:mm") }),
+            customSets = profile.Sets,
+            profile.DictionaryHistory,
+            dailyPlan = catalog.Plan,
+            todayDone = completed.Where(s => Day(s.CompletedAt!.Value) == today).Select(x => x.Activity.CompletionKey).Distinct(),
+            sessions = sessions.Select(Project)
+        };
+    }
+
+    public async Task SavePreferencesAsync(Guid learner, Preferences input, CancellationToken ct)
+    {
+        if (!Levels.Contains(input.Level) || !Levels.Contains(input.TargetLevel) ||
+            Array.IndexOf(Levels, input.TargetLevel) < Array.IndexOf(Levels, input.Level) ||
+            !Goals.Contains(input.Goal) || !Certificates.Contains(input.Certificate) ||
+            input.Accent is not ("Anh-Anh" or "Anh-Mỹ") || !Minutes.Contains(input.Minutes) ||
+            input.Name?.Trim().Length is not (>= 2 and <= 40))
+            throw Invalid("Lựa chọn hồ sơ chưa hợp lệ.");
+        await using var tx = await db.Database.BeginTransactionAsync(ct);
+        await LockAsync(learner, ct);
+        var (row, state) = await LoadAsync(learner, ct);
+        var preferences = input with { Name = input.Name.Trim(), Onboarded = true };
+        Save(row, state with { Preferences = preferences });
+        var learning = await db.LearningProfiles.FindAsync([learner], ct);
+        var level = Enum.Parse<ProficiencyLevel>(preferences.Level);
+        var accent = preferences.Accent == "Anh-Anh" ? "UK" : "US";
+        var now = clock.GetUtcNow();
+        if (learning is null)
+            db.LearningProfiles.Add(LearningProfile.Create(learner, level, preferences.Goal, accent,
+                preferences.Minutes, "Asia/Ho_Chi_Minh", "Anonymous", null, Guid.NewGuid(), now));
+        else
+            learning.ChangePreferences(level, preferences.Goal, accent, preferences.Minutes, "Asia/Ho_Chi_Minh",
+                learning.LeaderboardDisplayMode, learning.LeaderboardDisplayName, Guid.NewGuid(), now);
+        await db.SaveChangesAsync(ct);
+        await tx.CommitAsync(ct);
+    }
+
+    public async Task CheckInAsync(Guid learner, CancellationToken ct)
+    {
+        await using var tx = await db.Database.BeginTransactionAsync(ct);
+        await LockAsync(learner, ct);
+        var (row, state) = await LoadAsync(learner, ct);
+        state.CheckIns = state.CheckIns.Append(Day(clock.GetUtcNow())).Distinct()
+            .OrderDescending().Take(366).ToArray();
+        Save(row, state);
+        await db.SaveChangesAsync(ct);
+        await tx.CommitAsync(ct);
+    }
+
+    public async Task SaveBankAsync(Guid learner, BankInput input, CancellationToken ct)
+    {
+        await using var tx = await db.Database.BeginTransactionAsync(ct);
+        await LockAsync(learner, ct);
+        var (row, state) = await LoadAsync(learner, ct);
+        if (input.Saved is { } saved)
+        {
+            var ids = WordIds(saved, 100);
+            var now = clock.GetUtcNow();
+            state.Bank = ids.ToDictionary(id => id, id => state.Bank.GetValueOrDefault(id) ?? new CardSchedule(0, now));
+            state.Sets = state.Sets.Select(set => set with
+            {
+                Words = set.Words.Where(w => state.Bank.ContainsKey(catalog.WordsByTerm[w].Id)).ToArray()
+            }).ToArray();
+        }
+        if (input.CustomSets is { } sets)
+        {
+            if (sets.Length > 20 || sets.Any(set => set is null || !Guid.TryParse(set.Id, out _) ||
+                string.IsNullOrWhiteSpace(set.Name) || set.Name.Trim().Length > 50 || set.Words is null) ||
+                sets.Select(set => set.Id).Distinct().Count() != sets.Length ||
+                sets.Select(set => SearchKey(set.Name)).Distinct().Count() != sets.Length)
+                throw Invalid("Bộ từ cần tên riêng từ 1 đến 50 ký tự.");
+            state.Sets = sets.Select(set => new WordSet(set.Id, set.Name.Trim(), WordIds(set.Words, 100)
+                .Where(state.Bank.ContainsKey).Select(id => catalog.Words[id].En).ToArray())).ToArray();
+        }
+        if (input.DictionaryHistory is { } history)
+            state.DictionaryHistory = WordIds(history, 20).Select(id => catalog.Words[id].En).ToArray();
+        Save(row, state);
+        await db.SaveChangesAsync(ct);
+        await tx.CommitAsync(ct);
+    }
+
+    public async Task<object> StartAsync(Guid learner, StartInput input, CancellationToken ct)
+    {
+        if (string.IsNullOrWhiteSpace(input.ActivityId) || input.ActivityId.Length > 240 ||
+            input.Intent is not (null or "Study" or "Practice" or "Test"))
+            throw Invalid("Phiên học chưa hợp lệ.");
+        var intent = input.Intent ?? "Study";
+        await using var tx = await db.Database.BeginTransactionAsync(ct);
+        await LockAsync(learner, ct);
+        var existing = await db.Set<AcademicSession>().Where(x => x.LearnerId == learner)
+            .OrderByDescending(x => x.UpdatedAt).Take(150).ToListAsync(ct);
+        var now = clock.GetUtcNow();
+        Activity activity;
+        if (input.RetrySessionId is { } retry)
+        {
+            var sourceRow = existing.FirstOrDefault(row => row.Id == retry) ?? throw Missing();
+            var source = Decode<State>(sourceRow.Payload);
+            var missed = Grade(source).MissedIds;
+            if (source.Status != "Completed" || missed.Length == 0) throw Invalid("Phiên chưa có câu sai để ôn.");
+            activity = source.Activity with
+            {
+                Id = source.Activity.Id + ":retry:" + retry.ToString("N"),
+                Items = source.Activity.Items.Where(i => missed.Contains(i.Id)).ToArray()
+            };
+            intent = "Practice";
+        }
+        else
+        {
+            if (input.Resume != false)
+            {
+                var resumed = existing.Select(row => Decode<State>(row.Payload)).FirstOrDefault(s =>
+                    s.Status == "InProgress" && s.Activity.Id == input.ActivityId &&
+                    s.Activity.Mode == input.Mode && s.Intent == intent);
+                if (resumed is not null) return Project(resumed);
+            }
+            activity = input.ActivityId.StartsWith("tu-vung/", StringComparison.Ordinal)
+                ? await VocabularyActivityAsync(learner, input, now, ct)
+                : catalog.Find(input.ActivityId, input.Mode) ?? throw Missing();
+        }
+        var state = new State(Guid.NewGuid(), activity, intent, now) { IsRetry = input.RetrySessionId.HasValue };
+        db.Set<AcademicSession>().Add(new()
+        {
+            Id = state.Id, LearnerId = learner, UpdatedAt = now, Payload = Encode(state)
+        });
+        await db.SaveChangesAsync(ct);
+        await tx.CommitAsync(ct);
+        return Project(state);
+    }
+
+    public async Task<object> UpdateAsync(Guid learner, Guid id, SessionInput input, CancellationToken ct)
+    {
+        await using var tx = await db.Database.BeginTransactionAsync(ct);
+        await LockAsync(learner, ct);
+        var row = await db.Set<AcademicSession>().SingleOrDefaultAsync(x => x.Id == id && x.LearnerId == learner, ct)
+            ?? throw Missing();
+        var state = Decode<State>(row.Payload);
+        var now = clock.GetUtcNow();
+        if (state.Status != "InProgress")
+            return new { session = Project(state), changed = false, xpGranted = 0 };
+        var item = state.Activity.Items.SingleOrDefault(x => x.Id == input.ItemId);
+        var value = input.Value ?? "";
+        if (value.Length > 2000) throw Invalid("Đáp án tối đa 2.000 ký tự.");
+        int xp = 0;
+        switch (input.Action)
+        {
+            case "draft" when item is not null && !state.Answers.ContainsKey(item.Id):
+                state.Drafts[item.Id] = value;
+                break;
+            case "hint" when item is { Type: "text" } && !state.Answers.ContainsKey(item.Id) && state.Intent != "Test":
+                state.Hints[item.Id] = true;
+                break;
+            case "answer" when item is not null:
+                if (state.Answers.ContainsKey(item.Id))
+                    return new { session = Project(state), changed = false, xpGranted = 0 };
+                if (item.Type == "rating")
+                {
+                    if (input.Skip || !Enum.GetNames<RecallRating>().Contains(value))
+                        throw Invalid("Chọn một mức độ nhớ hợp lệ.");
+                    xp = await RateAsync(learner, state.Id, item, Enum.Parse<RecallRating>(value), now, ct);
+                }
+                state.Answers[item.Id] = Evaluate(item, value, input.Skip, state.Hints.ContainsKey(item.Id), now);
+                state.Drafts.Remove(item.Id);
+                break;
+            case "move" when input.Index is >= 0 && input.Index < state.Activity.Items.Length:
+                state.Index = input.Index.Value;
+                break;
+            case "abandon":
+                state.Status = "Abandoned";
+                break;
+            case "finish" when state.Answers.Count == state.Activity.Items.Length:
+                state.CompletedAt = now;
+                state.Status = "Completed";
+                if (!state.IsRetry && state.Activity.Mode != "review")
+                {
+                    var grant = XpGrant.SelfStudyCompleted(state.Activity.CompletionKey);
+                    if (!await db.Set<XpLedgerEntry>().AnyAsync(x => x.LearnerId == learner && x.SourceKey == grant.SourceKey, ct))
+                    {
+                        db.Set<XpLedgerEntry>().Add(new(learner, grant, state.Id, now));
+                        xp = grant.Delta;
+                    }
+                }
+                break;
+            default:
+                throw Invalid("Thao tác không hợp lệ cho phiên này.");
+        }
+        row.Payload = Encode(state);
+        row.UpdatedAt = now;
+        await db.SaveChangesAsync(ct);
+        await tx.CommitAsync(ct);
+        return new { session = Project(state), changed = true, xpGranted = xp };
+    }
+
+    private async Task<Activity> VocabularyActivityAsync(Guid learner, StartInput input, DateTimeOffset now, CancellationToken ct)
+    {
+        var template = catalog.Find("tu-vung", input.Mode) ?? throw Missing();
+        if (input.WordIds is not { Length: > 0 and <= 100 }) throw Missing();
+        var requested = input.WordIds.ToHashSet();
+        if (!requested.All(catalog.Words.ContainsKey)) throw Invalid("Có từ không thuộc kho học liệu.");
+        var source = input.ActivityId.Split('/')[1];
+        var (_, state) = await LoadAsync(learner, ct);
+        IEnumerable<string> allowed = source switch
+        {
+            "review" when input.Mode == "review" => state.Bank.Where(x => x.Value.DueAt <= now).Select(x => x.Key),
+            _ when input.Mode == "review" => [],
+            "saved" => state.Bank.Keys,
+            "oxford-3000" or "oxford-5000" => catalog.Words.Keys,
+            _ when source.StartsWith("set-", StringComparison.Ordinal) =>
+                (state.Sets.FirstOrDefault(s => "set-" + s.Id == source)?.Words ?? []).Select(w => catalog.WordsByTerm[w].Id),
+            _ when source.StartsWith("chu-de-", StringComparison.Ordinal) => catalog.Words.Values
+                .Where(w => "chu-de-" + SearchKey(w.Topic ?? "").Replace(' ', '-') == source).Select(w => w.Id),
+            _ => [],
+        };
+        var ids = allowed.ToHashSet();
+        if (!requested.IsSubsetOf(ids)) throw Invalid("Danh sách từ đã thay đổi. Hãy tải lại và chọn bài ôn.");
+        var items = template.Items.Where(i => requested.Contains(i.Id)).ToArray();
+        return template with { Id = input.ActivityId, CompletionKey = "tu-vung/" + source, Items = items };
+    }
+
+    private async Task<int> RateAsync(Guid learner, Guid sessionId, Item item, RecallRating rating,
+        DateTimeOffset now, CancellationToken ct)
+    {
+        var (row, state) = await LoadAsync(learner, ct);
+        if (!state.Bank.TryGetValue(item.Id, out var card)) throw Invalid("Từ này đã được bỏ lưu.");
+        var transition = new ReviewSchedule(card.Stage, card.DueAt).Review(rating, now);
+        if (!transition.WasDue) throw Invalid("Từ này đã được ôn. Hãy cập nhật danh sách đến hạn.");
+        state.Bank[item.Id] = new(transition.Next.Stage, transition.Next.DueAt);
+        Save(row, state);
+        if (!transition.DueXpEligible) return 0;
+        var grant = XpGrant.SelfStudyReview(sessionId, item.Id);
+        db.Set<XpLedgerEntry>().Add(new(learner, grant, sessionId, now));
+        return grant.Delta;
+    }
+
+    private static Answer Evaluate(Item item, string value, bool skip, bool assisted, DateTimeOffset now)
+    {
+        if (item.Type is "confirm" or "rating")
+        {
+            if (skip || (item.Type == "confirm" && value != "confirmed")) throw Invalid("Cần xác nhận trước khi tiếp tục.");
+            return new(value, null, null, false, false, now);
+        }
+        if (!skip && string.IsNullOrWhiteSpace(value)) throw Invalid("Hãy nhập hoặc chọn đáp án.");
+        if (!skip && item.Type == "choice" && item.Options?.Contains(value) != true)
+            throw Invalid("Đáp án không nằm trong các lựa chọn.");
+        var correct = !skip && (item.Type == "choice" ? value == item.Correct :
+            item.Accepted?.Any(expected => Normalize(expected) == Normalize(value)) == true);
+        return new(skip ? "" : value, correct, correct && !assisted ? 1 : 0, assisted, skip, now);
+    }
+
+    private static string Normalize(string value)
+    {
+        var text = value.Normalize().ToLowerInvariant().Trim()
+            .Replace('’', '\'').Replace('‘', '\'').Replace('“', '"').Replace('”', '"');
+        return Regex.Replace(Regex.Replace(text, @"[.!?\s]+$", ""), @"\s+", " ");
+    }
+
+    private static Result Grade(State state)
+    {
+        var scored = state.Activity.Items.Where(item => item.Type is "text" or "choice").ToArray();
+        var earned = scored.Sum(item => state.Answers.GetValueOrDefault(item.Id)?.Earned ?? 0);
+        return new(state.Answers.Count, state.Activity.Items.Length, scored.Length == 0 ? null : earned,
+            scored.Length == 0 ? null : scored.Length, scored.Length == 0 ? null :
+                (int)Math.Round(100.0 * earned / scored.Length, MidpointRounding.AwayFromZero),
+            state.Answers.Values.Count(a => a.Assisted),
+            scored.Where(item => state.Answers.TryGetValue(item.Id, out var answer) && answer.Earned != 1)
+                .Select(item => item.Id).ToArray());
+    }
+
+    private static object Project(State s)
+    {
+        var completed = s.Status == "Completed";
+        var showFeedback = completed || s.Intent != "Test";
+        return new
+        {
+            s.Id, activityId = s.Activity.Id, s.Activity.CompletionKey, s.Activity.Module, s.Activity.Mode,
+            s.Activity.Title, s.Activity.Level, s.Intent, s.Index, s.Status, s.StartedAt, s.CompletedAt, s.IsRetry,
+            result = showFeedback ? Grade(s) : new Result(s.Answers.Count, s.Activity.Items.Length, null, null, null, 0, []),
+            answers = showFeedback ? s.Answers : s.Answers.ToDictionary(pair => pair.Key,
+                pair => pair.Value with { Correct = null, Earned = null }),
+            s.Drafts, s.Hints,
+            items = s.Activity.Items.Select(item =>
+            {
+                var reveal = completed || (showFeedback && (s.Answers.ContainsKey(item.Id) || s.Hints.ContainsKey(item.Id))) ||
+                    (item.Visible && s.Intent != "Test");
+                return reveal || item.Type is "confirm" or "rating" ? item :
+                    item with { Accepted = null, Correct = null, Reference = null, Explanation = null, Translation = null };
+            }),
+        };
+    }
+
+    private async Task<(AcademicLearner? Row, Profile Data)> LoadAsync(Guid learner, CancellationToken ct)
+    {
+        var row = await db.Set<AcademicLearner>().FindAsync([learner], ct);
+        if (row is not null) return (row, Decode<Profile>(row.Payload));
+        var name = await db.AccountStates.Where(s => s.UserId == learner).Select(s => s.DisplayName).SingleOrDefaultAsync(ct);
+        return (null, new(new(name ?? "Học viên", "A1", "B1", "Giao tiếp", Certificates[^1], "Anh-Mỹ", 15, false, false)));
+    }
+
+    private void Save(AcademicLearner? row, Profile state)
+    {
+        if (row is null) throw new InvalidOperationException("An academic learner profile must be initialized at registration.");
+        row.Payload = Encode(state);
+    }
+
+    internal static AcademicLearner NewLearner(Guid id, string name, bool onboarded) => new()
+    {
+        Id = id, Payload = Encode(new Profile(new(name, "A1", "B1", "Giao tiếp", Certificates[^1], "Anh-Mỹ", 15, false, onboarded)))
+    };
+
+    private string[] WordIds(string[] terms, int max)
+    {
+        if (terms.Length > max || terms.Any(t => string.IsNullOrWhiteSpace(t) || !catalog.WordsByTerm.ContainsKey(t)))
+            throw Invalid("Danh sách từ chưa hợp lệ.");
+        return terms.Select(t => catalog.WordsByTerm[t].Id).Distinct().ToArray();
+    }
+
+    private Task LockAsync(Guid id, CancellationToken ct)
+    {
+        var key = "EStudy:AcademicLearner:" + id.ToString("D");
+        return db.Database.ExecuteSqlInterpolatedAsync($"""
+            DECLARE @result int;
+            EXEC @result = sys.sp_getapplock @Resource = {key}, @LockMode = N'Exclusive',
+                @LockOwner = N'Transaction', @LockTimeout = 8000;
+            IF @result < 0 THROW 51069, 'Academic learner lock unavailable.', 1;
+            """, ct);
+    }
+
+    private static DateOnly Day(DateTimeOffset value) => DateOnly.FromDateTime(value.ToOffset(DemoOffset).DateTime);
+    private static string Encode<T>(T data) => JsonSerializer.Serialize(data, Json);
+    private static T Decode<T>(string data) => JsonSerializer.Deserialize<T>(data, Json)!;
+    internal static UseCaseException Invalid(string message) => new(400, "academic.invalid", message);
+    internal static UseCaseException Missing() => new(404, "academic.not_found", "Không tìm thấy nội dung hoặc phiên học.");
+}

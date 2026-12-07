@@ -1,0 +1,224 @@
+import React, { useRef, useState } from 'react';
+import { academic, useRemote } from './academic';
+import { LearningActivities } from './app/LearningActivities';
+import { CompletionResult } from './app/CompletionResult';
+import { FilterSelect, SearchField } from './v6/ui';
+
+const href = path => '#' + path;
+const open = path => { location.hash = path; };
+const guid = value => /^[0-9a-f-]{36}$/i.test(value || '');
+
+export function LoadState({ remote, loading = 'Đang tải…' }) {
+  if (remote.error) return <p role="alert" className="academic-error">{remote.error}{' '}
+    <button className="btn" onClick={() => remote.reload().catch(() => {})}>Thử lại</button></p>;
+  return remote.loading && !remote.value ? <p role="status">{loading}</p> : null;
+}
+
+export function CourseHub({ parts, catalog, account, onLogin, refresh }) {
+  const [query, setQuery] = useState('');
+  const [level, setLevel] = useState('');
+  const [page, setPage] = useState(1);
+  const catalogRoute = parts[0] === 'khoa-hoc';
+  const assignmentsRoute = parts[0] === 'bai-duoc-giao' || parts[1] === 'bai-duoc-giao';
+  const selected = catalogRoute && guid(parts[1]) ? parts[1] : null;
+  const params = new URLSearchParams({ page: String(page) });
+  if (query.trim()) params.set('q', query.trim());
+  if (level) params.set('level', level);
+  const filtered = Boolean(query.trim() || level || page !== 1);
+  const search = useRemote(filtered && !selected && !assignmentsRoute ? '/catalog?' + params : null);
+  const source = filtered ? search : catalog;
+  const enrollments = useRemote(account && !selected && !assignmentsRoute ? '/enrollments' : null, account?.id);
+  const assignments = useRemote(account && assignmentsRoute ? '/demo/assignments' : null, account?.id);
+
+  if (selected) return <CourseDetail key={selected} id={selected} lessonId={parts[2]} sessionId={parts[3]}
+    account={account} onLogin={onLogin} refresh={refresh}/>;
+
+  return <div className="v6-page">
+    <header className="study-head study-reading"><div><h1>🎓 Học cùng giáo viên</h1><p>Khóa học và bài tập từ giảng viên EStudy.</p></div></header>
+    <div className="hub-tabs">
+      <a className={'btn ' + (!assignmentsRoute ? 'dark' : '')} href="#/khoa-hoc">Danh mục khóa học</a>
+      {account && <a className={'btn ' + (assignmentsRoute ? 'dark' : '')} href="#/bai-duoc-giao">Bài được giao</a>}
+    </div>
+    {assignmentsRoute && account ? <section className="study-card"><h2>Bài được giao</h2><LoadState remote={assignments}/>
+      {assignments.value?.length === 0 && <p>Chưa có bài được giao.</p>}
+      <div className="study-grid">{assignments.value?.map(row => <a className="study-tile" key={row.id} href={href('/' + row.activityId)}>
+        <span className="study-tile-icon">📝</span><div><b>{row.title}</b><small>{row.course} · Hạn {new Date(row.dueAt).toLocaleDateString('vi-VN')}</small>
+          <small>{row.instructions}</small></div><span>›</span></a>)}</div></section>
+      : <>
+        {account && <section className="study-card"><h2>Khóa của tôi</h2><LoadState remote={enrollments}/>
+          <div className="study-grid">{enrollments.value?.map(course => <CourseTile key={course.id} course={{ ...course, id: course.courseVersionId }}/>)}</div>
+          {enrollments.value?.length === 0 && <p>Bạn chưa ghi danh khóa học nào.</p>}</section>}
+        <section className="study-card"><h2>Khóa học đã xuất bản</h2>
+          <div className="v6-toolbar">
+            <SearchField value={query} onChange={value => { setQuery(value.slice(0, 160)); setPage(1); }} placeholder="Tìm tên khóa học…"/>
+            <FilterSelect title="Trình độ" value={level} onChange={value => { setLevel(value); setPage(1); }} items={['A1', 'A2', 'B1', 'B2', 'C1', 'C2']}/>
+          </div>
+          <LoadState remote={source}/>
+          {source.value?.items.length === 0 && <p>Không có khóa học phù hợp.</p>}
+          <div className="study-grid">{source.value?.items.map(course => <CourseTile key={course.id} course={course}/>)}</div>
+          {source.value?.totalPages > 1 && <div className="study-actions">
+            <button className="btn" disabled={page === 1} onClick={() => setPage(page - 1)}>← Trước</button>
+            <span>Trang {page}/{source.value.totalPages}</span>
+            <button className="btn" disabled={page >= source.value.totalPages} onClick={() => setPage(page + 1)}>Sau →</button>
+          </div>}
+        </section>
+      </>}
+  </div>;
+}
+
+function CourseTile({ course }) {
+  return <a className="study-tile" href={href('/khoa-hoc/' + course.id)}><span className="study-tile-icon">📘</span>
+    <div><b>{course.title}</b><small>{course.level} · Miễn phí</small></div><span>›</span></a>;
+}
+
+function CourseDetail({ id, lessonId, sessionId, account, onLogin, refresh }) {
+  const course = useRemote('/catalog/' + id);
+  const enrollment = useRemote(account ? '/enrollments/' + id : null, account?.id);
+  const progress = useRemote(account && enrollment.value?.enrollment ? '/progress/' + enrollment.value.enrollment.id + '/lessons' : null, account?.id);
+  const [error, setError] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [mode, setMode] = useState('Study');
+
+  async function enroll() {
+    setBusy(true);
+    setError('');
+    try { await academic('/enrollments', { courseVersionId: id, expectedAccountId: account.id }); await enrollment.reload(); }
+    catch (error) { setError(error.message); }
+    finally { setBusy(false); }
+  }
+
+  async function start(forceNew = false) {
+    setBusy(true);
+    setError('');
+    try {
+      const session = await academic('/sessions', { enrollmentId: enrollment.value.enrollment.id, lessonId,
+        mode, forceNew, requestKey: crypto.randomUUID() });
+      open('/khoa-hoc/' + id + '/' + lessonId + '/' + session.id);
+    } catch (error) { setError(error.message); }
+    finally { setBusy(false); }
+  }
+
+  if (account && guid(sessionId)) return <CourseSession key={sessionId} id={sessionId} account={account} refresh={refresh}
+    back={'/khoa-hoc/' + id}/>;
+
+  const selected = course.value?.lessons.find(lesson => lesson.id === lessonId);
+  return <>
+    <header className="study-head study-reading"><div><h1>{course.value?.title || 'Khóa học'}</h1>
+      {course.value && <p>Trình độ {course.value.level} · Miễn phí</p>}</div>
+      <a className="btn" href="#/khoa-hoc">← Danh mục</a></header>
+    <LoadState remote={course}/><LoadState remote={enrollment}/>
+    {error && <p role="alert" className="study-error">{error}</p>}
+    {course.value && <section className="study-card">
+      <h2>{selected?.title || 'Giáo trình khóa học'}</h2>
+      {!account && <button className="btn dark" onClick={onLogin}>Đăng nhập để ghi danh →</button>}
+      {account && enrollment.value && !enrollment.value.enrollment &&
+        <button className="btn dark" onClick={enroll} disabled={busy}>Ghi danh miễn phí →</button>}
+      {selected && enrollment.value?.enrollment && <div className="study-actions">
+        <label>Hình thức <select value={mode} disabled={busy} onChange={e => setMode(e.target.value)}>
+          <option value="Study">Học</option><option value="Practice">Luyện tập</option><option value="Test">Kiểm tra</option>
+        </select></label>
+        <button className="btn dark" onClick={() => start()} disabled={busy}>Mở bài học →</button>
+        {error && <button className="btn" onClick={() => start(true)} disabled={busy}>Bắt đầu lại</button>}
+      </div>}
+      <div className="study-grid">{course.value.lessons.map(lesson => {
+        const completed = progress.value?.items?.some(item => item.lessonId === lesson.id && item.isCompleted);
+        return enrollment.value?.enrollment ? <a className="study-tile" key={lesson.id} href={href('/khoa-hoc/' + id + '/' + lesson.id)}>
+          <span className="study-tile-icon">{completed ? '✅' : '📖'}</span><b>{lesson.title}</b><span>›</span></a>
+          : <div className="study-tile" key={lesson.id}><span className="study-tile-icon">📖</span><b>{lesson.title}</b></div>;
+      })}</div>
+    </section>}
+  </>;
+}
+
+function CourseSession({ id, account, back, refresh }) {
+  const remote = useRemote('/sessions/' + id, account.id);
+  const [session, setSession] = useState(null);
+  const current = session || remote.value;
+  const result = useRemote(current?.status === 'Completed' ? '/sessions/' + id + '/result' : null, account.id);
+  const [busy, setBusy] = useState(false);
+  const pending = useRef(false);
+  const [error, setError] = useState('');
+
+  async function command(path, data = {}) {
+    if (pending.current) return;
+    pending.current = true;
+    setBusy(true);
+    setError('');
+    try {
+      const payload = { revision: current.revision, requestKey: crypto.randomUUID(), ...data };
+      const answer = await academic('/sessions/' + id + '/' + path, payload);
+      setSession(await remote.reload());
+      if (path === 'complete') await refresh?.();
+      return answer;
+    } catch (error) {
+      setError(error.message);
+      throw error;
+    } finally { pending.current = false; setBusy(false); }
+  }
+  const issue = (...args) => command(...args).catch(() => {});
+
+  return <>
+    <header className="study-head study-typing"><div><h1>{current?.lessonTitle || 'Bài học'}</h1></div><a href={href(back)} className="btn">← Về khóa học</a></header>
+    <LoadState remote={remote}/>{error && <p className="study-error" role="alert">{error}</p>}
+    {current && <section className="study-card">
+      {current.status === 'Completed' ? <><LoadState remote={result}/>{result.value && <CompletionResult result={result.value}/>}</>
+        : current.status === 'Paused' ? <button className="btn dark" onClick={() => issue('resume')} disabled={busy}>Tiếp tục bài học</button>
+        : current.status === 'Active' ? <>
+          <LearningActivities session={current} busy={busy}
+            onSubmit={(exerciseId, answer) => command('answers', { exerciseId, answer })}
+            onAcknowledge={block => issue('instructions/' + block + '/acknowledge')}
+            onAssistance={(action, exercise) => issue('exercises/' + exercise + '/' + action)}/>
+          <div className="study-actions">
+            <button className="btn" onClick={() => issue('pause')} disabled={busy}>Tạm dừng</button>
+            <button className="btn dark" onClick={() => issue('complete')} disabled={busy}>Hoàn thành bài học</button>
+          </div></> : <p>Phiên học đã kết thúc.</p>}
+    </section>}
+  </>;
+}
+
+export function CurriculumPanel({ account, parts, notify }) {
+  const list = useRemote('/curricula', account.id);
+  const versionId = guid(parts[1]) ? parts[1] : list.value?.selection?.curriculumVersionId;
+  const details = useRemote(versionId ? '/curricula/' + versionId : null, account.id);
+  const [busy, setBusy] = useState(false);
+
+  async function act(fn) {
+    setBusy(true);
+    try { await fn(); }
+    catch (error) { notify(error.message); }
+    finally { setBusy(false); }
+  }
+
+  async function select() {
+    await academic('/curriculum-enrollments', { versionId, expectedAccountId: account.id,
+      expectedSelectionId: list.value?.selection?.id || null });
+    await list.reload();
+    await details.reload();
+  }
+
+  async function launch(chapter, item) {
+    const { target } = await academic('/curricula/' + versionId + '/chapters/' + chapter + '/items/' + item + '/launch');
+    if (target.vocabularyCollectionSlug) {
+      open('/tu-vung/chu-de-travel');
+      return;
+    }
+    if (!target.enrollmentId) await academic('/enrollments', { courseVersionId: target.courseVersionId, expectedAccountId: account.id });
+    open('/khoa-hoc/' + target.courseVersionId + '/' + target.lessonId);
+  }
+
+  return <section className="study-card"><h2>Giáo trình EStudy</h2><LoadState remote={list}/><LoadState remote={details}/>
+    {!versionId && list.value?.items.map(item => <p key={item.id}>
+      <a className="btn" href={href('/lo-trinh/' + item.id)}>{item.title} · {item.level} →</a></p>)}
+    {list.value?.items.length === 0 && <p>Chưa có giáo trình xuất bản.</p>}
+    {details.value && <><h3>{details.value.version.title}</h3>
+      {list.value?.selection?.curriculumVersionId !== versionId && <button className="btn dark" disabled={busy || !details.value.canSelect}
+        onClick={() => act(select)}>Chọn giáo trình</button>}
+      {details.value.chapters.map(chapter => <div key={chapter.id}><h4>{chapter.title}</h4><div className="study-grid">
+        {chapter.items.map(item => <button className="study-tile" key={item.id} type="button"
+          disabled={busy || !item.isAvailable || list.value?.selection?.curriculumVersionId !== versionId}
+          onClick={() => act(() => launch(chapter.id, item.id))}><span className="study-tile-icon">{item.isCompleted ? '✅' : '📘'}</span>
+          <b>{item.title}</b><span>›</span></button>)}
+      </div></div>)}
+    </>}
+  </section>;
+}

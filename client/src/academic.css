@@ -1,0 +1,20 @@
+.academic-loading,.academic-admin-login{min-height:100dvh;display:grid;place-content:center;gap:1rem;text-align:center;padding:1rem}
+.academic-admin-login{background:#f4f1e7}
+.academic-admin-login .modal{position:static;transform:none;text-align:left}
+.academic-error{margin:1rem 0;padding:1rem;border:1px solid #d28e81;border-radius:.75rem;background:#fff1ee;color:#851d1d}
+.academic-form{display:grid;align-items:start;justify-items:start;gap:.85rem;width:min(100%,38rem)}
+.academic-form label{display:grid;gap:.35rem;width:min(100%,34rem)}
+.academic-form label.academic-checkbox{display:flex;align-items:center;gap:.5rem}
+.academic-form input:not([type=checkbox]),.academic-form select,.academic-form textarea{width:100%}
+.academic-section{margin-top:1rem}
+.academic-section .v6-card{margin-bottom:1rem}
+.academic-list{display:grid;gap:.7rem}
+.academic-list details{padding:.8rem;border:1px solid var(--border,#dedbd0);border-radius:.8rem}
+.academic-list summary{cursor:pointer;font-weight:700}
+.academic-section .study-tile:disabled{opacity:.6}
+.academic-section .v6-actions{flex-wrap:wrap}
+.learning-activities{display:grid;gap:1rem;margin:1rem 0}
+.learning-activities>section{border-bottom:1px solid var(--border,#dedbd0);padding-bottom:.8rem}
+.learning-activities textarea{width:100%;max-width:36rem;display:block;margin:.4rem 0}
+.learning-activities button,.learning-activities .actions button{padding:.5rem .8rem;border:1px solid #bbb4a5;border-radius:.5rem;background:#fff;cursor:pointer}
+.v6-guest .v6-page{max-width:1100px;margin:auto;padding:1rem}

@@ -1,0 +1,126 @@
+using System.Security.Claims;
+using EStudy.Application.Common;
+using EStudy.Application.Identity;
+using EStudy.Infrastructure.AcademicDemo;
+using Microsoft.EntityFrameworkCore;
+
+internal static class AcademicEndpoints
+{
+    internal static void MapAcademicDemo(this RouteGroupBuilder api)
+    {
+        api.MapPost("/auth/demo-register", async (AcademicAccounts.Registration input, AcademicAccounts service, CancellationToken ct) =>
+        {
+            await service.RegisterAsync(input, ct);
+            return Results.NoContent();
+        }).RequireRateLimiting("registration");
+        api.MapPost("/auth/demo-login", async (AcademicAccounts.Credentials input, AcademicAccounts service, CancellationToken ct) =>
+        {
+            await service.LoginAsync(input, ct);
+            return Results.NoContent();
+        }).RequireRateLimiting("credentials");
+        api.MapGet("/auth/demo-account", (HttpContext http, AcademicAccounts service, CancellationToken ct) =>
+            service.AccountAsync(AccountId(http), ct)).RequireAuthorization();
+        api.MapGet("/catalog/demo-site", async (AcademicStaff staff, CancellationToken ct) =>
+            new { announcement = await staff.AnnouncementAsync(ct) });
+
+        var learner = api.MapGroup("/demo").RequireAuthorization();
+        Guard(learner, "Learner");
+        learner.MapGet("/home", (HttpContext http, AcademicStudy study, CancellationToken ct) =>
+            study.DashboardAsync(AccountId(http), ct));
+        learner.MapGet("/dictionary", (string? q, AcademicCatalog catalog) => catalog.Dictionary(q));
+        learner.MapGet("/assignments", (HttpContext http, AcademicStaff staff, CancellationToken ct) =>
+            staff.AssignmentsAsync(AccountId(http), ct));
+        learner.MapPost("/profile", async (HttpContext http, AcademicStudy.Preferences input, AcademicStudy study, CancellationToken ct) =>
+        {
+            await study.SavePreferencesAsync(AccountId(http), input, ct);
+            return Results.NoContent();
+        });
+        learner.MapPost("/check-in", async (HttpContext http, AcademicStudy study, CancellationToken ct) =>
+        {
+            await study.CheckInAsync(AccountId(http), ct);
+            return Results.NoContent();
+        });
+        learner.MapPost("/bank", async (HttpContext http, AcademicStudy.BankInput input, AcademicStudy study, CancellationToken ct) =>
+        {
+            await study.SaveBankAsync(AccountId(http), input, ct);
+            return Results.NoContent();
+        });
+        learner.MapPost("/sessions", (HttpContext http, AcademicStudy.StartInput input, AcademicStudy study, CancellationToken ct) =>
+            study.StartAsync(AccountId(http), input, ct));
+        learner.MapPost("/sessions/{id:guid}", (Guid id, HttpContext http, AcademicStudy.SessionInput input,
+            AcademicStudy study, CancellationToken ct) => study.UpdateAsync(AccountId(http), id, input, ct));
+
+        var teacher = api.MapGroup("/teacher/demo").RequireAuthorization();
+        Guard(teacher, "Teacher");
+        teacher.MapGet("", (HttpContext http, AcademicStaff staff, CancellationToken ct) =>
+            staff.TeacherDashboardAsync(AccountId(http), ct));
+        teacher.MapPost("/assignments", async (HttpContext http, AcademicStaff.AssignmentInput input,
+            AcademicStaff staff, CancellationToken ct) =>
+        {
+            await staff.CreateAssignmentAsync(AccountId(http), input, ct);
+            return Results.NoContent();
+        });
+
+        teacher.MapPost("/profile", async (HttpContext http, AcademicAccounts.DisplayNameInput input,
+            AcademicAccounts accounts, CancellationToken ct) =>
+        {
+            await accounts.RenameAsync(AccountId(http), input, ct);
+            return Results.NoContent();
+        });
+        teacher.MapPost("/courses/{id:guid}", async (Guid id, HttpContext http, AcademicStaff.CourseEdit input,
+            AcademicStaff staff, IIdentityAccess identity, CancellationToken ct) =>
+        {
+            await staff.EditDraftAsync((await identity.GetActorAsync(AccountId(http), ct))!, id, input, ct);
+            return Results.NoContent();
+        });
+
+        var admin = api.MapGroup("/admin/demo").RequireAuthorization();
+        Guard(admin, "Admin");
+        admin.MapGet("", (AcademicStaff staff, CancellationToken ct) => staff.AdminDashboardAsync(ct));
+        admin.MapPost("/users/{id:guid}/suspension", async (Guid id, HttpContext http, AcademicStaff.SuspensionInput input,
+            IIdentityAccess identity, AcademicStaff staff, CancellationToken ct) =>
+        {
+            await staff.SuspendAsync((await identity.GetActorAsync(AccountId(http), ct))!, id, input, ct);
+            return Results.NoContent();
+        });
+        admin.MapPost("/users/{id:guid}/role", async (Guid id, AcademicStaff.RoleInput input, AcademicStaff staff, CancellationToken ct) =>
+        {
+            await staff.SetTeacherRoleAsync(id, input, ct);
+            return Results.NoContent();
+        });
+        admin.MapPost("/applications/{id:guid}", async (Guid id, HttpContext http, AcademicStaff.DecisionInput input,
+            AcademicStaff staff, CancellationToken ct) =>
+        {
+            await staff.DecideAsync(AccountId(http), id, input, ct);
+            return Results.NoContent();
+        });
+        admin.MapPost("/announcement", async (AcademicStaff.AnnouncementInput input, AcademicStaff staff, CancellationToken ct) =>
+        {
+            await staff.PublishAnnouncementAsync(input, ct);
+            return Results.NoContent();
+        });
+    }
+
+    private static void Guard(RouteGroupBuilder group, string kind) =>
+        group.AddEndpointFilter(async (context, next) =>
+        {
+            var http = context.HttpContext;
+            var id = AccountId(http);
+            var identity = http.RequestServices.GetRequiredService<IIdentityAccess>();
+            var actor = await identity.GetActorAsync(id, http.RequestAborted);
+            if (actor is null) return Results.Unauthorized();
+            if (actor.AccountKind != kind || (kind == "Admin" && !actor.Has(Permissions.AdminAccess)))
+                return Results.Forbid();
+            if (http.Request.Headers.TryGetValue("X-EStudy-Account", out var expected) &&
+                (!Guid.TryParse(expected.ToString(), out var expectedId) || id != expectedId))
+                return Results.Conflict(new { title = "Tài khoản đã thay đổi. Hãy tải lại trang." });
+            try { return await next(context); }
+            catch (DbUpdateConcurrencyException)
+            {
+                return Results.Conflict(new { title = "Dữ liệu đã thay đổi. Hãy tải lại." });
+            }
+        });
+
+    private static Guid AccountId(HttpContext http) => Guid.TryParse(http.User.FindFirstValue(ClaimTypes.NameIdentifier), out var id)
+        ? id : throw new UseCaseException(401, "academic.authentication_required", "Hãy đăng nhập lại.");
+}
