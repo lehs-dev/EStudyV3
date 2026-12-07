@@ -1,3 +1,5 @@
+> **Tài liệu V3 lịch sử: chính sách demo mới 07/12/2026 ưu tiên.** Xem [DEMO-FIRST](../integration/DEMO-FIRST.md) và [rào RAM 16 GB](../integration/RESOURCE-LIMITS-16GB.md). Production/upgrade/security/full-test gates không bắt buộc cho local demo. Không chạy cả solution/CI matrix trên máy chủ dự án; chỉ reset DB demo local đã xác minh. Nội dung lịch sử giữ làm evidence/reference.
+
 # Business Rules — target
 
 Các quy tắc dưới đây ghi nhận policy EStudy đã duyệt ngày 03/12/2026 và giữ nguyên ID truy vết. Ngoại lệ hoặc tham số còn mở được nêu tại mục tương ứng. Xem [trạng thái runtime theo UC](../delivery/uc-status.md) và [policy rollout](../architecture/database/policies-rollout.md).

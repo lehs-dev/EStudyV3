@@ -1,3 +1,5 @@
+> **Tài liệu V3 lịch sử: chính sách demo mới 07/12/2026 ưu tiên.** Xem [DEMO-FIRST](../integration/DEMO-FIRST.md) và [rào RAM 16 GB](../integration/RESOURCE-LIMITS-16GB.md). Production/upgrade/security/full-test gates không bắt buộc cho local demo. Không chạy cả solution/CI matrix trên máy chủ dự án; chỉ reset DB demo local đã xác minh. Nội dung lịch sử giữ làm evidence/reference.
+
 # Implementation backlog
 
 Each milestone implement vertical slices, update traceability, include tests and acceptance. Agent reads AGENTS.md, relevant skills, rules, UC and ADR. No invented APIs or unapproved business rule changes.

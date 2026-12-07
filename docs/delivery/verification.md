@@ -1,3 +1,5 @@
+> **Tài liệu V3 lịch sử: chính sách demo mới 07/12/2026 ưu tiên.** Xem [DEMO-FIRST](../integration/DEMO-FIRST.md) và [rào RAM 16 GB](../integration/RESOURCE-LIMITS-16GB.md). Production/upgrade/security/full-test gates không bắt buộc cho local demo. Không chạy cả solution/CI matrix trên máy chủ dự án; chỉ reset DB demo local đã xác minh. Nội dung lịch sử giữ làm evidence/reference.
+
 # Xác minh bàn giao M0 — 03/12/2026
 
 Phạm vi là starter Development của EStudy V3. Các kiểm tra chạy trên Linux x86-64, .NET SDK `10.0.114`, ASP.NET Core runtime `10.0.14`, VSTest và xUnit. SQL dùng SQL Server 2022 Developer `16.0.4305.5` trong Docker, bind vào loopback và dùng các cơ sở dữ liệu riêng cho migration, HTTP và trình duyệt. Frontend được kiểm tra trên Node `22.23.5` và npm `10.9.9`.

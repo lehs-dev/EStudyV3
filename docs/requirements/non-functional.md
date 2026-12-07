@@ -1,3 +1,11 @@
+> **Tài liệu V3 lịch sử: chính sách demo mới 07/12/2026 ưu tiên.** Xem [DEMO-FIRST](../integration/DEMO-FIRST.md) và [rào RAM 16 GB](../integration/RESOURCE-LIMITS-16GB.md). Production/upgrade/security/full-test gates không bắt buộc cho local demo. Không chạy cả solution/CI matrix trên máy chủ dự án; chỉ reset DB demo local đã xác minh. Nội dung lịch sử giữ làm evidence/reference.
+
+# Non-functional Requirements — Academic Demo
+
+Active: visual fidelity/responsive, successful build/start, working SQL Server persistence/reset/seed, basic auth/role/ownership, safe errors, local permitted assets, stable demo and actual browser rehearsal. No throughput/SLA/production accessibility certification, security rollout, monitoring or RPO/RTO target. Preserve existing protections where practical. See [demo policy](../integration/DEMO-FIRST.md) and [checklist](../integration/DEMO-CHECKLIST.md).
+
+## Historical production-oriented NFRs (superseded where conflicting)
+
 # Non-functional Requirements
 
 Mục tiêu đề xuất, chưa được đo.

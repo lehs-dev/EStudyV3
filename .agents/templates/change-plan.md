@@ -1,11 +1,7 @@
-# Change plan: <feature>
+# Demo change plan
 
-## Goal and acceptance criteria
-## Domain vocabulary, invariants and transitions
-## Affected layers and contracts
-## Authorization and tenant scope
-## Transaction, concurrency and failure behavior
-## Implementation sequence
-## Tests and actual verification commands
-## Migration / rollout / recovery (if applicable)
-## Open questions and assumptions
+- Visible goal and demo scenario
+- Simplest reuse/change/new approach
+- Data/API/UI changes and any local reset scope
+- Checks to run and key assumptions
+- Actual results and remaining limitations

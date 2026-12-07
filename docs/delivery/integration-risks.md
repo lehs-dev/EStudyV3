@@ -1,3 +1,5 @@
+> **Historical V3 reference — superseded where conflicting (2026-12-07).** The active owner-approved academic demo policy is [DEMO-FIRST](../integration/DEMO-FIRST.md), with [integration plan](../integration/INTEGRATION-PLAN.md) and [demo checklist](../integration/DEMO-CHECKLIST.md). Earlier production gates, scope exclusions, PR sequencing and evidence apply only as historical context, not current blockers. Original content follows.
+
 # Rủi ro tích hợp và phát hành
 
 P0 là security, data integrity hoặc release blocker. P1 chặn chức năng chính/tích hợp. P2 là dependency sau hoặc enhancement. P3 là mục tùy chọn. Owner ghi theo nhánh hoặc chức năng. Bằng chứng chính xác theo SHA nằm trong [CI inventory](integration-ci-inventory.md) và [dependency matrix](integration-dependencies.md).
