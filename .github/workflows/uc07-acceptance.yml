@@ -1,5 +1,6 @@
 name: UC07 SQL HTTP browser
-on: [push, pull_request]
+# Historical tests target the V3 browser routes. Academic Demo has its own build workflow.
+on: workflow_dispatch
 jobs:
   acceptance:
     strategy:

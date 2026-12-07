@@ -5,7 +5,7 @@ import Onboarding61 from './Onboarding61';
 import OwlAssistant from './OwlAssistant';
 import GuidedTour, { learnerSteps, useGuidedTour } from './GuidedTour';
 import { academic, demoPassword, useRemote } from './academic';
-import { CourseHub, CurriculumPanel } from './academic-courses';
+import { CourseHub, CurriculumPanel, LoadState } from './academic-courses';
 import { StaffPortal } from './academic-staff';
 import { contentDefault } from './authored';
 import { packs, typingLessons } from './study/catalog';
@@ -87,7 +87,8 @@ function App() {
   if (adminPage) content = active
     ? <StaffPortal key={active.id} account={active} parts={parts} logout={logout} onRename={name => setAccount(previous => ({ ...previous, name }))}/>
     : <Auth mode="login" setMode={setAuth} submit={login} admin/>;
-  else if (active?.kind === 'Teacher') content = <StaffPortal key={active.id} account={active} parts={parts} logout={logout} onRename={name => setAccount(previous => ({ ...previous, name }))}/>;
+  else if (active?.kind === 'Teacher') content = <StaffPortal key={active.id} account={active}
+    parts={parts.length === 1 && parts[0] === 'teacher' && query ? ['teacher', new URLSearchParams(query).get('tab')] : parts} logout={logout} onRename={name => setAccount(previous => ({ ...previous, name }))}/>;
   else if (active) content = <Learner key={active.id} account={active} {...{ route, parts, catalog, site, notify, logout }}/>;
   else if (parts[0] === 'khoa-hoc' || parts[0] === 'giao-vien') {
     content = <div className="v6-guest"><header className="v6-guest-head">
@@ -262,6 +263,8 @@ function Learner({ account, route, parts, catalog, site, notify, logout }) {
   else if (teacherArea) page = <CourseHub {...{ parts, catalog, account, notify }} refresh={home.reload}/>;
   else if (base === 'lo-trinh') page = <><CurriculumPanel account={account} parts={parts} notify={notify}/><RoadmapStudy {...context}/></>;
   else if (base === 'ban-be' || base === 'hoat-dong') page = <><Ranking account={account}/><History data={data}/></>;
+  else if (base === 'cai-dat' && params.get('tab') === 'activity') page = <History data={data}/>;
+  else if (base === 'cai-dat' && params.get('tab') === 'payments') page = <Panel title="Lịch sử giao dịch"><p>Các khóa trong bản demo được ghi danh miễn phí.</p></Panel>;
   else if (base === 'cai-dat') page = <Profile data={data} refresh={home.reload} notify={notify} setDark={setDark}/>;
   else if (base === 'phap-ly') page = <Panel title="Thông tin bản demo"><p>{contentDefault.site.legal}</p></Panel>;
   else page = <Panel title="Không tìm thấy trang"><a href="#/">Về trang chủ →</a></Panel>;
@@ -297,8 +300,8 @@ function Panel({ title, children, color = 'cream', extra, tour }) {
 }
 
 function Home({ data, catalog, site, check, busy, openDictionary }) {
-  const done = data.dailyPlan.filter(item => data.todayDone.includes(item.id));
-  const next = data.dailyPlan.find(item => !data.todayDone.includes(item.id)) || data.dailyPlan[0];
+  const done = data.dailyPlan.filter(item => data.todayDone.includes(item.completionKey));
+  const next = data.dailyPlan.find(item => !data.todayDone.includes(item.completionKey)) || data.dailyPlan[0];
   const cards = contentDefault.modules.filter(module => !module.hidden && module.id !== 'tu-dien');
   const pack = packs.find(item => item.id === 'lo-trinh-' + data.level.toLowerCase()) || packs[0];
   const lessons = typingLessons(pack);
@@ -370,7 +373,7 @@ function Profile({ data, refresh, notify, setDark }) {
     } catch (error) { notify(error.message); }
     finally { setBusy(false); }
   }
-  return <Panel title="Hồ sơ & cài đặt"><form className="academic-form" onSubmit={save}>
+  return <><Panel title="Hồ sơ & cài đặt"><form className="academic-form" onSubmit={save}>
     <label>Tên hiển thị<input required minLength={2} maxLength={40} value={name} onChange={e => setName(e.target.value)}/></label>
     <label>Email<input value={data.email} readOnly/></label><p>Trình độ {data.level} · {data.minutes} phút/ngày · {data.accent}</p>
     <button className="btn dark" type="submit" disabled={busy}>Lưu hồ sơ</button>
@@ -378,7 +381,43 @@ function Profile({ data, refresh, notify, setDark }) {
     <label className="academic-checkbox"><input type="checkbox" checked={data.dark} onChange={e => {
       localStorage.setItem('estudy:dark', e.target.checked ? 'yes' : 'no'); setDark(e.target.checked);
     }}/> Giao diện tối</label>
-  </form></Panel>;
+  </form></Panel><TeacherApplication data={data}/></>;
+}
+
+function TeacherApplication({ data }) {
+  const current = useRemote('/teacher-applications/me', data.id);
+  const [editing, setEditing] = useState(false);
+  const [error, setError] = useState('');
+  const [busy, setBusy] = useState(false);
+  const application = current.value?.application;
+  const status = { Pending: 'Chờ xét duyệt', Approved: 'Đã duyệt', Rejected: 'Từ chối' };
+  async function submit(event) {
+    event.preventDefault();
+    if (busy) return;
+    const form = Object.fromEntries(new FormData(event.currentTarget));
+    setBusy(true);
+    setError('');
+    try {
+      await academic('/teacher-applications/me', { ...form, expectedAccountId: data.id, requestId: crypto.randomUUID(),
+        previousApplicationId: application?.id || null, previousRevision: application?.revision || null });
+      await current.reload();
+      setEditing(false);
+    } catch (error) { setError(error.message); }
+    finally { setBusy(false); }
+  }
+  return <Panel title="Ứng tuyển giảng viên"><LoadState remote={current}/>
+    {application && <p>{status[application.status]}{application.decisionReason && ' · ' + application.decisionReason}</p>}
+    {current.value && (!application || application.status === 'Rejected') && (editing ?
+      <form className="academic-form" onSubmit={submit}>
+        <label>Họ tên<input name="fullName" required maxLength={160} defaultValue={application?.fullName || data.name}/></label>
+        {[['bio','Giới thiệu'], ['teachingExperience','Kinh nghiệm giảng dạy'], ['motivation','Lý do ứng tuyển'],
+          ['qualificationSummary','Bằng cấp hoặc chứng chỉ']].map(([field, label]) =>
+          <label key={field}>{label}<textarea name={field} required maxLength={2000} defaultValue={application?.[field]}/></label>)}
+        {error && <p className="academic-error" role="alert">{error}</p>}
+        <button className="btn dark" type="submit" disabled={busy}>Gửi hồ sơ</button>
+        <button className="btn" type="button" onClick={() => setEditing(false)}>Hủy</button>
+      </form> : <button className="btn" onClick={() => setEditing(true)}>{application ? 'Gửi lại hồ sơ' : 'Tạo hồ sơ ứng tuyển'}</button>)}
+  </Panel>;
 }
 
 createRoot(document.getElementById('root')).render(<App/>);

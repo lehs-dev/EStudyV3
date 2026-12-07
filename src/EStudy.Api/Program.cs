@@ -122,6 +122,21 @@ if (seedLocalRoles)
 }
 // This starter is local-only until identity recovery, verification, audit and deployment controls ship.
 if (!app.Environment.IsDevelopment()) throw new InvalidOperationException("Production deployment is not enabled in this starter.");
+var academicDemo = AcademicBootstrap.IsTarget(builder.Configuration);
+if (academicDemo)
+{
+    app.Use(async (context, next) =>
+    {
+        var address = context.Connection.RemoteIpAddress;
+        if (address?.IsIPv4MappedToIPv6 == true) address = address.MapToIPv4();
+        if (address is null || !System.Net.IPAddress.IsLoopback(address))
+        {
+            context.Response.StatusCode = StatusCodes.Status403Forbidden;
+            return;
+        }
+        await next(context);
+    });
+}
 app.Services.ValidateIdentityStartup();
 app.UseExceptionHandler(error => error.Run(async ctx =>
 {
@@ -165,8 +180,7 @@ api.AddEndpointFilter(async (context, next) =>
     }
     return await next(context);
 });
-if (app.Environment.IsDevelopment() && AcademicBootstrap.IsTarget(builder.Configuration))
-    api.MapAcademicDemo();
+if (academicDemo) api.MapAcademicDemo();
 api.MapGet("/auth/csrf", (HttpContext ctx, IAntiforgery antiforgery) =>
 {
     ctx.Response.Headers.CacheControl = "no-store";

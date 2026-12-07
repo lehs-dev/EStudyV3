@@ -44,7 +44,7 @@ public sealed class AcademicStaff(StudyDbContext db, AcademicCatalog catalog,
         var sessions = await db.Set<AcademicSession>().AsNoTracking().Where(x => learnerIds.Contains(x.LearnerId))
             .ToListAsync(ct);
         var completedAssignments = assignments.Where(assignment => sessions.Any(session =>
-            session.LearnerId == assignment.LearnerId && IsCompleted(session.Payload, assignment.ActivityId, assignment.DueAt)))
+            session.LearnerId == assignment.LearnerId && IsCompleted(session.Payload, assignment)))
             .Select(row => row.Id).ToArray();
         return new { roster, assignments, completedAssignments, courseCount = await versionIds.CountAsync(ct) };
     }
@@ -63,24 +63,50 @@ public sealed class AcademicStaff(StudyDbContext db, AcademicCatalog catalog,
                         enrollment.UserId == input.LearnerId && enrollment.Status == EnrollmentStatus.Active
                     select enrollment.Id).AnyAsync(ct))
             throw AcademicStudy.Missing();
-        if (await db.Set<AcademicAssignment>().AnyAsync(x => x.Id == input.RequestId && x.AuthorId == teacher, ct)) return;
+        await using var transaction = await db.Database.BeginTransactionAsync(ct);
+        var key = "EStudy:AcademicAssignment:" + input.RequestId.ToString("D");
+        await db.Database.ExecuteSqlInterpolatedAsync($"""
+            DECLARE @result int;
+            EXEC @result = sys.sp_getapplock @Resource = {key}, @LockMode = N'Exclusive',
+                @LockOwner = N'Transaction', @LockTimeout = 8000;
+            IF @result < 0 THROW 51070, 'Academic assignment lock unavailable.', 1;
+            """, ct);
+        var existing = await db.Set<AcademicAssignment>().FindAsync([input.RequestId], ct);
+        if (existing is not null)
+        {
+            if (existing.AuthorId == teacher && existing.LearnerId == input.LearnerId &&
+                existing.CourseVersionId == input.CourseVersionId && existing.Title == title &&
+                existing.Instructions == instructions && existing.ActivityId == input.ActivityId && existing.DueAt == input.DueAt)
+                return;
+            throw new UseCaseException(409, "academic.assignment_request_conflict", "Yêu cầu giao bài đã được sử dụng.");
+        }
         db.Set<AcademicAssignment>().Add(new()
         {
             Id = input.RequestId, AuthorId = teacher, LearnerId = input.LearnerId, CourseVersionId = input.CourseVersionId,
-            ActivityId = input.ActivityId, Title = title, Instructions = instructions, DueAt = input.DueAt.ToUniversalTime()
+            ActivityId = input.ActivityId, Title = title, Instructions = instructions,
+            AssignedAt = clock.GetUtcNow(), DueAt = input.DueAt.ToUniversalTime()
         });
         await db.SaveChangesAsync(ct);
+        await transaction.CommitAsync(ct);
     }
 
     public async Task<object> AssignmentsAsync(Guid learner, CancellationToken ct)
     {
-        return await (from row in db.Set<AcademicAssignment>().AsNoTracking()
+        var rows = await (from row in db.Set<AcademicAssignment>().AsNoTracking()
                       join version in db.CourseVersions.AsNoTracking() on row.CourseVersionId equals version.Id
                       where row.LearnerId == learner && db.Enrollments.Any(e => e.UserId == learner &&
                           e.CourseVersionId == version.Id && e.Status != EnrollmentStatus.Withdrawn)
                       orderby row.DueAt
-                      select new { row.Id, row.Title, row.Instructions, row.DueAt, row.ActivityId, course = version.Title })
+                      select new { Assignment = row, Course = version.Title })
             .ToListAsync(ct);
+        var sessions = await db.Set<AcademicSession>().AsNoTracking().Where(session => session.LearnerId == learner)
+            .Select(session => session.Payload).ToListAsync(ct);
+        return rows.Select(item => new
+        {
+            item.Assignment.Id, item.Assignment.Title, item.Assignment.Instructions, item.Assignment.DueAt,
+            item.Assignment.ActivityId, item.Course,
+            completedOnTime = sessions.Any(payload => IsCompleted(payload, item.Assignment))
+        });
     }
 
     public async Task<object> AdminDashboardAsync(CancellationToken ct)
@@ -103,7 +129,8 @@ public sealed class AcademicStaff(StudyDbContext db, AcademicCatalog catalog,
         {
             accounts, applications,
             courses = await db.CourseVersions.CountAsync(ct),
-            published = await db.CourseVersions.CountAsync(x => x.Status == PublicationStatus.Published, ct),
+            published = await db.CourseVersions.CountAsync(x => x.Status == PublicationStatus.Published &&
+                !db.Set<CourseVersionAccessBlock>().Any(block => block.CourseVersionId == x.Id), ct),
             pending = await db.CourseVersions.CountAsync(x => x.Status == PublicationStatus.InReview, ct),
             enrollments = await db.Enrollments.CountAsync(ct),
             studySessions = await db.Set<AcademicSession>().CountAsync(ct),
@@ -181,6 +208,7 @@ public sealed class AcademicStaff(StudyDbContext db, AcademicCatalog catalog,
                     course.EditDetails(input.Title ?? "", input.Summary, input.Objective, revision);
                     break;
                 case "delete-course" when course.Status == PublicationStatus.Draft && course.ReviewRequests.Count == 0:
+                    db.RemoveRange(course.Contributors);
                     db.RemoveRange(course.Lessons);
                     db.Remove(course);
                     break;
@@ -201,12 +229,14 @@ public sealed class AcademicStaff(StudyDbContext db, AcademicCatalog catalog,
         await db.SaveChangesAsync(ct);
     }
 
-    private static bool IsCompleted(string payload, string activityId, DateTimeOffset dueAt)
+    private static bool IsCompleted(string payload, AcademicAssignment assignment)
     {
         using var json = System.Text.Json.JsonDocument.Parse(payload);
         var session = json.RootElement;
-        return session.GetProperty("status").GetString() == "Completed" &&
-            session.GetProperty("activity").GetProperty("id").GetString() == activityId &&
-            session.GetProperty("completedAt").GetDateTimeOffset() <= dueAt;
+        if (session.GetProperty("status").GetString() != "Completed" ||
+            session.GetProperty("activity").GetProperty("completionKey").GetString() != AcademicCatalog.StudyKey(assignment.ActivityId))
+            return false;
+        var completedAt = session.GetProperty("completedAt").GetDateTimeOffset();
+        return completedAt >= assignment.AssignedAt && completedAt <= assignment.DueAt;
     }
 }

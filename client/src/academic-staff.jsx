@@ -63,11 +63,11 @@ export function StaffPortal({ account, parts, logout, onRename }) {
       <Metrics items={metrics.map(([title, value, action]) => [title, value ?? '…', action])}/></Card>
       {!admin && tab === 'reports' && <Roster rows={data.roster}/>}</>;
   } else if (!admin && tab === 'courses') {
-    panel = <CourseStudio remote={studio} run={run} busy={busy} courseId={parts[2]} reloadDashboard={dashboard.reload}/>;
+    panel = <CourseStudio remote={studio} run={run} busy={busy} error={error} courseId={parts[2]} reloadDashboard={dashboard.reload}/>;
   } else if (!admin && tab === 'students') {
     panel = data && <Roster rows={data.roster}/>;
   } else if (!admin && tab === 'assignments') {
-    panel = data && <Assignments data={data} reload={dashboard.reload} run={run} busy={busy}/>;
+    panel = data && <Assignments data={data} reload={dashboard.reload} run={run} busy={busy} error={error}/>;
   } else if (!admin && tab === 'profile') {
     panel = <Card title="Hồ sơ giảng viên"><p>{account.email}</p>
       <Form key={account.name} initial={{ name: account.name }} fields={[f('Tên hiển thị', 'name', 'text', null, true)]}
@@ -102,7 +102,7 @@ export function StaffPortal({ account, parts, logout, onRename }) {
   </main></div>;
 }
 
-function CourseStudio({ remote, run, busy, courseId, reloadDashboard }) {
+function CourseStudio({ remote, run, busy, error, courseId, reloadDashboard }) {
   const [form, setForm] = useState(null);
   const course = remote.value?.find(row => row.id === courseId);
   const editable = course && ['Draft', 'ChangesRequested'].includes(course.status);
@@ -161,6 +161,7 @@ function CourseStudio({ remote, run, busy, courseId, reloadDashboard }) {
       'course-new': 'Tạo khóa học', 'course-edit': 'Sửa khóa học', 'lesson-new': 'Thêm bài học',
       'lesson-edit': 'Sửa bài học', 'exercise-new': 'Thêm bài tập gõ câu', 'exercise-edit': 'Sửa bài tập gõ câu',
     }[form.type]} close={() => setForm(null)}>
+      {error && <p role="alert" className="v6-error">{error}</p>}
       {form.type.startsWith('course') ? <Form initial={form.type === 'course-new' ? { level: 'A1' } : course}
         fields={form.type === 'course-new' ? [...courseFields, f('Trình độ', 'level', 'select', levels, true)] : courseFields}
         onSave={({ title, level, summary, objective }) => form.type === 'course-new'
@@ -189,7 +190,7 @@ function Roster({ rows }) {
     ]}/></Card>;
 }
 
-function Assignments({ data, reload, run, busy }) {
+function Assignments({ data, reload, run, busy, error }) {
   const [edit, setEdit] = useState(false);
   const recipients = data.roster.filter(row => row.status === 'Active');
   return <Card title="Bài tập đã giao" extra={<Button primary onClick={() => setEdit(true)} disabled={busy || !recipients.length}>+ Giao bài</Button>}>
@@ -199,6 +200,7 @@ function Assignments({ data, reload, run, busy }) {
       ['Kết quả', row => data.completedAssignments.includes(row.id) ? 'Hoàn thành đúng hạn' : 'Chưa hoàn thành đúng hạn'],
     ]}/>
     {edit && <Modal title="Giao bài học tự luyện" close={() => setEdit(false)}>
+      {error && <p role="alert" className="v6-error">{error}</p>}
       <Form fields={[f('Người nhận', 'recipient', 'select', recipients.map((r, i) => ({ value: String(i), title: r.name + ' · ' + r.courseTitle })), true),
         f('Tiêu đề', 'title', 'text', null, true), f('Hướng dẫn', 'instructions', 'textarea', null, true),
         f('Bài tự học', 'activityId', 'select', contentDefault.plan.map(row => ({ value: row[2], title: row[1] })), true),
@@ -277,6 +279,22 @@ function ReviewCourses({ account, reloadDashboard }) {
     finally { setBusy(false); }
   }
 
+  async function moderate(row) {
+    if (busy) return;
+    const reason = prompt('Lý do ẩn phiên bản khóa khỏi danh mục');
+    if (!reason?.trim() || !confirm('Ẩn khóa này và dừng truy cập phiên bản đang học?')) return;
+    setBusy(true); setError(''); setNotice('');
+    try {
+      await academic('/admin/courses/' + row.id + '/takedown', {
+        expectedAccountId: account.id, revision: row.revision, reason, requestKey: crypto.randomUUID(),
+      });
+      await published.reload();
+      await reloadDashboard();
+      setNotice('Đã ẩn phiên bản khóa học.');
+    } catch (error) { setError(error.message); }
+    finally { setBusy(false); }
+  }
+
   return <><Card title="Hàng chờ kiểm duyệt"><LoadState remote={queue}/>
     {error && <p role="alert" className="v6-error">{error}</p>}{notice && <p role="status" className="v6-notice">{notice}</p>}
     {queue.value && <Table rows={queue.value.items.map(row => ({ ...row, id: row.courseVersionId }))} columns={[
@@ -285,7 +303,9 @@ function ReviewCourses({ account, reloadDashboard }) {
     ]}/>}</Card>
     <Card title="Khóa đã xuất bản"><LoadState remote={published}/>
       {published.value && <Table rows={published.value.items || []} columns={[
-        ['Khóa học', row => row.title], ['Ngày công bố', row => row.publishedAt ? new Date(row.publishedAt).toLocaleDateString('vi-VN') : '—'],
+        ['Khóa học', row => row.title], ['Phiên bản', row => 'v' + row.number],
+        ['Trạng thái', row => row.isBlocked ? 'Đã ẩn' : 'Công khai'],
+        ['Kiểm duyệt', row => !row.isBlocked && <Button danger disabled={busy} onClick={() => moderate(row)}>Ẩn khóa</Button>],
       ]}/>}</Card>
     {selected && <Modal title={selected.title} close={() => { if (!busy) setSelected(null); }}>
       <LoadState remote={details}/>{error && <p role="alert" className="v6-error">{error}</p>}

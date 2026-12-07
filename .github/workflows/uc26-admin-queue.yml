@@ -1,5 +1,6 @@
 name: UC-26 SQL and Admin browser
-on: [push, pull_request]
+# Historical tests target the V3 browser routes. Academic Demo has its own build workflow.
+on: workflow_dispatch
 jobs:
   admin-queue:
     runs-on: ubuntu-24.04

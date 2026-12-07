@@ -35,6 +35,7 @@ public sealed class AcademicStudy(StudyDbContext db, AcademicCatalog catalog, Ti
         public DateOnly[] CheckIns { get; set; } = [];
     }
 
+    private sealed record CompletionFact(string CompletionKey, DateTimeOffset CompletedAt);
     private sealed record Answer(string Value, bool? Correct, int? Earned, bool Assisted, bool Skipped, DateTimeOffset AnsweredAt);
     private sealed record Result(int Answered, int TotalItems, int? Earned, int? Total, int? Percent, int Assisted, string[] MissedIds);
     private sealed record State(Guid Id, Activity Activity, string Intent, DateTimeOffset StartedAt)
@@ -54,9 +55,14 @@ public sealed class AcademicStudy(StudyDbContext db, AcademicCatalog catalog, Ti
         var data = await db.Set<AcademicSession>().AsNoTracking().Where(x => x.LearnerId == learner)
             .OrderByDescending(x => x.UpdatedAt).Take(150).ToListAsync(ct);
         var sessions = data.Select(x => Decode<State>(x.Payload)).ToArray();
-        var completed = sessions.Where(x => x.Status == "Completed").ToArray();
+        var completed = await db.Database.SqlQuery<CompletionFact>($"""
+            SELECT JSON_VALUE([Payload], '$.activity.completionKey') AS [CompletionKey],
+                CONVERT(datetimeoffset, JSON_VALUE([Payload], '$.completedAt')) AS [CompletedAt]
+            FROM [academic].[Sessions]
+            WHERE [LearnerId] = {learner} AND JSON_VALUE([Payload], '$.status') = N'Completed'
+            """).ToListAsync(ct);
         var today = Day(clock.GetUtcNow());
-        var activeDays = profile.CheckIns.Concat(completed.Select(s => Day(s.CompletedAt!.Value))).ToHashSet();
+        var activeDays = profile.CheckIns.Concat(completed.Select(s => Day(s.CompletedAt))).ToHashSet();
         var anchor = activeDays.Contains(today) ? today : today.AddDays(-1);
         var streak = 0;
         while (activeDays.Contains(anchor.AddDays(-streak))) streak++;
@@ -64,14 +70,14 @@ public sealed class AcademicStudy(StudyDbContext db, AcademicCatalog catalog, Ti
         return new
         {
             profile.Preferences, xp, streak, day = profile.CheckIns.Contains(today) ? today.ToString("yyyy-MM-dd") : "",
-            done = completed.Select(x => x.Activity.CompletionKey).Distinct(),
+            done = completed.Select(x => x.CompletionKey).Distinct(),
             saved = profile.Bank.Keys.Select(id => catalog.Words[id].En),
             srs = profile.Bank.ToDictionary(pair => catalog.Words[pair.Key].En,
                 pair => new { pair.Value.Stage, pair.Value.DueAt, due = pair.Value.DueAt.ToOffset(DemoOffset).ToString("dd/MM HH:mm") }),
             customSets = profile.Sets,
             profile.DictionaryHistory,
             dailyPlan = catalog.Plan,
-            todayDone = completed.Where(s => Day(s.CompletedAt!.Value) == today).Select(x => x.Activity.CompletionKey).Distinct(),
+            todayDone = completed.Where(s => Day(s.CompletedAt) == today).Select(x => x.CompletionKey).Distinct(),
             sessions = sessions.Select(Project)
         };
     }
@@ -88,7 +94,10 @@ public sealed class AcademicStudy(StudyDbContext db, AcademicCatalog catalog, Ti
         await LockAsync(learner, ct);
         var (row, state) = await LoadAsync(learner, ct);
         var preferences = input with { Name = input.Name.Trim(), Onboarded = true };
-        Save(row, state with { Preferences = preferences });
+        Save(learner, row, state with { Preferences = preferences });
+        var account = await db.AccountStates.FindAsync([learner], ct);
+        if (account is not null && account.DisplayName != preferences.Name)
+            account.ChangeAcademicDisplayName(preferences.Name, clock.GetUtcNow());
         var learning = await db.LearningProfiles.FindAsync([learner], ct);
         var level = Enum.Parse<ProficiencyLevel>(preferences.Level);
         var accent = preferences.Accent == "Anh-Anh" ? "UK" : "US";
@@ -108,9 +117,10 @@ public sealed class AcademicStudy(StudyDbContext db, AcademicCatalog catalog, Ti
         await using var tx = await db.Database.BeginTransactionAsync(ct);
         await LockAsync(learner, ct);
         var (row, state) = await LoadAsync(learner, ct);
+        RequireOnboarded(state);
         state.CheckIns = state.CheckIns.Append(Day(clock.GetUtcNow())).Distinct()
             .OrderDescending().Take(366).ToArray();
-        Save(row, state);
+        Save(learner, row, state);
         await db.SaveChangesAsync(ct);
         await tx.CommitAsync(ct);
     }
@@ -120,6 +130,7 @@ public sealed class AcademicStudy(StudyDbContext db, AcademicCatalog catalog, Ti
         await using var tx = await db.Database.BeginTransactionAsync(ct);
         await LockAsync(learner, ct);
         var (row, state) = await LoadAsync(learner, ct);
+        RequireOnboarded(state);
         if (input.Saved is { } saved)
         {
             var ids = WordIds(saved, 100);
@@ -142,7 +153,7 @@ public sealed class AcademicStudy(StudyDbContext db, AcademicCatalog catalog, Ti
         }
         if (input.DictionaryHistory is { } history)
             state.DictionaryHistory = WordIds(history, 20).Select(id => catalog.Words[id].En).ToArray();
-        Save(row, state);
+        Save(learner, row, state);
         await db.SaveChangesAsync(ct);
         await tx.CommitAsync(ct);
     }
@@ -155,6 +166,8 @@ public sealed class AcademicStudy(StudyDbContext db, AcademicCatalog catalog, Ti
         var intent = input.Intent ?? "Study";
         await using var tx = await db.Database.BeginTransactionAsync(ct);
         await LockAsync(learner, ct);
+        var (_, profile) = await LoadAsync(learner, ct);
+        RequireOnboarded(profile);
         var existing = await db.Set<AcademicSession>().Where(x => x.LearnerId == learner)
             .OrderByDescending(x => x.UpdatedAt).Take(150).ToListAsync(ct);
         var now = clock.GetUtcNow();
@@ -185,6 +198,8 @@ public sealed class AcademicStudy(StudyDbContext db, AcademicCatalog catalog, Ti
                 ? await VocabularyActivityAsync(learner, input, now, ct)
                 : catalog.Find(input.ActivityId, input.Mode) ?? throw Missing();
         }
+        if (intent == "Test" && (activity.Mode == "copy" || activity.Items.All(item => item.Type is "confirm" or "rating")))
+            throw Invalid("Chế độ kiểm tra chỉ dành cho hoạt động có thể chấm điểm.");
         var state = new State(Guid.NewGuid(), activity, intent, now) { IsRetry = input.RetrySessionId.HasValue };
         db.Set<AcademicSession>().Add(new()
         {
@@ -238,7 +253,8 @@ public sealed class AcademicStudy(StudyDbContext db, AcademicCatalog catalog, Ti
             case "finish" when state.Answers.Count == state.Activity.Items.Length:
                 state.CompletedAt = now;
                 state.Status = "Completed";
-                if (!state.IsRetry && state.Activity.Mode != "review")
+                if (!state.IsRetry && state.Activity.Mode != "review" &&
+                    !state.Activity.CompletionKey.StartsWith("tu-vung/set-", StringComparison.Ordinal))
                 {
                     var grant = XpGrant.SelfStudyCompleted(state.Activity.CompletionKey);
                     if (!await db.Set<XpLedgerEntry>().AnyAsync(x => x.LearnerId == learner && x.SourceKey == grant.SourceKey, ct))
@@ -263,7 +279,7 @@ public sealed class AcademicStudy(StudyDbContext db, AcademicCatalog catalog, Ti
         var template = catalog.Find("tu-vung", input.Mode) ?? throw Missing();
         if (input.WordIds is not { Length: > 0 and <= 100 }) throw Missing();
         var requested = input.WordIds.ToHashSet();
-        if (!requested.All(catalog.Words.ContainsKey)) throw Invalid("Có từ không thuộc kho học liệu.");
+        if (requested.Any(string.IsNullOrWhiteSpace) || !requested.All(catalog.Words.ContainsKey)) throw Invalid("Có từ không thuộc kho học liệu.");
         var source = input.ActivityId.Split('/')[1];
         var (_, state) = await LoadAsync(learner, ct);
         IEnumerable<string> allowed = source switch
@@ -271,7 +287,10 @@ public sealed class AcademicStudy(StudyDbContext db, AcademicCatalog catalog, Ti
             "review" when input.Mode == "review" => state.Bank.Where(x => x.Value.DueAt <= now).Select(x => x.Key),
             _ when input.Mode == "review" => [],
             "saved" => state.Bank.Keys,
-            "oxford-3000" or "oxford-5000" => catalog.Words.Keys,
+            "oxford-3000" => catalog.Words.Values.Where(w => w.Level is "A1" or "A2" or "B1").Select(w => w.Id),
+            "oxford-5000" => catalog.Words.Values.Where(w => w.Level is "B2" or "C1" or "C2").Select(w => w.Id),
+            _ when Regex.IsMatch(source, @"^(ielts|toeic|mo-rong)-(a1|a2|b1|b2|c1|c2)$") =>
+                catalog.Words.Values.Where(w => w.Level == source.Split('-')[^1].ToUpperInvariant()).Select(w => w.Id),
             _ when source.StartsWith("set-", StringComparison.Ordinal) =>
                 (state.Sets.FirstOrDefault(s => "set-" + s.Id == source)?.Words ?? []).Select(w => catalog.WordsByTerm[w].Id),
             _ when source.StartsWith("chu-de-", StringComparison.Ordinal) => catalog.Words.Values
@@ -281,7 +300,7 @@ public sealed class AcademicStudy(StudyDbContext db, AcademicCatalog catalog, Ti
         var ids = allowed.ToHashSet();
         if (!requested.IsSubsetOf(ids)) throw Invalid("Danh sách từ đã thay đổi. Hãy tải lại và chọn bài ôn.");
         var items = template.Items.Where(i => requested.Contains(i.Id)).ToArray();
-        return template with { Id = input.ActivityId, CompletionKey = "tu-vung/" + source, Items = items };
+        return template with { Id = input.ActivityId, CompletionKey = StudyKey(input.ActivityId), Items = items };
     }
 
     private async Task<int> RateAsync(Guid learner, Guid sessionId, Item item, RecallRating rating,
@@ -292,7 +311,7 @@ public sealed class AcademicStudy(StudyDbContext db, AcademicCatalog catalog, Ti
         var transition = new ReviewSchedule(card.Stage, card.DueAt).Review(rating, now);
         if (!transition.WasDue) throw Invalid("Từ này đã được ôn. Hãy cập nhật danh sách đến hạn.");
         state.Bank[item.Id] = new(transition.Next.Stage, transition.Next.DueAt);
-        Save(row, state);
+        Save(learner, row, state);
         if (!transition.DueXpEligible) return 0;
         var grant = XpGrant.SelfStudyReview(sessionId, item.Id);
         db.Set<XpLedgerEntry>().Add(new(learner, grant, sessionId, now));
@@ -363,10 +382,17 @@ public sealed class AcademicStudy(StudyDbContext db, AcademicCatalog catalog, Ti
         return (null, new(new(name ?? "Học viên", "A1", "B1", "Giao tiếp", Certificates[^1], "Anh-Mỹ", 15, false, false)));
     }
 
-    private void Save(AcademicLearner? row, Profile state)
+    private void Save(Guid learner, AcademicLearner? row, Profile state)
     {
-        if (row is null) throw new InvalidOperationException("An academic learner profile must be initialized at registration.");
-        row.Payload = Encode(state);
+        var payload = Encode(state);
+        if (row is null) db.Set<AcademicLearner>().Add(new() { Id = learner, Payload = payload });
+        else row.Payload = payload;
+    }
+
+    private static void RequireOnboarded(Profile profile)
+    {
+        if (!profile.Preferences.Onboarded)
+            throw new UseCaseException(403, "academic.onboarding_required", "Hoàn tất thiết lập học tập trước khi bắt đầu.");
     }
 
     internal static AcademicLearner NewLearner(Guid id, string name, bool onboarded) => new()

@@ -100,7 +100,7 @@ public static class AcademicBootstrap
                 {
                     Id = Stable("assignment-1"), CourseVersionId = SentenceCourse, AuthorId = Teacher, LearnerId = Student,
                     Title = "Ôn câu giới thiệu bản thân", Instructions = "Hoàn thành bài Gõ câu rồi đối chiếu các câu sai.",
-                    ActivityId = "go-cau/lo-trinh-a1/bai-1", DueAt = now.AddDays(5)
+                    ActivityId = "go-cau/lo-trinh-a1/bai-1", AssignedAt = now, DueAt = now.AddDays(5)
                 });
             await db.SaveChangesAsync(ct);
             await tx.CommitAsync(ct);

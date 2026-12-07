@@ -47,7 +47,14 @@ public sealed class AcademicCatalog
             .Trim().ToLowerInvariant().Replace('đ', 'd');
 
     private sealed record Fixture(Activity[] Activities, Word[] Words, JsonElement[][] Plan);
-    public sealed record PlanItem(string Type, string Title, string Id, int Minutes);
+    public sealed record PlanItem(string Type, string Title, string Id, int Minutes)
+    {
+        public string CompletionKey => StudyKey(Id);
+    }
+
+    internal static string StudyKey(string id) => id.StartsWith("tu-vung/", StringComparison.Ordinal)
+        ? string.Join('/', id.Split('/').Take(2))
+        : id;
     public sealed record Word(string Id, string En, string Vi, string? Ipa, string? IpaUS, string? Type,
         string? Example, string? Trans, string? Topic, string? Level, string? Collocation, string[]? Forms,
         string[]? Synonyms, Sense[]? Senses, bool Oxford3, bool Oxford5);

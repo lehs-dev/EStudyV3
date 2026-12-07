@@ -43,7 +43,7 @@ export function CourseHub({ parts, catalog, account, onLogin, refresh }) {
       {assignments.value?.length === 0 && <p>Chưa có bài được giao.</p>}
       <div className="study-grid">{assignments.value?.map(row => <a className="study-tile" key={row.id} href={href('/' + row.activityId)}>
         <span className="study-tile-icon">📝</span><div><b>{row.title}</b><small>{row.course} · Hạn {new Date(row.dueAt).toLocaleDateString('vi-VN')}</small>
-          <small>{row.instructions}</small></div><span>›</span></a>)}</div></section>
+          <small>{row.instructions}</small>{row.completedOnTime && <small>✓ Hoàn thành đúng hạn</small>}</div><span>›</span></a>)}</div></section>
       : <>
         {account && <section className="study-card"><h2>Khóa của tôi</h2><LoadState remote={enrollments}/>
           <div className="study-grid">{enrollments.value?.map(course => <CourseTile key={course.id} course={{ ...course, id: course.courseVersionId }}/>)}</div>

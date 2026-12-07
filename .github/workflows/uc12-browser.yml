@@ -1,12 +1,6 @@
 name: UC12 browser contract
-on:
-  push:
-    branches: ['uc12/**']
-  pull_request:
-    paths:
-      - 'client/**'
-      - 'tests/uc12_browser.py'
-      - '.github/workflows/uc12-browser.yml'
+# Historical tests target the V3 browser routes. Academic Demo has its own build workflow.
+on: workflow_dispatch
 jobs:
   chromium-mock:
     runs-on: ubuntu-24.04

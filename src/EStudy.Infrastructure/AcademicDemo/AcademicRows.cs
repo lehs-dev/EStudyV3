@@ -27,6 +27,7 @@ internal sealed class AcademicAssignment
     public string Title { get; set; } = "";
     public string Instructions { get; set; } = "";
     public string ActivityId { get; set; } = "";
+    public DateTimeOffset AssignedAt { get; set; }
     public DateTimeOffset DueAt { get; set; }
 }
 
