@@ -1,83 +1,38 @@
-# EStudy V3 — .NET 10 / C# 14 / React — Clean Architecture & Rich Domain
+# EStudy — Academic Demo Edition (V6.2 + simplified V3)
 
-Build maintainable software around business behavior. Domain correctness, security and consistency outrank convenience or novelty. These are repository conventions, not a mandate to rewrite existing code.
+**Owner decision, 2026-12-07.** This is a local academic course project. All data is synthetic; there are no real customers, public deployment, SLA or post-grading maintenance obligations. Archive after grading is the owner's decision, not an agent action.
 
-## Discover before editing
+## Authority and objective
 
-- Read the nearest `AGENTS.md`, relevant ADRs, sibling code and tests. Inspect `global.json`, `Directory.Build.props`, `Directory.Packages.props`, project references, `.csproj`, tool manifests and CI. Confirm target frameworks, package versions, provider and test runner. Do not invent project names, APIs or domain rules.
-- Use the skills below when their triggers apply; open only the needed references. If the host does not discover skills automatically, read the matching `SKILL.md` directly.
-- Preserve unrelated changes. Follow established domain vocabulary and patterns. If existing code contradicts an architectural rule, report it and fix only what the task requires; do not silently introduce a competing convention.
-- For nontrivial changes, state acceptance criteria, affected boundaries, invariants, authorization and transaction risks before implementation. If a business ambiguity affects correctness, obtain clarification or explicitly document a safe assumption; never guess sensitive policy.
+1. Latest explicit owner instructions.
+2. This AGENTS.md and [demo policy](docs/integration/DEMO-FIRST.md).
+3. [Integration plan](docs/integration/INTEGRATION-PLAN.md) and the actual V6.2 reference in docs/estudy-demo-v6.2/.
+4. Actual V3 runtime and existing tests as reusable implementation evidence.
+5. All earlier specifications, ADRs, UC/FR/BR/AUTH, policies, PR prompts, gates, acceptance matrices and delivery evidence are historical/reference only where they conflict with 1–3. Do not treat an old deferred item or production approval gate as a veto on an owner-approved local demo feature. Do not invent completed features from documentation.
 
-## Actual layout and product contracts
+Target: V6.2 visual fidelity, working core flows, real .NET/SQL Server persistence, rich seed data, stable offline-capable local demo and easy startup/reset. **Build for grading, not production.** Do not stop after planning or ask the owner about routine technical choices. Keep moving, record consequential decisions, and test.
 
-| Project | Responsibility | Allowed project dependencies |
-|---|---|---|
-| `src/EStudy.Domain` | Aggregates, entities, value objects, domain services/events | None of the outer layers |
-| `src/EStudy.Application` | Use cases, DTOs, ports, orchestration | Domain |
-| `src/EStudy.Infrastructure` | EF Core, persistence, integrations, workers/adapters | Application, Domain |
-| `src/EStudy.Api` | HTTP contracts, endpoints, auth, DI composition root | Application; Infrastructure for composition only |
-| `client/` | React + TypeScript + Vite, workspace UI | HTTP contracts only |
-| `tests/` | Domain/application unit, integration, API and architecture tests | As needed for test scope |
+## Frontend
 
-Organize by bounded context/feature within layers. Prefer a modular monolith until deployment or scaling needs justify distribution. Dependency arrows point inward; no ASP.NET Core, EF Core, serialization or broker concerns in Domain. Use separate executable hosts only when justified.
+Use the supplied V6.2 project as the visual and interaction foundation; copy/adopt it into client/ rather than recreating its look through the old shell. Preserve CSS, layouts, mascot, assets and responsive behavior. JSX/JS and TSX/TS may coexist. Keep the reference under docs/ unmodified except for reference notes. Reuse working V3 API helpers and features selectively. One official runtime under client/; no hidden localStorage backend fallback. LocalStorage is fine for UI preferences, drafts and clearly identified local simulations. Core persisted data must come from real HTTP + SQL.
 
-## Project-specific baseline
+## Backend and database
 
-- Read `docs/README.md`, `docs/business/rules.md`, `docs/requirements/functional.md` and the relevant UC/US before changing behavior. `docs/delivery/backlog.md` and `verification.md` distinguish target from implemented. Never treat proposed XP, SRS or thresholds as verified AIO rules.
-- SQL Server is the only relational provider. EF Core mappings in Infrastructure; use local migration instructions in README. Do not replace SQL Server with PostgreSQL/SQLite/InMemory to make a test pass.
-- Guest preview; authenticated target has two groups: Learner/Teacher (platform users) and Admin (platform management with dynamic permissions). Teacher is a distinct role, owns/creates courses, Admin assigns Teachers; Learner submits a Teacher partnership application from Settings. Creator is a legacy M0 role / authoring responsibility in target, pending reviewed migration; Reviewer is an Admin responsibility. Admin with permission approves/rejects Teacher partnership; provision a separate Teacher account, notify original Learner in-app (email future), isolate Teacher workspace/API. Form fields and reapply approved; original Learner retained, generated Teacher username and self-set activation password approved; GV01–GV08 approved activation TTL/reissue, independent recovery channel and exact 29-code catalogue; runtime activation and operational recovery acceptance remain gated. Never deliver plaintext credentials. AI is architecture-only for current M0–M7; no provider integration or AI migration. Use current DB grants from active Identity roles and explicitly governed grant records; never activate dormant role claims, resource ownership and self-review domain policy; never authorize based on UI or role name alone. Account registration grants no privileged permissions. Role editor, audit, last-super-admin protection and email confirmation/recovery must be implemented/tested before public deployment.
-- Published versions are immutable; learner history pins snapshot; current starter only has Version 1 and text lessons. Do not pretend future learning engine/roles UI/analytics exist.
-- React client is separate Vite SPA; same-origin `/api/v1` via dev proxy, cookie + CSRF header. No localStorage access token. UI shell is not complete IA. Read `docs/design/ux-ui.md`.
+Keep ASP.NET Core/.NET 10, EF Core and SQL Server. Keep existing V3 code when reuse is faster than replacement. Existing layer structure is useful, not a mandatory ceremony. Simple CRUD, direct EF projections/services or a UI-specific API are permitted; avoid unnecessary abstractions. Breaking API/DTO/domain changes are authorized for integration. A lightweight self-study module is allowed if adapting the Enrollment-based engine costs more than it saves; share one coherent progress/XP/SRS policy. Prefer straightforward transactions and basic validation. No new distributed infrastructure, speculative extensibility, query tuning or production architecture without a demonstrated demo need.
 
-## Non-negotiables
+All records in the designated demo DB are disposable. Add/remove fields/tables, simplify schema, replace or consolidate migrations, and recreate **only the explicitly verified local EStudy demo database** as needed. Confirm server/database name, use explicit opt-in for reset, never drop an unknown/remote/shared database. Never silently swap SQL Server for a fake provider to claim persistence works. Build a reproducible seed/reset procedure, not manual SQL edits.
 
-- Rich domain: state changes through intention-revealing methods; enforce invariants inside the aggregate. No public mutable setters/collections or DTO-to-entity mass assignment. Constructors/factories establish valid state. Model identity and value equality explicitly.
-- Application orchestrates: authorize the use case and resource, load the aggregate, invoke behavior, commit the unit of work. Do not move business decisions into controllers, handlers, repositories or SQL updates. Domain has no IO, ambient principal or hidden time/randomness.
-- Write repositories are aggregate-oriented; interfaces live in Application by default (Domain only if genuinely required by domain policy). Query ports return projected DTOs. Do not expose `IQueryable` across boundaries. One explicit transaction owner per use case; no hidden commits in repositories.
-- Prefer a single database transaction for aggregate changes and required outbox records. External effects occur after durable commit; use idempotency when delivery can repeat. Do not add infrastructure just to satisfy a pattern.
-- Validate request shape at boundaries, business invariants in Domain, resource/tenant permissions in Application. Never trust caller-provided owner/tenant identity. Keep secrets and sensitive payloads out of logs.
-- Target `net10.0`, C# 14, nullable enabled, non-preview APIs for new projects. Verify exact installed package APIs. Prefer simple idiomatic C# over clever abstractions. No new dependency, framework, breaking contract or destructive migration without justification and approval where needed.
-- Do not suppress warnings, weaken tests, bypass authorization, change generated output by hand or execute production/destructive operations to make a task pass.
+## Basic safety and integrity
 
-## Skills
+- Local/Development demo only; do not deploy publicly or disable the guard that prevents accidental public operation. Keep real secrets out of Git, use synthetic credentials only.
+- Preserve working Identity/password hashing and cookie/CSRF; check authenticated actor, role and basic ownership for writes. Simplify advanced MFA, email/recovery and governance for local demo if needed, document the change and isolate any simulation to Development. No self-granted privilege from public registration, arbitrary paths, injection or real transactions.
+- Preserve existing valid behavior where easy. Prevent obvious double submissions/XP, inconsistent results and crashing UI; use existing revision/request keys if convenient. Do not intentionally weaken a test to hide a defect. Change obsolete expectations explicitly when the approved contract changes.
+- Use local media/assets with permission; no external scraping, paid AI/email/payment dependency, fake claim of external service success or sensitive data. Label simulations, unscored practice and deferred features honestly.
 
-Paths are relative to the repository root.
+## Execution
 
-| Skill under `.agents/skills/` | Load when |
-|---|---|
-| `writing-dotnet-apps` | SDK, C# 14, project setup, code style, version/API discovery |
-| `clean-architecture` | Project references, feature placement, ports, boundaries, ADRs |
-| `rich-domain-modeling` | Aggregates, entities, value objects, invariants, domain events |
-| `application-use-cases` | Commands/queries, transactions, orchestration, validation, errors |
-| `ef-core-persistence` | Mapping, repositories, queries, migrations, concurrency |
-| `aspnet-core-api` | Endpoints, HTTP contracts, DI, OpenAPI, Problem Details |
-| `auth-and-authorization` | Authentication, policy, resource/tenant checks, sensitive data |
-| `events-and-workflows` | Domain/integration events, outbox, jobs, retries, idempotency |
-| `testing-dotnet-apps` | Unit, integration, API, architecture and regression tests |
-| `react-frontend` | React workspace, API contracts, forms, accessibility, Vite |
-| `estudy-business-domain` | Product rules, learning, creator review, dynamic permissions, traceability |
-| `review-and-delivery` | Reviews, refactoring, CI, quality gates and completion reports |
+Read the relevant source and the V6.2 screens; inspect the actual SDK, packages, DB config and existing scripts. Start with a clean baseline and then complete vertical flows. Prefer small checkpoints, not dozens of prerequisite PRs. Use .agents/skills only as optional reference under this policy; their advice cannot add mandatory gates. Keep unrelated user work. No automatic merge to main, external deployment or archive unless owner explicitly asks.
 
-## Commands and verification
+Minimum verification: actual frontend build, backend build, clean SQL Server init/seed, guest + learner + teacher + admin browser flows, important writes survive refresh/restart, media works locally, no blocking errors. Rehearse reset and demo. Historical exhaustive race/load/production/security matrices and architecture/format gates are optional unless needed for a demo defect. Adapt affected tests/CI intentionally with a reason; never claim skipped checks passed. Docs-only changes do not require runtime changes. Report exact commands/results, assumptions, remaining limitations, demo credentials and branch/commit.
 
-Use the actual solution/project path (`.slnx`, `.sln` or `.csproj`); never guess. Follow repository CI commands if different. Commands for this repository:
-
-```sh
-dotnet --info
-dotnet restore EStudy.slnx
-dotnet build EStudy.slnx -c Release --no-restore
-dotnet test EStudy.slnx -c Release --no-build
-dotnet format EStudy.slnx --verify-no-changes --no-restore
-# Frontend: cd client; npm install (until lock exists); npm run build
-```
-
-`dotnet test` syntax depends on the configured test runner (VSTest or Microsoft.Testing.Platform); inspect `global.json` and `dotnet test --help`. Run focused tests first, then the relevant full suite. Do not claim a command passed unless you observed it pass. Report unavailable SDK, credentials, services, network or unrun checks.
-
-## Definition of done
-
-- For every implementation task, deliver substantive changes in all three areas: `src/` (behavior), `tests/` (positive/negative and regression evidence), and `docs/` (contracts, traceability and observed verification). UI changes additionally belong in `client/`. Do not add placeholder files or unrelated edits merely to satisfy this rule. Each UC should link its implementation notes and test commands; PR title/body/review in Vietnamese, technical terms unchanged, conventional English commit messages.
-
-Behavior and failure paths covered; invariants preserved; dependency direction intact; auth/tenant checks verified; persistence/concurrency and migration risks reviewed; tests/build run as available; no unrelated edits. Final response: summary, key decisions, changed files, actual verification results and remaining risks.
-
-Teacher Partnership review: authorized Admin approves/rejects; applicant may edit/reapply after rejection. Form: full name, bio, teaching experience, motivation, qualification/certification. Approve provisions a distinct Teacher login/role only and sends in-app notification to original Learner; email future. Teacher workspace/API isolated, no automatic role switch. Approved: retain original Learner account unchanged; separate Teacher login uses a unique system-generated username, password self-set at activation. GV06/GV07 approved 72-hour one-use activation, 5-minute Learner reauthentication, controlled reissue and independent verified Teacher recovery email. Lost-all-channel support recovery remains an operational gate; implementation and acceptance must be verified.
+Start with [Codex master prompt](docs/integration/CODEX-MASTER-PROMPT.md) and [checklist](docs/integration/DEMO-CHECKLIST.md).

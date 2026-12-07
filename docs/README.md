@@ -1,3 +1,15 @@
+# EStudy documentation — Academic Demo Edition
+
+## Active instructions
+
+- [Root AGENTS.md](../AGENTS.md): owner-approved priority and constraints.
+- [Demo-first policy](integration/DEMO-FIRST.md), [integration plan](integration/INTEGRATION-PLAN.md), [Codex master prompt](integration/CODEX-MASTER-PROMPT.md), [acceptance checklist](integration/DEMO-CHECKLIST.md).
+- [V6.2 reference import status](estudy-demo-v6.2/REFERENCE-STATUS.md).
+
+All original V3 documents under architecture/, business/, delivery/, design/, domain/, product/, requirements/ and testing/ are historical implementation/specification references unless explicitly reaffirmed by active instructions. Old production-release gates, approvals, compatibility, strict DDD, test matrices and deferred scope do not override the new policy. Use actual runtime source to verify claims. Do not delete historical evidence.
+
+## Historical index (original)
+
 # EStudy V3 — Specification baseline v0.1
 
 EStudy dùng .NET 10, C# 14, EF Core, SQL Server và React theo Clean Architecture/Rich Domain. Tài liệu ghi quyết định của chủ dự án cho Self-learning, Teacher-guided learning và Admin phân quyền linh động. Phân tích Phase 2 đối chiếu hai README AIO English và 37 ảnh được cung cấp. [Phạm vi bằng chứng](product/reference-analysis.md)

@@ -1,3 +1,9 @@
+# Non-functional Requirements — Academic Demo
+
+Active: visual fidelity/responsive, successful build/start, working SQL Server persistence/reset/seed, basic auth/role/ownership, safe errors, local permitted assets, stable demo and actual browser rehearsal. No throughput/SLA/production accessibility certification, security rollout, monitoring or RPO/RTO target. Preserve existing protections where practical. See [demo policy](../integration/DEMO-FIRST.md) and [checklist](../integration/DEMO-CHECKLIST.md).
+
+## Historical production-oriented NFRs (superseded where conflicting)
+
 # Non-functional Requirements
 
 Mục tiêu đề xuất, chưa được đo.

@@ -1,9 +1,6 @@
-# ADR: <decision>
+# Decision note (only when consequential)
 
-- Status: Proposed / Accepted / Superseded
-- Context and constraints:
-- Decision:
-- Alternatives considered:
-- Consequences and tradeoffs:
-- Migration, compatibility and rollback/recovery:
-- Verification and follow-up:
+- Decision and demo benefit
+- What is reused/simplified
+- Implications for data, behavior and verification
+- Observed results / limitations

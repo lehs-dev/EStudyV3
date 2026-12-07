@@ -1,3 +1,5 @@
+> **Historical V3 reference — superseded where conflicting (2026-12-07).** The active owner-approved academic demo policy is [DEMO-FIRST](../integration/DEMO-FIRST.md), with [integration plan](../integration/INTEGRATION-PLAN.md) and [demo checklist](../integration/DEMO-CHECKLIST.md). Earlier production gates, scope exclusions, PR sequencing and evidence apply only as historical context, not current blockers. Original content follows.
+
 # Prompt triển khai EStudy V3 qua GitHub
 
 Mỗi lượt dán **prompt chung + một prompt công việc** vào ChatGPT đã kết nối `lehs-dev/EStudyV3`. Sau khi toàn bộ CI của PR xanh, chuyển URL PR, head SHA và run URL để review. Phân công theo [bảng UC](uc-status.md) · Nhóm 1 ChatGPT, Nhóm 2 Muse 2, Nhóm 3 Muse 1.

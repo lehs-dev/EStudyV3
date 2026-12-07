@@ -1,3 +1,5 @@
+> **Historical V3 reference — superseded where conflicting (2026-12-07).** The active owner-approved academic demo policy is [DEMO-FIRST](../integration/DEMO-FIRST.md), with [integration plan](../integration/INTEGRATION-PLAN.md) and [demo checklist](../integration/DEMO-CHECKLIST.md). Earlier production gates, scope exclusions, PR sequencing and evidence apply only as historical context, not current blockers. Original content follows.
+
 # Kế hoạch tích hợp EStudy V3
 
 Baseline ngày 03/12/2026 là main `6830f277900c284c5d2427775622402dc45ba171`. Trạng thái PR và required evidence được cập nhật trong [issue điều phối #49](https://github.com/lehs-dev/EStudyV3/issues/49). Dùng [inventory PR/CI](integration-ci-inventory.md) để lấy source SHA, nhánh và run trước khi bắt đầu. Các run trên từng feature head chứng minh đúng phạm vi job được chạy.
