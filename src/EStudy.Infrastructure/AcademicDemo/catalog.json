@@ -12176,6 +12176,150 @@
           "reference": "sustainable — bền vững",
           "translation": "We need sustainable solutions.",
           "explanation": "Chúng ta cần các giải pháp bền vững."
+        },
+        {
+          "id": "word-refund",
+          "type": "confirm",
+          "prompt": "refund",
+          "back": "khoản hoàn tiền",
+          "ipa": "/ˈriːfʌnd/",
+          "audio": "refund",
+          "word": "refund",
+          "reference": "refund — khoản hoàn tiền",
+          "translation": "You can request a refund if the train is cancelled.",
+          "explanation": "Bạn có thể yêu cầu hoàn tiền nếu chuyến tàu bị hủy."
+        },
+        {
+          "id": "word-rehearse",
+          "type": "confirm",
+          "prompt": "rehearse",
+          "back": "tập dượt",
+          "ipa": "/rɪˈhɜːs/",
+          "audio": "rehearse",
+          "word": "rehearse",
+          "reference": "rehearse — tập dượt",
+          "translation": "We need to rehearse the presentation before class.",
+          "explanation": "Chúng ta cần tập dượt bài thuyết trình trước buổi học."
+        },
+        {
+          "id": "word-resilience",
+          "type": "confirm",
+          "prompt": "resilience",
+          "back": "khả năng phục hồi",
+          "ipa": "/rɪˈzɪliəns/",
+          "audio": "resilience",
+          "word": "resilience",
+          "reference": "resilience — khả năng phục hồi",
+          "translation": "A regular sleep routine can build resilience.",
+          "explanation": "Thói quen ngủ đều đặn có thể giúp tăng khả năng phục hồi."
+        },
+        {
+          "id": "word-mitigate",
+          "type": "confirm",
+          "prompt": "mitigate",
+          "back": "giảm nhẹ tác động",
+          "ipa": "/ˈmɪtɪɡeɪt/",
+          "audio": "mitigate",
+          "word": "mitigate",
+          "reference": "mitigate — giảm nhẹ tác động",
+          "translation": "Trees help mitigate the effects of extreme heat.",
+          "explanation": "Cây xanh giúp giảm nhẹ tác động của nắng nóng cực đoan."
+        },
+        {
+          "id": "word-prerequisite",
+          "type": "confirm",
+          "prompt": "prerequisite",
+          "back": "điều kiện tiên quyết",
+          "ipa": "/ˌpriːˈrekwɪzɪt/",
+          "audio": "prerequisite",
+          "word": "prerequisite",
+          "reference": "prerequisite — điều kiện tiên quyết",
+          "translation": "Reading the report is a prerequisite for the seminar.",
+          "explanation": "Đọc báo cáo là điều kiện tiên quyết để tham gia hội thảo."
+        },
+        {
+          "id": "word-allocate",
+          "type": "confirm",
+          "prompt": "allocate",
+          "back": "phân bổ",
+          "ipa": "/ˈæləkeɪt/",
+          "audio": "allocate",
+          "word": "allocate",
+          "reference": "allocate — phân bổ",
+          "translation": "We need to allocate more time to training.",
+          "explanation": "Chúng ta cần dành thêm thời gian cho việc đào tạo."
+        },
+        {
+          "id": "word-nuance",
+          "type": "confirm",
+          "prompt": "nuance",
+          "back": "sắc thái tinh tế",
+          "ipa": "/ˈnjuːɑːns/",
+          "audio": "nuance",
+          "word": "nuance",
+          "reference": "nuance — sắc thái tinh tế",
+          "translation": "The translation preserves the nuance of the original.",
+          "explanation": "Bản dịch giữ được sắc thái của bản gốc."
+        },
+        {
+          "id": "word-exacerbate",
+          "type": "confirm",
+          "prompt": "exacerbate",
+          "back": "làm trầm trọng thêm",
+          "ipa": "/ɪɡˈzæsəbeɪt/",
+          "audio": "exacerbate",
+          "word": "exacerbate",
+          "reference": "exacerbate — làm trầm trọng thêm",
+          "translation": "Persistent stress may exacerbate sleep problems.",
+          "explanation": "Căng thẳng kéo dài có thể làm trầm trọng thêm vấn đề về giấc ngủ."
+        },
+        {
+          "id": "word-ubiquitous",
+          "type": "confirm",
+          "prompt": "ubiquitous",
+          "back": "có mặt khắp nơi",
+          "ipa": "/juːˈbɪkwɪtəs/",
+          "audio": "ubiquitous",
+          "word": "ubiquitous",
+          "reference": "ubiquitous — có mặt khắp nơi",
+          "translation": "Wireless connections are ubiquitous in the city.",
+          "explanation": "Kết nối không dây có mặt khắp nơi trong thành phố."
+        },
+        {
+          "id": "word-reconcile",
+          "type": "confirm",
+          "prompt": "reconcile",
+          "back": "dung hòa",
+          "ipa": "/ˈrekənsaɪl/",
+          "audio": "reconcile",
+          "word": "reconcile",
+          "reference": "reconcile — dung hòa",
+          "translation": "The team tried to reconcile two competing priorities.",
+          "explanation": "Nhóm cố gắng dung hòa hai ưu tiên mâu thuẫn."
+        },
+        {
+          "id": "word-tenuous",
+          "type": "confirm",
+          "prompt": "tenuous",
+          "back": "mong manh; thiếu vững chắc",
+          "ipa": "/ˈtenjuəs/",
+          "audio": "tenuous",
+          "word": "tenuous",
+          "reference": "tenuous — mong manh; thiếu vững chắc",
+          "translation": "The link between the two findings is tenuous.",
+          "explanation": "Mối liên hệ giữa hai phát hiện thiếu vững chắc."
+        },
+        {
+          "id": "word-inadvertent",
+          "type": "confirm",
+          "prompt": "inadvertent",
+          "back": "vô tình",
+          "ipa": "/ˌɪnədˈvɜːtənt/",
+          "audio": "inadvertent",
+          "word": "inadvertent",
+          "reference": "inadvertent — vô tình",
+          "translation": "An inadvertent edit changed the meaning of the sentence.",
+          "explanation": "Một chỉnh sửa vô tình đã làm thay đổi nghĩa của câu."
         }
       ],
       "completionKey": "tu-vung",
@@ -13020,6 +13164,210 @@
           "reference": "sustainable — bền vững",
           "translation": "We need sustainable solutions.",
           "explanation": "Chúng ta cần các giải pháp bền vững."
+        },
+        {
+          "id": "word-refund",
+          "type": "choice",
+          "prompt": "refund",
+          "options": [
+            "du lịch",
+            "khoản hoàn tiền",
+            "vé",
+            "nhà ga"
+          ],
+          "correct": "khoản hoàn tiền",
+          "audio": "refund",
+          "word": "refund",
+          "reference": "refund — khoản hoàn tiền",
+          "translation": "You can request a refund if the train is cancelled.",
+          "explanation": "Bạn có thể yêu cầu hoàn tiền nếu chuyến tàu bị hủy."
+        },
+        {
+          "id": "word-rehearse",
+          "type": "choice",
+          "prompt": "rehearse",
+          "options": [
+            "sự cam kết",
+            "quyển sách",
+            "tập dượt",
+            "học"
+          ],
+          "correct": "tập dượt",
+          "audio": "rehearse",
+          "word": "rehearse",
+          "reference": "rehearse — tập dượt",
+          "translation": "We need to rehearse the presentation before class.",
+          "explanation": "Chúng ta cần tập dượt bài thuyết trình trước buổi học."
+        },
+        {
+          "id": "word-resilience",
+          "type": "choice",
+          "prompt": "resilience",
+          "options": [
+            "cuộc hẹn",
+            "đau đầu",
+            "nghỉ ngơi",
+            "khả năng phục hồi"
+          ],
+          "correct": "khả năng phục hồi",
+          "audio": "resilience",
+          "word": "resilience",
+          "reference": "resilience — khả năng phục hồi",
+          "translation": "A regular sleep routine can build resilience.",
+          "explanation": "Thói quen ngủ đều đặn có thể giúp tăng khả năng phục hồi."
+        },
+        {
+          "id": "word-mitigate",
+          "type": "choice",
+          "prompt": "mitigate",
+          "options": [
+            "giảm nhẹ tác động",
+            "xinh đẹp",
+            "rừng",
+            "sông"
+          ],
+          "correct": "giảm nhẹ tác động",
+          "audio": "mitigate",
+          "word": "mitigate",
+          "reference": "mitigate — giảm nhẹ tác động",
+          "translation": "Trees help mitigate the effects of extreme heat.",
+          "explanation": "Cây xanh giúp giảm nhẹ tác động của nắng nóng cực đoan."
+        },
+        {
+          "id": "word-prerequisite",
+          "type": "choice",
+          "prompt": "prerequisite",
+          "options": [
+            "sự cam kết",
+            "điều kiện tiên quyết",
+            "quyển sách",
+            "học"
+          ],
+          "correct": "điều kiện tiên quyết",
+          "audio": "prerequisite",
+          "word": "prerequisite",
+          "reference": "prerequisite — điều kiện tiên quyết",
+          "translation": "Reading the report is a prerequisite for the seminar.",
+          "explanation": "Đọc báo cáo là điều kiện tiên quyết để tham gia hội thảo."
+        },
+        {
+          "id": "word-allocate",
+          "type": "choice",
+          "prompt": "allocate",
+          "options": [
+            "cuộc họp",
+            "hạn chót",
+            "phân bổ",
+            "báo cáo"
+          ],
+          "correct": "phân bổ",
+          "audio": "allocate",
+          "word": "allocate",
+          "reference": "allocate — phân bổ",
+          "translation": "We need to allocate more time to training.",
+          "explanation": "Chúng ta cần dành thêm thời gian cho việc đào tạo."
+        },
+        {
+          "id": "word-nuance",
+          "type": "choice",
+          "prompt": "nuance",
+          "options": [
+            "sự cam kết",
+            "quyển sách",
+            "học",
+            "sắc thái tinh tế"
+          ],
+          "correct": "sắc thái tinh tế",
+          "audio": "nuance",
+          "word": "nuance",
+          "reference": "nuance — sắc thái tinh tế",
+          "translation": "The translation preserves the nuance of the original.",
+          "explanation": "Bản dịch giữ được sắc thái của bản gốc."
+        },
+        {
+          "id": "word-exacerbate",
+          "type": "choice",
+          "prompt": "exacerbate",
+          "options": [
+            "làm trầm trọng thêm",
+            "cuộc hẹn",
+            "đau đầu",
+            "nghỉ ngơi"
+          ],
+          "correct": "làm trầm trọng thêm",
+          "audio": "exacerbate",
+          "word": "exacerbate",
+          "reference": "exacerbate — làm trầm trọng thêm",
+          "translation": "Persistent stress may exacerbate sleep problems.",
+          "explanation": "Căng thẳng kéo dài có thể làm trầm trọng thêm vấn đề về giấc ngủ."
+        },
+        {
+          "id": "word-ubiquitous",
+          "type": "choice",
+          "prompt": "ubiquitous",
+          "options": [
+            "giày",
+            "có mặt khắp nơi",
+            "thói quen hằng ngày",
+            "thức dậy"
+          ],
+          "correct": "có mặt khắp nơi",
+          "audio": "ubiquitous",
+          "word": "ubiquitous",
+          "reference": "ubiquitous — có mặt khắp nơi",
+          "translation": "Wireless connections are ubiquitous in the city.",
+          "explanation": "Kết nối không dây có mặt khắp nơi trong thành phố."
+        },
+        {
+          "id": "word-reconcile",
+          "type": "choice",
+          "prompt": "reconcile",
+          "options": [
+            "cuộc họp",
+            "hạn chót",
+            "dung hòa",
+            "báo cáo"
+          ],
+          "correct": "dung hòa",
+          "audio": "reconcile",
+          "word": "reconcile",
+          "reference": "reconcile — dung hòa",
+          "translation": "The team tried to reconcile two competing priorities.",
+          "explanation": "Nhóm cố gắng dung hòa hai ưu tiên mâu thuẫn."
+        },
+        {
+          "id": "word-tenuous",
+          "type": "choice",
+          "prompt": "tenuous",
+          "options": [
+            "sự cam kết",
+            "quyển sách",
+            "học",
+            "mong manh; thiếu vững chắc"
+          ],
+          "correct": "mong manh; thiếu vững chắc",
+          "audio": "tenuous",
+          "word": "tenuous",
+          "reference": "tenuous — mong manh; thiếu vững chắc",
+          "translation": "The link between the two findings is tenuous.",
+          "explanation": "Mối liên hệ giữa hai phát hiện thiếu vững chắc."
+        },
+        {
+          "id": "word-inadvertent",
+          "type": "choice",
+          "prompt": "inadvertent",
+          "options": [
+            "vô tình",
+            "cuộc họp",
+            "hạn chót",
+            "báo cáo"
+          ],
+          "correct": "vô tình",
+          "audio": "inadvertent",
+          "word": "inadvertent",
+          "reference": "inadvertent — vô tình",
+          "translation": "An inadvertent edit changed the meaning of the sentence.",
+          "explanation": "Một chỉnh sửa vô tình đã làm thay đổi nghĩa của câu."
         }
       ],
       "completionKey": "tu-vung",
@@ -13668,6 +14016,162 @@
           "reference": "sustainable — bền vững",
           "translation": "We need sustainable solutions.",
           "explanation": "Chúng ta cần các giải pháp bền vững."
+        },
+        {
+          "id": "word-refund",
+          "type": "text",
+          "prompt": "khoản hoàn tiền",
+          "accepted": [
+            "refund"
+          ],
+          "audio": "refund",
+          "word": "refund",
+          "reference": "refund — khoản hoàn tiền",
+          "translation": "You can request a refund if the train is cancelled.",
+          "explanation": "Bạn có thể yêu cầu hoàn tiền nếu chuyến tàu bị hủy."
+        },
+        {
+          "id": "word-rehearse",
+          "type": "text",
+          "prompt": "tập dượt",
+          "accepted": [
+            "rehearse"
+          ],
+          "audio": "rehearse",
+          "word": "rehearse",
+          "reference": "rehearse — tập dượt",
+          "translation": "We need to rehearse the presentation before class.",
+          "explanation": "Chúng ta cần tập dượt bài thuyết trình trước buổi học."
+        },
+        {
+          "id": "word-resilience",
+          "type": "text",
+          "prompt": "khả năng phục hồi",
+          "accepted": [
+            "resilience"
+          ],
+          "audio": "resilience",
+          "word": "resilience",
+          "reference": "resilience — khả năng phục hồi",
+          "translation": "A regular sleep routine can build resilience.",
+          "explanation": "Thói quen ngủ đều đặn có thể giúp tăng khả năng phục hồi."
+        },
+        {
+          "id": "word-mitigate",
+          "type": "text",
+          "prompt": "giảm nhẹ tác động",
+          "accepted": [
+            "mitigate"
+          ],
+          "audio": "mitigate",
+          "word": "mitigate",
+          "reference": "mitigate — giảm nhẹ tác động",
+          "translation": "Trees help mitigate the effects of extreme heat.",
+          "explanation": "Cây xanh giúp giảm nhẹ tác động của nắng nóng cực đoan."
+        },
+        {
+          "id": "word-prerequisite",
+          "type": "text",
+          "prompt": "điều kiện tiên quyết",
+          "accepted": [
+            "prerequisite"
+          ],
+          "audio": "prerequisite",
+          "word": "prerequisite",
+          "reference": "prerequisite — điều kiện tiên quyết",
+          "translation": "Reading the report is a prerequisite for the seminar.",
+          "explanation": "Đọc báo cáo là điều kiện tiên quyết để tham gia hội thảo."
+        },
+        {
+          "id": "word-allocate",
+          "type": "text",
+          "prompt": "phân bổ",
+          "accepted": [
+            "allocate"
+          ],
+          "audio": "allocate",
+          "word": "allocate",
+          "reference": "allocate — phân bổ",
+          "translation": "We need to allocate more time to training.",
+          "explanation": "Chúng ta cần dành thêm thời gian cho việc đào tạo."
+        },
+        {
+          "id": "word-nuance",
+          "type": "text",
+          "prompt": "sắc thái tinh tế",
+          "accepted": [
+            "nuance"
+          ],
+          "audio": "nuance",
+          "word": "nuance",
+          "reference": "nuance — sắc thái tinh tế",
+          "translation": "The translation preserves the nuance of the original.",
+          "explanation": "Bản dịch giữ được sắc thái của bản gốc."
+        },
+        {
+          "id": "word-exacerbate",
+          "type": "text",
+          "prompt": "làm trầm trọng thêm",
+          "accepted": [
+            "exacerbate"
+          ],
+          "audio": "exacerbate",
+          "word": "exacerbate",
+          "reference": "exacerbate — làm trầm trọng thêm",
+          "translation": "Persistent stress may exacerbate sleep problems.",
+          "explanation": "Căng thẳng kéo dài có thể làm trầm trọng thêm vấn đề về giấc ngủ."
+        },
+        {
+          "id": "word-ubiquitous",
+          "type": "text",
+          "prompt": "có mặt khắp nơi",
+          "accepted": [
+            "ubiquitous"
+          ],
+          "audio": "ubiquitous",
+          "word": "ubiquitous",
+          "reference": "ubiquitous — có mặt khắp nơi",
+          "translation": "Wireless connections are ubiquitous in the city.",
+          "explanation": "Kết nối không dây có mặt khắp nơi trong thành phố."
+        },
+        {
+          "id": "word-reconcile",
+          "type": "text",
+          "prompt": "dung hòa",
+          "accepted": [
+            "reconcile"
+          ],
+          "audio": "reconcile",
+          "word": "reconcile",
+          "reference": "reconcile — dung hòa",
+          "translation": "The team tried to reconcile two competing priorities.",
+          "explanation": "Nhóm cố gắng dung hòa hai ưu tiên mâu thuẫn."
+        },
+        {
+          "id": "word-tenuous",
+          "type": "text",
+          "prompt": "mong manh; thiếu vững chắc",
+          "accepted": [
+            "tenuous"
+          ],
+          "audio": "tenuous",
+          "word": "tenuous",
+          "reference": "tenuous — mong manh; thiếu vững chắc",
+          "translation": "The link between the two findings is tenuous.",
+          "explanation": "Mối liên hệ giữa hai phát hiện thiếu vững chắc."
+        },
+        {
+          "id": "word-inadvertent",
+          "type": "text",
+          "prompt": "vô tình",
+          "accepted": [
+            "inadvertent"
+          ],
+          "audio": "inadvertent",
+          "word": "inadvertent",
+          "reference": "inadvertent — vô tình",
+          "translation": "An inadvertent edit changed the meaning of the sentence.",
+          "explanation": "Một chỉnh sửa vô tình đã làm thay đổi nghĩa của câu."
         }
       ],
       "completionKey": "tu-vung",
@@ -14267,6 +14771,150 @@
           "reference": "sustainable — bền vững",
           "translation": "We need sustainable solutions.",
           "explanation": "Chúng ta cần các giải pháp bền vững."
+        },
+        {
+          "id": "word-refund",
+          "type": "rating",
+          "prompt": "refund",
+          "back": "khoản hoàn tiền",
+          "ipa": "/ˈriːfʌnd/",
+          "audio": "refund",
+          "word": "refund",
+          "reference": "refund — khoản hoàn tiền",
+          "translation": "You can request a refund if the train is cancelled.",
+          "explanation": "Bạn có thể yêu cầu hoàn tiền nếu chuyến tàu bị hủy."
+        },
+        {
+          "id": "word-rehearse",
+          "type": "rating",
+          "prompt": "rehearse",
+          "back": "tập dượt",
+          "ipa": "/rɪˈhɜːs/",
+          "audio": "rehearse",
+          "word": "rehearse",
+          "reference": "rehearse — tập dượt",
+          "translation": "We need to rehearse the presentation before class.",
+          "explanation": "Chúng ta cần tập dượt bài thuyết trình trước buổi học."
+        },
+        {
+          "id": "word-resilience",
+          "type": "rating",
+          "prompt": "resilience",
+          "back": "khả năng phục hồi",
+          "ipa": "/rɪˈzɪliəns/",
+          "audio": "resilience",
+          "word": "resilience",
+          "reference": "resilience — khả năng phục hồi",
+          "translation": "A regular sleep routine can build resilience.",
+          "explanation": "Thói quen ngủ đều đặn có thể giúp tăng khả năng phục hồi."
+        },
+        {
+          "id": "word-mitigate",
+          "type": "rating",
+          "prompt": "mitigate",
+          "back": "giảm nhẹ tác động",
+          "ipa": "/ˈmɪtɪɡeɪt/",
+          "audio": "mitigate",
+          "word": "mitigate",
+          "reference": "mitigate — giảm nhẹ tác động",
+          "translation": "Trees help mitigate the effects of extreme heat.",
+          "explanation": "Cây xanh giúp giảm nhẹ tác động của nắng nóng cực đoan."
+        },
+        {
+          "id": "word-prerequisite",
+          "type": "rating",
+          "prompt": "prerequisite",
+          "back": "điều kiện tiên quyết",
+          "ipa": "/ˌpriːˈrekwɪzɪt/",
+          "audio": "prerequisite",
+          "word": "prerequisite",
+          "reference": "prerequisite — điều kiện tiên quyết",
+          "translation": "Reading the report is a prerequisite for the seminar.",
+          "explanation": "Đọc báo cáo là điều kiện tiên quyết để tham gia hội thảo."
+        },
+        {
+          "id": "word-allocate",
+          "type": "rating",
+          "prompt": "allocate",
+          "back": "phân bổ",
+          "ipa": "/ˈæləkeɪt/",
+          "audio": "allocate",
+          "word": "allocate",
+          "reference": "allocate — phân bổ",
+          "translation": "We need to allocate more time to training.",
+          "explanation": "Chúng ta cần dành thêm thời gian cho việc đào tạo."
+        },
+        {
+          "id": "word-nuance",
+          "type": "rating",
+          "prompt": "nuance",
+          "back": "sắc thái tinh tế",
+          "ipa": "/ˈnjuːɑːns/",
+          "audio": "nuance",
+          "word": "nuance",
+          "reference": "nuance — sắc thái tinh tế",
+          "translation": "The translation preserves the nuance of the original.",
+          "explanation": "Bản dịch giữ được sắc thái của bản gốc."
+        },
+        {
+          "id": "word-exacerbate",
+          "type": "rating",
+          "prompt": "exacerbate",
+          "back": "làm trầm trọng thêm",
+          "ipa": "/ɪɡˈzæsəbeɪt/",
+          "audio": "exacerbate",
+          "word": "exacerbate",
+          "reference": "exacerbate — làm trầm trọng thêm",
+          "translation": "Persistent stress may exacerbate sleep problems.",
+          "explanation": "Căng thẳng kéo dài có thể làm trầm trọng thêm vấn đề về giấc ngủ."
+        },
+        {
+          "id": "word-ubiquitous",
+          "type": "rating",
+          "prompt": "ubiquitous",
+          "back": "có mặt khắp nơi",
+          "ipa": "/juːˈbɪkwɪtəs/",
+          "audio": "ubiquitous",
+          "word": "ubiquitous",
+          "reference": "ubiquitous — có mặt khắp nơi",
+          "translation": "Wireless connections are ubiquitous in the city.",
+          "explanation": "Kết nối không dây có mặt khắp nơi trong thành phố."
+        },
+        {
+          "id": "word-reconcile",
+          "type": "rating",
+          "prompt": "reconcile",
+          "back": "dung hòa",
+          "ipa": "/ˈrekənsaɪl/",
+          "audio": "reconcile",
+          "word": "reconcile",
+          "reference": "reconcile — dung hòa",
+          "translation": "The team tried to reconcile two competing priorities.",
+          "explanation": "Nhóm cố gắng dung hòa hai ưu tiên mâu thuẫn."
+        },
+        {
+          "id": "word-tenuous",
+          "type": "rating",
+          "prompt": "tenuous",
+          "back": "mong manh; thiếu vững chắc",
+          "ipa": "/ˈtenjuəs/",
+          "audio": "tenuous",
+          "word": "tenuous",
+          "reference": "tenuous — mong manh; thiếu vững chắc",
+          "translation": "The link between the two findings is tenuous.",
+          "explanation": "Mối liên hệ giữa hai phát hiện thiếu vững chắc."
+        },
+        {
+          "id": "word-inadvertent",
+          "type": "rating",
+          "prompt": "inadvertent",
+          "back": "vô tình",
+          "ipa": "/ˌɪnədˈvɜːtənt/",
+          "audio": "inadvertent",
+          "word": "inadvertent",
+          "reference": "inadvertent — vô tình",
+          "translation": "An inadvertent edit changed the meaning of the sentence.",
+          "explanation": "Một chỉnh sửa vô tình đã làm thay đổi nghĩa của câu."
         }
       ],
       "completionKey": "tu-vung/review",
@@ -15219,6 +15867,224 @@
       "example": "We need sustainable solutions.",
       "trans": "Chúng ta cần các giải pháp bền vững.",
       "collocation": "sustainable development",
+      "forms": [],
+      "senses": []
+    },
+    {
+      "id": "word-refund",
+      "version": 1,
+      "en": "refund",
+      "vi": "khoản hoàn tiền",
+      "type": "noun",
+      "ipa": "/ˈriːfʌnd/",
+      "ipaUS": "/ˈriːfʌnd/",
+      "topic": "Travel",
+      "level": "B1",
+      "example": "You can request a refund if the train is cancelled.",
+      "trans": "Bạn có thể yêu cầu hoàn tiền nếu chuyến tàu bị hủy.",
+      "collocation": "request a refund",
+      "forms": [
+        "refunds"
+      ],
+      "senses": []
+    },
+    {
+      "id": "word-rehearse",
+      "version": 1,
+      "en": "rehearse",
+      "vi": "tập dượt",
+      "type": "verb",
+      "ipa": "/rɪˈhɜːs/",
+      "ipaUS": "/rɪˈhɜːrs/",
+      "topic": "Education",
+      "level": "B2",
+      "example": "We need to rehearse the presentation before class.",
+      "trans": "Chúng ta cần tập dượt bài thuyết trình trước buổi học.",
+      "collocation": "rehearse a presentation",
+      "forms": [
+        "rehearses",
+        "rehearsed",
+        "rehearsing"
+      ],
+      "senses": []
+    },
+    {
+      "id": "word-resilience",
+      "version": 1,
+      "en": "resilience",
+      "vi": "khả năng phục hồi",
+      "type": "noun",
+      "ipa": "/rɪˈzɪliəns/",
+      "ipaUS": "/rɪˈzɪliəns/",
+      "topic": "Health",
+      "level": "C1",
+      "example": "A regular sleep routine can build resilience.",
+      "trans": "Thói quen ngủ đều đặn có thể giúp tăng khả năng phục hồi.",
+      "collocation": "build resilience",
+      "forms": [],
+      "senses": []
+    },
+    {
+      "id": "word-mitigate",
+      "version": 1,
+      "en": "mitigate",
+      "vi": "giảm nhẹ tác động",
+      "type": "verb",
+      "ipa": "/ˈmɪtɪɡeɪt/",
+      "ipaUS": "/ˈmɪtɪɡeɪt/",
+      "topic": "Nature",
+      "level": "C1",
+      "example": "Trees help mitigate the effects of extreme heat.",
+      "trans": "Cây xanh giúp giảm nhẹ tác động của nắng nóng cực đoan.",
+      "collocation": "mitigate the effects",
+      "forms": [
+        "mitigates",
+        "mitigated",
+        "mitigating"
+      ],
+      "senses": []
+    },
+    {
+      "id": "word-prerequisite",
+      "version": 1,
+      "en": "prerequisite",
+      "vi": "điều kiện tiên quyết",
+      "type": "noun",
+      "ipa": "/ˌpriːˈrekwɪzɪt/",
+      "ipaUS": "/ˌpriːˈrekwɪzɪt/",
+      "topic": "Education",
+      "level": "C1",
+      "example": "Reading the report is a prerequisite for the seminar.",
+      "trans": "Đọc báo cáo là điều kiện tiên quyết để tham gia hội thảo.",
+      "collocation": "a prerequisite for",
+      "forms": [
+        "prerequisites"
+      ],
+      "senses": []
+    },
+    {
+      "id": "word-allocate",
+      "version": 1,
+      "en": "allocate",
+      "vi": "phân bổ",
+      "type": "verb",
+      "ipa": "/ˈæləkeɪt/",
+      "ipaUS": "/ˈæləkeɪt/",
+      "topic": "Work",
+      "level": "C1",
+      "example": "We need to allocate more time to training.",
+      "trans": "Chúng ta cần dành thêm thời gian cho việc đào tạo.",
+      "collocation": "allocate resources",
+      "forms": [
+        "allocates",
+        "allocated",
+        "allocating"
+      ],
+      "senses": []
+    },
+    {
+      "id": "word-nuance",
+      "version": 1,
+      "en": "nuance",
+      "vi": "sắc thái tinh tế",
+      "type": "noun",
+      "ipa": "/ˈnjuːɑːns/",
+      "ipaUS": "/ˈnuːɑːns/",
+      "topic": "Education",
+      "level": "C1",
+      "example": "The translation preserves the nuance of the original.",
+      "trans": "Bản dịch giữ được sắc thái của bản gốc.",
+      "collocation": "preserve the nuance",
+      "forms": [
+        "nuances"
+      ],
+      "senses": []
+    },
+    {
+      "id": "word-exacerbate",
+      "version": 1,
+      "en": "exacerbate",
+      "vi": "làm trầm trọng thêm",
+      "type": "verb",
+      "ipa": "/ɪɡˈzæsəbeɪt/",
+      "ipaUS": "/ɪɡˈzæsərbeɪt/",
+      "topic": "Health",
+      "level": "C2",
+      "example": "Persistent stress may exacerbate sleep problems.",
+      "trans": "Căng thẳng kéo dài có thể làm trầm trọng thêm vấn đề về giấc ngủ.",
+      "collocation": "exacerbate a problem",
+      "forms": [
+        "exacerbates",
+        "exacerbated",
+        "exacerbating"
+      ],
+      "senses": []
+    },
+    {
+      "id": "word-ubiquitous",
+      "version": 1,
+      "en": "ubiquitous",
+      "vi": "có mặt khắp nơi",
+      "type": "adjective",
+      "ipa": "/juːˈbɪkwɪtəs/",
+      "ipaUS": "/juːˈbɪkwɪtəs/",
+      "topic": "Daily life",
+      "level": "C2",
+      "example": "Wireless connections are ubiquitous in the city.",
+      "trans": "Kết nối không dây có mặt khắp nơi trong thành phố.",
+      "collocation": "become ubiquitous",
+      "forms": [],
+      "senses": []
+    },
+    {
+      "id": "word-reconcile",
+      "version": 1,
+      "en": "reconcile",
+      "vi": "dung hòa",
+      "type": "verb",
+      "ipa": "/ˈrekənsaɪl/",
+      "ipaUS": "/ˈrekənsaɪl/",
+      "topic": "Work",
+      "level": "C2",
+      "example": "The team tried to reconcile two competing priorities.",
+      "trans": "Nhóm cố gắng dung hòa hai ưu tiên mâu thuẫn.",
+      "collocation": "reconcile differences",
+      "forms": [
+        "reconciles",
+        "reconciled",
+        "reconciling"
+      ],
+      "senses": []
+    },
+    {
+      "id": "word-tenuous",
+      "version": 1,
+      "en": "tenuous",
+      "vi": "mong manh; thiếu vững chắc",
+      "type": "adjective",
+      "ipa": "/ˈtenjuəs/",
+      "ipaUS": "/ˈtenjuəs/",
+      "topic": "Education",
+      "level": "C2",
+      "example": "The link between the two findings is tenuous.",
+      "trans": "Mối liên hệ giữa hai phát hiện thiếu vững chắc.",
+      "collocation": "a tenuous link",
+      "forms": [],
+      "senses": []
+    },
+    {
+      "id": "word-inadvertent",
+      "version": 1,
+      "en": "inadvertent",
+      "vi": "vô tình",
+      "type": "adjective",
+      "ipa": "/ˌɪnədˈvɜːtənt/",
+      "ipaUS": "/ˌɪnədˈvɜːrtənt/",
+      "topic": "Work",
+      "level": "C2",
+      "example": "An inadvertent edit changed the meaning of the sentence.",
+      "trans": "Một chỉnh sửa vô tình đã làm thay đổi nghĩa của câu.",
+      "collocation": "an inadvertent error",
       "forms": [],
       "senses": []
     }

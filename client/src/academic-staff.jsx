@@ -1,8 +1,8 @@
 import React, { useRef, useState } from 'react';
 import { Brand } from './Landing51';
 import { academic, useRemote } from './academic';
+import { assignmentStatus, CountBars, dateTime, moduleName } from './academic-activity';
 import { LoadState } from './academic-courses';
-import { contentDefault } from './authored';
 import { AccountFooter, Button, Card, Form, Metrics, Modal, NavIcon, Table, f } from './v6/ui';
 
 const teacherNav = [
@@ -11,11 +11,15 @@ const teacherNav = [
 ];
 const adminNav = [
   ['overview', 'Tổng quan'], ['users', 'Người dùng'], ['roles', 'Vai trò & quyền'],
-  ['accounts', 'Hồ sơ ứng tuyển'], ['review', 'Kiểm duyệt khóa'], ['cms', 'Nội dung website'], ['reports', 'Thống kê'],
+  ['accounts', 'Hồ sơ ứng tuyển'], ['review', 'Kiểm duyệt khóa'], ['courses', 'Khóa học'],
+  ['enrollments', 'Ghi danh'], ['results', 'Kết quả học tập'], ['cms', 'Nội dung website'], ['reports', 'Thống kê'],
+  ['profile', 'Hồ sơ'],
 ];
 const status = value => ({
   InReview: 'Chờ duyệt', Approved: 'Đã duyệt', Published: 'Đã xuất bản', Draft: 'Bản nháp',
   ChangesRequested: 'Yêu cầu sửa', Active: 'Hoạt động', Completed: 'Hoàn thành',
+  InProgress: 'Đang học', Paused: 'Tạm dừng', Abandoned: 'Đã dừng', Withdrawn: 'Đã rút',
+  Archived: 'Lưu trữ', Unlisted: 'Đã gỡ công bố',
   Pending: 'Chờ xét duyệt', Rejected: 'Từ chối', Learner: 'Học viên', Teacher: 'Giảng viên', Admin: 'Quản trị viên',
 })[value] || value;
 const levels = ['A1', 'A2', 'B1', 'B2', 'C1', 'C2'];
@@ -50,17 +54,19 @@ export function StaffPortal({ account, parts, logout, onRename }) {
   let panel;
   if (tab === 'overview' || tab === 'reports') {
     const metrics = admin ? [
-      ['Tài khoản', data?.accounts.length, () => go('users')], ['Phiên bản khóa', data?.courses, () => go('review')],
+      ['Tài khoản', data?.accounts.length, () => go('users')], ['Phiên bản khóa', data?.courses, () => go('courses')],
       ['Đã xuất bản', data?.published], ['Chờ duyệt', data?.pending, () => go('review')],
-      ['Lượt ghi danh', data?.enrollments], ['Phiên tự học', data?.studySessions],
+      ['Lượt ghi danh', data?.enrollments, () => go('enrollments')], ['Phiên học', data && data.studySessions + data.courseSessions, () => go('reports')],
     ] : [
       ['Phiên bản khóa', data?.courseCount, () => go('courses')],
       ['Khóa đang công bố', data?.publishedCourseCount, data?.canCreateCourses ? () => go('courses') : undefined],
-      ['Học viên ghi danh', data?.roster.length, () => go('students')],
-      ['Đã giao', data?.assignments.length, () => go('assignments')], ['Đã hoàn thành đúng hạn', data?.completedAssignments.length],
+      ['Học viên ghi danh', data?.learnerCount, () => go('students')],
+      ['Bài đã giao', data?.assignments.length, () => go('assignments')],
+      ['Tỷ lệ hoàn thành', data?.assignments.length ? `${Math.round(100 * data.assignmentCompleted / data.assignments.length)}%` : '—'],
+      ['Điểm trung bình · 30 ngày', data?.averageScore != null ? `${Number(data.averageScore.toFixed(1))}%` : '—'],
     ];
     panel = data && <><Card title={tab === 'overview' ? 'Chào ' + account.name : 'Hoạt động trên EStudy'}>
-      <Metrics items={metrics.map(([title, value, action]) => [title, value ?? '…', action])}/></Card>
+      <Metrics items={metrics}/></Card><StaffActivity data={data} admin={admin}/>
       {!admin && tab === 'reports' && <Roster rows={data.roster}/>}</>;
   } else if (!admin && tab === 'courses') {
     panel = data && (data.canCreateCourses
@@ -71,9 +77,10 @@ export function StaffPortal({ account, parts, logout, onRename }) {
     panel = data && <Roster rows={data.roster}/>;
   } else if (!admin && tab === 'assignments') {
     panel = data && <Assignments data={data} reload={dashboard.reload} run={run} busy={busy} error={error}/>;
-  } else if (!admin && tab === 'profile') {
-    panel = <Card title="Hồ sơ giảng viên"><p>{account.email}</p>
-      <Form key={account.name} initial={{ name: account.name }} fields={[f('Tên hiển thị', 'name', 'text', null, true)]}
+  } else if (tab === 'profile') {
+    panel = admin ? <Card title="Hồ sơ quản trị viên"><p><b>{account.name}</b></p><p>{account.email}</p></Card> :
+      <Card title="Hồ sơ giảng viên"><p>{account.email}</p>
+      <Form busy={busy} key={account.name} initial={{ name: account.name }} fields={[{ ...f('Tên hiển thị', 'name', 'text', null, true), maxLength: 40 }]}
         onSave={values => run('/teacher/demo/profile', values, () => onRename?.(values.name.trim()))}/>
     </Card>;
   } else if (admin && (tab === 'users' || tab === 'roles')) {
@@ -82,16 +89,18 @@ export function StaffPortal({ account, parts, logout, onRename }) {
     panel = data && <Applications rows={data.applications} reload={dashboard.reload} run={run} busy={busy}/>;
   } else if (admin && tab === 'review') {
     panel = <ReviewCourses account={account} reloadDashboard={dashboard.reload}/>;
+  } else if (admin && ['courses', 'enrollments', 'results'].includes(tab)) {
+    panel = data && <AdminRecords tab={tab} data={data}/>;
   } else if (admin && tab === 'cms') {
     panel = data && <Card title="Thông báo trên website">
-      <Form key={data.announcement} initial={{ announcement: data.announcement }} fields={[f('Nội dung', 'announcement', 'textarea')]}
+      <Form busy={busy} key={data.announcement} initial={{ announcement: data.announcement }} fields={[{ ...f('Nội dung', 'announcement', 'textarea'), maxLength: 400 }]}
         onSave={values => run('/admin/demo/announcement', { announcement: values.announcement || '' }, dashboard.reload, 'Đã cập nhật website.')}
         submit="Công bố thông báo"/>
     </Card>;
   } else panel = <Card title="Không tìm thấy mục"><a href={link('overview')}>Về tổng quan</a></Card>;
 
   return <div className="workspace v6-workspace"><aside className="ws-nav v6-nav"><Brand/>
-    <small>{admin ? 'ADMIN PORTAL · V6.2' : 'TEACHER STUDIO · V6.2'}</small>
+    <small>{admin ? 'QUẢN TRỊ · V6.2' : 'GIẢNG VIÊN · V6.2'}</small>
     <div className="v6-nav-items">{nav.map(([key, label]) => <a key={key} href={link(key)}
       aria-current={key === tab ? 'page' : undefined} className={key === tab ? 'active' : ''}><NavIcon id={key}/><span>{label}</span></a>)}</div>
     <AccountFooter user={account} role={admin ? 'Quản trị viên' : 'Giảng viên'} logout={logout}>
@@ -103,6 +112,52 @@ export function StaffPortal({ account, parts, logout, onRename }) {
     <LoadState remote={dashboard}/>{error && <p role="alert" className="v6-error">{error}</p>}
     {notice && <p role="status" className="v6-notice">{notice}</p>}{panel}
   </main></div>;
+}
+
+function AdminRecords({ tab, data }) {
+  if (tab === 'courses') return <Card title="Tất cả phiên bản khóa" extra={<a href="#/review">Mở hàng chờ duyệt →</a>}>
+    <Table rows={data.courseRows} search={row => `${row.title} ${row.author || ''}`}
+      filterKey={row => row.status} filterOptions={data.courseStatuses.map(row => ({ value: row.status, title: status(row.status) }))}
+      columns={[
+        ['Khóa học', row => row.status === 'Published' ? <a href={'/#/khoa-hoc/' + row.id}>{row.title}</a> : row.title],
+        ['Giảng viên', row => row.author || '—'], ['Trình độ', row => row.level],
+        ['Phiên bản', row => `v${row.number}`], ['Trạng thái', row => status(row.status)],
+      ]}/>
+  </Card>;
+  if (tab === 'enrollments') return <Card title="Lượt ghi danh"><Table rows={data.enrollmentRows}
+    search={row => `${row.name} ${row.course}`} columns={[
+      ['Học viên', row => row.name], ['Khóa học', row => row.course], ['Trạng thái', row => status(row.status)],
+      ['Ngày ghi danh', row => dateTime.format(new Date(row.enrolledAt))],
+    ]}/></Card>;
+  return <Card title="Kết quả gần đây · 30 ngày"><Table rows={data.results}
+    search={row => `${row.name || ''} ${row.title}`} filterTitle="Học liệu" filterKey={row => row.module}
+    filterOptions={[...new Set(data.results.map(row => row.module))].map(value => ({ value, title: moduleName(value) }))}
+    columns={[
+      ['Học viên', row => row.name || '—'], ['Bài học', row => row.title], ['Học liệu', row => moduleName(row.module)],
+      ['Hoàn thành', row => dateTime.format(new Date(row.completedAt))],
+      ['Điểm', row => row.percent == null ? 'Tự xác nhận' : `${Number(row.percent.toFixed(1))}%`],
+    ]}/></Card>;
+}
+
+function StaffActivity({ data, admin }) {
+  return <><div className="academic-staff-charts">
+    {admin ? <>
+      <Card title="Vai trò tài khoản"><CountBars items={data.accountKinds.map(row => [status(row.kind), row.count])}/></Card>
+      <Card title="Trạng thái khóa học"><CountBars items={data.courseStatuses.map(row => [status(row.status), row.count])}/></Card>
+      <Card title="Hồ sơ ứng tuyển giảng viên"><CountBars items={data.applicationStatuses.map(row => [status(row.status), row.count])}/></Card>
+      <Card title="Sử dụng học liệu · 30 ngày"><CountBars items={data.moduleUsage.map(row => [moduleName(row.module), row.count])}/></Card>
+    </> : <>
+      <Card title="Tình trạng ghi danh"><CountBars items={data.enrollmentStatuses.map(row => [status(row.status), row.count])}/></Card>
+      <Card title="Trình độ học viên"><CountBars items={data.levels.map(row => [row.level, row.count])}/></Card>
+      <Card title="Kết quả bài giao"><CountBars items={data.assignmentStatuses.map(row => [assignmentStatus(row.status), row.count])}/></Card>
+    </>}
+  </div><Card title="Hoạt động gần đây" extra={admin ? null : <small>{data.scoredSessions} phiên có điểm trong 30 ngày</small>}>
+    {data.recentActivity.length === 0 && <p className="muted">Chưa có hoạt động trong 30 ngày qua.</p>}
+    <ul className="academic-activity-list">{data.recentActivity.map(row => <li key={row.id}>
+      <div><b>{row.title}</b><small>{row.name || 'Học viên'} · {moduleName(row.module)} · {dateTime.format(new Date(row.updatedAt))}</small></div>
+      <span className="study-tag">{row.percent == null ? (row.status === 'Completed' ? 'Tự xác nhận' : status(row.status)) : `${Number(row.percent.toFixed(1))}%`}</span>
+    </li>)}</ul>
+  </Card></>;
 }
 
 function CourseStudio({ remote, run, busy, error, courseId, reloadDashboard }) {
@@ -163,19 +218,19 @@ function CourseStudio({ remote, run, busy, error, courseId, reloadDashboard }) {
     {form && <Modal title={{
       'course-new': 'Tạo khóa học', 'course-edit': 'Sửa khóa học', 'lesson-new': 'Thêm bài học',
       'lesson-edit': 'Sửa bài học', 'exercise-new': 'Thêm bài tập gõ câu', 'exercise-edit': 'Sửa bài tập gõ câu',
-    }[form.type]} close={() => setForm(null)}>
+    }[form.type]} close={() => { if (!busy) setForm(null); }}>
       {error && <p role="alert" className="v6-error">{error}</p>}
-      {form.type.startsWith('course') ? <Form initial={form.type === 'course-new' ? { level: 'A1' } : course}
+      {form.type.startsWith('course') ? <Form busy={busy} key={form.type} initial={form.type === 'course-new' ? { level: 'A1' } : course}
         fields={form.type === 'course-new' ? [...courseFields, f('Trình độ', 'level', 'select', levels, true)] : courseFields}
         onSave={({ title, level, summary, objective }) => form.type === 'course-new'
           ? run(root, { title, level, summary, objective }, async value => { await finish(); select(value.id); })
           : edit('edit-course', { title, summary, objective })}/>
-        : form.type.startsWith('lesson') ? <Form initial={form.lesson && {
+        : form.type.startsWith('lesson') ? <Form busy={busy} key={form.type} initial={form.lesson && {
           title: form.lesson.title, instruction: form.lesson.blocks.find(block => block.type === 'Instruction')?.payload.text,
         }} fields={[f('Tên bài học', 'title', 'text', null, true), f('Hướng dẫn', 'instruction', 'textarea', null, true)]}
           onSave={values => run(path + '/lessons' + (form.lesson ? '/' + form.lesson.id + '/edit' : ''),
             { ...values, revision: course.revision }, finish)}/>
-          : <Form initial={form.block && { prompt: form.block.payload.prompt, answer: form.block.exercise.answer.expected }}
+          : <Form busy={busy} key={form.type} initial={form.block && { prompt: form.block.payload.prompt, answer: form.block.exercise.answer.expected }}
             fields={[f('Đề bài', 'prompt', 'textarea', null, true), f('Câu tiếng Anh tham chiếu', 'answer', 'textarea', null, true)]}
             onSave={values => form.block
               ? edit('edit-exercise', { ...values, lessonId: form.lesson.id, blockId: form.block.id })
@@ -187,7 +242,7 @@ function CourseStudio({ remote, run, busy, error, courseId, reloadDashboard }) {
 
 function Roster({ rows }) {
   return <Card title="Danh sách học viên">
-    <Table rows={rows} columns={[
+    <Table rows={rows} search={row => `${row.name} ${row.courseTitle}`} columns={[
       ['Học viên', row => row.name], ['Khóa học', row => row.courseTitle], ['Trạng thái', row => status(row.status)],
       ['Phiên khóa đã hoàn thành', row => row.completed],
     ]}/></Card>;
@@ -197,16 +252,18 @@ function Assignments({ data, reload, run, busy, error }) {
   const [edit, setEdit] = useState(false);
   const recipients = data.roster.filter(row => row.status === 'Active');
   return <Card title="Bài tập đã giao" extra={<Button primary onClick={() => setEdit(true)} disabled={busy || !recipients.length}>+ Giao bài</Button>}>
-    <Table rows={data.assignments} columns={[
-      ['Bài tập', row => row.title], ['Học viên', row => recipients.find(r => r.learnerId === row.learnerId)?.name || 'Học viên'],
-      ['Hạn', row => new Date(row.dueAt).toLocaleString('vi-VN')],
-      ['Kết quả', row => data.completedAssignments.includes(row.id) ? 'Hoàn thành đúng hạn' : 'Chưa hoàn thành đúng hạn'],
+    <Table rows={data.assignments} filterKey={row => row.status}
+      filterOptions={['OnTime', 'Late', 'InProgress', 'Pending', 'Overdue'].map(value => ({ value, title: assignmentStatus(value) }))}
+      search={row => `${row.title} ${data.roster.find(r => r.learnerId === row.learnerId)?.name || ''}`} columns={[
+      ['Bài tập', row => row.title], ['Học viên', row => data.roster.find(r => r.learnerId === row.learnerId)?.name || 'Học viên'],
+      ['Hạn', row => dateTime.format(new Date(row.dueAt))],
+      ['Kết quả', row => `${assignmentStatus(row.status)}${row.percent == null ? '' : ` · ${row.percent}%`}`],
     ]}/>
-    {edit && <Modal title="Giao bài học tự luyện" close={() => setEdit(false)}>
+    {edit && <Modal title="Giao bài học tự luyện" close={() => { if (!busy) setEdit(false); }}>
       {error && <p role="alert" className="v6-error">{error}</p>}
-      <Form fields={[f('Người nhận', 'recipient', 'select', recipients.map((r, i) => ({ value: String(i), title: r.name + ' · ' + r.courseTitle })), true),
-        f('Tiêu đề', 'title', 'text', null, true), f('Hướng dẫn', 'instructions', 'textarea', null, true),
-        f('Bài tự học', 'activityId', 'select', contentDefault.plan.map(row => ({ value: row[2], title: row[1] })), true),
+      <Form busy={busy} fields={[f('Người nhận', 'recipient', 'select', recipients.map((r, i) => ({ value: String(i), title: r.name + ' · ' + r.courseTitle })), true),
+        { ...f('Tiêu đề', 'title', 'text', null, true), maxLength: 120 }, { ...f('Hướng dẫn', 'instructions', 'textarea', null, true), maxLength: 1200 },
+        f('Bài tự học', 'activityId', 'select', data.assignmentOptions.map(row => ({ value: row.id, title: row.title })), true),
         f('Hạn (giờ Việt Nam)', 'dueAt', 'datetime-local', null, true)]}
         onSave={({ recipient, ...values }) => {
           const own = recipients[Number(recipient)];
@@ -219,11 +276,12 @@ function Assignments({ data, reload, run, busy, error }) {
 
 function Users({ rows, reload, run, roles, busy }) {
   const people = roles ? rows.filter(row => row.kind !== 'Learner') : rows;
-  return <Card title={roles ? 'Vai trò tài khoản' : 'Tài khoản demo'}><Table rows={people}
+  return <Card title={roles ? 'Vai trò tài khoản' : 'Tài khoản demo'}><Table rows={people} search={row => `${row.name} ${row.email}`}
     filterKey={row => row.kind} filterTitle="Vai trò" filterOptions={['Learner', 'Teacher', 'Admin'].map(value => ({ value, title: status(value) }))}
     columns={[
-      ['Tên', row => row.name], ['Email', row => row.email], ['Vai trò', row => status(row.kind)],
-      ['Trạng thái', row => row.isSuspended ? 'Đã khóa' : 'Hoạt động'],
+      ['Người dùng', row => <div className="academic-user-cell"><b>{row.name}</b><small>{row.email}</small></div>],
+      ['Vai trò', row => status(row.kind)],
+      ['Trạng thái', row => <span className={'v6-status v6-' + (row.isSuspended ? 'Suspended' : 'Active')}>{row.isSuspended ? 'Đã khóa' : 'Hoạt động'}</span>],
       ...(roles ? [['Quyền soạn khóa', row => row.kind === 'Teacher' ? (row.canCreateCourses ? 'Đã cấp' : 'Chưa cấp') : '—']] : []),
       ['Thao tác', row => roles
         ? row.kind === 'Teacher' && <Button disabled={busy} onClick={() => run('/admin/demo/users/' + row.id + '/role',

@@ -67,7 +67,11 @@ def study(client, activity, mode, intent="Study", answers=None, words=None, rati
 
 def learner_flow(base, suffix):
     guest = Client(base)
-    assert len(guest.request("/catalog")["items"]) >= 2
+    catalog = guest.request("/catalog")
+    assert len(catalog["items"]) >= 2
+    directory = guest.request("/catalog/demo-teachers")
+    assert len(directory) >= 5 and sum(len(row["courses"]) for row in directory) == catalog["total"]
+    assert all(set(row) == {"id", "name", "courses"} for row in directory)
     guest.request("/demo/home", expected=401)
     email = f"api-smoke-{suffix}@estudy.test"
     registration = {"name": "Học viên API Smoke", "email": email, "password": DEMO_PASSWORD,
@@ -110,7 +114,9 @@ def learner_flow(base, suffix):
     assert video["session"]["result"]["percent"] == 100
     print("PASS IPA self-confirmation, Reading comprehension and Video quiz completion")
 
-    curriculum = learner.request("/curricula")["items"][0]
+    paths = learner.request("/curricula")["items"]
+    curriculum = next(row for row in paths if row["title"] == "Tiếng Anh hằng ngày")
+    classroom = next(row for row in paths if row["title"] == "Tiếng Anh trong lớp học")
     learner.request("/curriculum-enrollments", {"versionId": curriculum["id"], "expectedAccountId": learner.account})
     detail = learner.request("/curricula/" + curriculum["id"])
     chapter = detail["chapters"][0]
@@ -136,6 +142,33 @@ def learner_flow(base, suffix):
     assert home["history"][0]["percent"] == 100
     assert any(row["id"] == result["session"]["id"] and row["courseTitle"] is None for row in home["history"])
     assert learner.request("/leaderboard?period=all-time")["you"]["xp"] == home["xp"]
+    assert home["curriculum"]["completed"] == 1 and len(home["weeklyActivity"]) == 7
+    assert home["durationSeconds"] == sum(row["durationSeconds"] for row in home["history"])
+    detail = learner.request("/curricula/" + curriculum["id"])
+    vocab_chapter = detail["chapters"][1]
+    vocab_item = vocab_chapter["items"][0]
+    assert not vocab_item["isCompleted"]
+    vocab_launch = learner.request(f"/curricula/{curriculum['id']}/chapters/{vocab_chapter['id']}/items/{vocab_item['id']}/launch")["target"]
+    vocab_group = learner.request("/demo/curriculum-vocabulary/" + vocab_launch["vocabularyGroupId"])
+    assert [item["displayTerm"] for item in vocab_group["words"]] == ["station", "ticket", "quiet"]
+    second.request("/demo/curriculum-vocabulary/" + vocab_launch["vocabularyGroupId"], expected=404)
+    assert study(learner, vocab_group["id"], "flash")["xpGranted"] == 20
+    studied = learner.request("/curricula/" + curriculum["id"])["chapters"][1]["items"][0]
+    assert studied["isCompleted"] and not studied["hasPassed"]
+    assert study(learner, vocab_group["id"], "spell", "Test", ["station", "ticket", "quiet"])["xpGranted"] == 0
+    studied = learner.request("/curricula/" + curriculum["id"])["chapters"][1]["items"][0]
+    assert studied["hasPassed"] and learner.request("/demo/home")["curriculum"]["completed"] == 2
+    active = detail["selection"]["id"]
+    learner.request("/curriculum-enrollments", {"versionId": classroom["id"], "expectedAccountId": learner.account,
+                                               "expectedSelectionId": active})
+    detail = learner.request("/curricula/" + classroom["id"])
+    chapter = detail["chapters"][0]
+    item = chapter["items"][0]
+    target = learner.request(f"/curricula/{classroom['id']}/chapters/{chapter['id']}/items/{item['id']}/launch")["target"]
+    group = learner.request("/demo/curriculum-vocabulary/" + target["vocabularyGroupId"])
+    assert [item["displayTerm"] for item in group["words"]] == ["book", "quiet"]
+    assert learner.request("/demo/home")["curriculum"]["completed"] == 0
+    learner.request("/demo/curriculum-vocabulary/" + vocab_launch["vocabularyGroupId"], expected=404)
     application = learner.request("/teacher-applications/me", {
         "expectedAccountId": learner.account, "requestId": str(uuid4()), "fullName": "Học viên API Smoke",
         "bio": "Hồ sơ giả cho smoke", "teachingExperience": "Sinh hoạt câu lạc bộ tiếng Anh",
@@ -143,6 +176,7 @@ def learner_flow(base, suffix):
     })["application"]
     print("PASS Guest, account/CSRF boundary, onboarding, two graded modes, SRS and no double XP")
     print("PASS curriculum select, V3 enrollment, server-graded course session and Teacher application")
+    print("PASS exact curriculum vocabulary, path isolation, saved completion, XP deduplication and dashboard consistency")
     return learner, email, result["session"]["id"], application
 
 
@@ -151,6 +185,9 @@ def teacher_flow(base, suffix):
     assert teacher.login("teacher@estudy.test")["kind"] == "Teacher"
     teacher.request("/demo/home", expected=403)
     dashboard = teacher.request("/teacher/demo")
+    assert dashboard["learnerCount"] == len({row["learnerId"] for row in dashboard["roster"]})
+    assert sum(row["count"] for row in dashboard["enrollmentStatuses"]) == len(dashboard["roster"])
+    assert sum(row["count"] for row in dashboard["assignmentStatuses"]) == len(dashboard["assignments"])
     recipient = next(row for row in dashboard["roster"] if row["name"] == "Minh Anh")
     assignment = {
         "courseVersionId": recipient["versionId"], "learnerId": recipient["learnerId"],
@@ -209,6 +246,11 @@ def admin_flow(base, course, application):
     admin = Client(base)
     assert admin.login("admin@estudy.test", "admin")["kind"] == "Admin"
     dashboard = admin.request("/admin/demo")
+    assert sum(row["count"] for row in dashboard["accountKinds"]) == len(dashboard["accounts"])
+    assert sum(row["count"] for row in dashboard["courseStatuses"]) == len(dashboard["courseRows"]) == dashboard["courses"]
+    assert dashboard["enrollments"] == len(dashboard["enrollmentRows"])
+    assert sum(row["count"] for row in dashboard["moduleUsage"]) <= dashboard["studySessions"] + dashboard["courseSessions"]
+    assert any(row["module"] == "Course" and row["percent"] == 100 for row in dashboard["results"])
     assert any(row["id"] == application["id"] for row in dashboard["applications"])
     admin.request("/admin/demo/applications/" + application["id"], {
         "revision": application["revision"], "approve": True,
@@ -239,6 +281,7 @@ def verify(base, snapshot):
     learner.login(snapshot["email"])
     profile = learner.request("/demo/home")
     assert profile["xp"] == snapshot["xp"] and profile["saved"] == ["hello"]
+    assert profile["curriculum"]["title"] == "Tiếng Anh trong lớp học"
     assert any(row["id"] == snapshot["session"] and row["status"] == "Completed" for row in profile["sessions"])
     assert learner.request("/teacher-applications/me")["application"]["status"] == "Approved"
     assert any(row["id"] == snapshot["course"] for row in Client(base).request("/catalog")["items"])

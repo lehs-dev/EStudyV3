@@ -1,6 +1,7 @@
 using System.Text.Json;
 using System.Text.RegularExpressions;
 using EStudy.Application.Common;
+using EStudy.Application.Learning;
 using EStudy.Domain.Engagement;
 using EStudy.Domain.Content;
 using EStudy.Domain.Learning;
@@ -11,7 +12,7 @@ using static EStudy.Infrastructure.AcademicDemo.AcademicCatalog;
 
 namespace EStudy.Infrastructure.AcademicDemo;
 
-public sealed class AcademicStudy(StudyDbContext db, AcademicCatalog catalog, TimeProvider clock)
+public sealed partial class AcademicStudy(StudyDbContext db, AcademicCatalog catalog, ICurriculumQueries curricula, TimeProvider clock)
 {
     private static readonly TimeSpan DemoOffset = TimeSpan.FromHours(7);
     private static readonly string[] Levels = ["A1", "A2", "B1", "B2", "C1", "C2"];
@@ -35,8 +36,8 @@ public sealed class AcademicStudy(StudyDbContext db, AcademicCatalog catalog, Ti
         public DateOnly[] CheckIns { get; set; } = [];
     }
 
-    private sealed record CompletionFact(string CompletionKey, DateTimeOffset CompletedAt);
-    private sealed record HistoryItem(Guid Id, string Title, string? CourseTitle, DateTimeOffset CompletedAt,
+    private sealed record CompletionFact(string CompletionKey, string Module, DateTimeOffset StartedAt, DateTimeOffset CompletedAt);
+    private sealed record HistoryItem(Guid Id, string Title, string? CourseTitle, string Module, DateTimeOffset CompletedAt,
         long DurationSeconds, decimal? Percent);
     private sealed record Answer(string Value, bool? Correct, int? Earned, bool Assisted, bool Skipped, DateTimeOffset AnsweredAt);
     private sealed record Result(int Answered, int TotalItems, int? Earned, int? Total, int? Percent, int Assisted, string[] MissedIds);
@@ -59,6 +60,8 @@ public sealed class AcademicStudy(StudyDbContext db, AcademicCatalog catalog, Ti
         var sessions = data.Select(x => Decode<State>(x.Payload)).ToArray();
         var completed = await db.Database.SqlQuery<CompletionFact>($"""
             SELECT JSON_VALUE([Payload], '$.activity.completionKey') AS [CompletionKey],
+                JSON_VALUE([Payload], '$.activity.module') AS [Module],
+                CONVERT(datetimeoffset, JSON_VALUE([Payload], '$.startedAt')) AS [StartedAt],
                 CONVERT(datetimeoffset, JSON_VALUE([Payload], '$.completedAt')) AS [CompletedAt]
             FROM [academic].[Sessions]
             WHERE [LearnerId] = {learner} AND JSON_VALUE([Payload], '$.status') = N'Completed'
@@ -70,7 +73,8 @@ public sealed class AcademicStudy(StudyDbContext db, AcademicCatalog catalog, Ti
                                 where enrollment.UserId == learner && session.Status == SessionStatus.Completed &&
                                     session.CompletedAt != null && session.Completion != null
                                 select session;
-        var courseDays = await courseCompletions.Select(session => session.CompletedAt!.Value).Distinct().ToListAsync(ct);
+        var courseTimes = await courseCompletions.Select(session => new
+            { session.StartedAt, CompletedAt = session.CompletedAt!.Value }).ToListAsync(ct);
         var courseHistory = await (from session in courseCompletions
                                    join course in db.CourseVersions.AsNoTracking() on session.CourseVersionId equals course.Id
                                    orderby session.CompletedAt descending, session.Id
@@ -78,17 +82,19 @@ public sealed class AcademicStudy(StudyDbContext db, AcademicCatalog catalog, Ti
                                        CompletedAt = session.CompletedAt!.Value, session.Completion!.ScorePercent })
             .Take(150).ToListAsync(ct);
         var history = sessions.Where(s => s.CompletedAt.HasValue)
-            .Select(s => new HistoryItem(s.Id, s.Activity.Title, null, s.CompletedAt!.Value,
+            .Select(s => new HistoryItem(s.Id, s.Activity.Title, null, s.Activity.Module, s.CompletedAt!.Value,
                 DurationSeconds(s.StartedAt, s.CompletedAt.Value), Grade(s).Percent))
-            .Concat(courseHistory.Select(s => new HistoryItem(s.Id, s.LessonTitle, s.CourseTitle, s.CompletedAt,
+            .Concat(courseHistory.Select(s => new HistoryItem(s.Id, s.LessonTitle, s.CourseTitle, "Course", s.CompletedAt,
                 DurationSeconds(s.StartedAt, s.CompletedAt), s.ScorePercent)))
             .OrderByDescending(s => s.CompletedAt).ThenBy(s => s.Id).Take(150).ToArray();
-        var today = Day(clock.GetUtcNow());
+        var now = clock.GetUtcNow();
+        var today = Day(now);
         var done = completed.Select(s => s.CompletionKey).ToHashSet(StringComparer.Ordinal);
         var todayDone = completed.Where(s => Day(s.CompletedAt) == today)
             .Select(s => s.CompletionKey).ToHashSet(StringComparer.Ordinal);
-        var activeDays = profile.CheckIns.Concat(completed.Select(s => Day(s.CompletedAt)))
-            .Concat(courseDays.Select(Day)).ToHashSet();
+        var time = completed.Select(s => (s.StartedAt, s.CompletedAt)).Concat(courseTimes.Select(s => (s.StartedAt, s.CompletedAt)))
+            .ToLookup(s => Day(s.CompletedAt), s => DurationSeconds(s.StartedAt, s.CompletedAt));
+        var activeDays = profile.CheckIns.Concat(time.Select(group => group.Key)).ToHashSet();
         var anchor = activeDays.Contains(today) ? today : today.AddDays(-1);
         var streak = 0;
         while (activeDays.Contains(anchor.AddDays(-streak))) streak++;
@@ -103,7 +109,17 @@ public sealed class AcademicStudy(StudyDbContext db, AcademicCatalog catalog, Ti
             customSets = profile.Sets,
             profile.DictionaryHistory,
             dailyPlan = catalog.DailyPlan(profile.Preferences.Level, profile.Preferences.Minutes, done, todayDone),
-            todayDone, history,
+            todayDone, history, calculatedAt = now,
+            durationSeconds = time.SelectMany(day => day).Sum(),
+            weeklyActivity = Enumerable.Range(0, 7).Select(i => today.AddDays(i - 6)).Select(date => new
+            {
+                date, sessions = time[date].Count(), durationSeconds = time[date].Sum(),
+                checkedIn = profile.CheckIns.Contains(date)
+            }),
+            moduleProgress = catalog.ModuleProgress(done, completed.Where(s => s.Module == "Vocabulary" && s.CompletionKey != "tu-vung/review")
+                .Select(s => s.CompletionKey).Distinct(StringComparer.Ordinal).Count()),
+            dueWords = profile.Bank.Count(pair => pair.Value.DueAt <= now),
+            curriculum = await CurriculumProgressAsync(learner, now, ct),
             sessions = sessions.Select(Project)
         };
     }
@@ -220,7 +236,9 @@ public sealed class AcademicStudy(StudyDbContext db, AcademicCatalog catalog, Ti
                     s.Activity.Mode == input.Mode && s.Intent == intent);
                 if (resumed is not null) return Project(resumed);
             }
-            activity = input.ActivityId.StartsWith("tu-vung/", StringComparison.Ordinal)
+            activity = input.ActivityId.StartsWith(CurriculumVocabularyPrefix, StringComparison.Ordinal)
+                ? await CurriculumVocabularyActivityAsync(learner, input, ct)
+                : input.ActivityId.StartsWith("tu-vung/", StringComparison.Ordinal)
                 ? await VocabularyActivityAsync(learner, input, now, ct)
                 : catalog.Find(input.ActivityId, input.Mode) ?? throw Missing();
         }
@@ -279,16 +297,7 @@ public sealed class AcademicStudy(StudyDbContext db, AcademicCatalog catalog, Ti
             case "finish" when state.Answers.Count == state.Activity.Items.Length:
                 state.CompletedAt = now;
                 state.Status = "Completed";
-                if (!state.IsRetry && state.Activity.Mode != "review" &&
-                    !state.Activity.CompletionKey.StartsWith("tu-vung/set-", StringComparison.Ordinal))
-                {
-                    var grant = XpGrant.SelfStudyCompleted(state.Activity.CompletionKey);
-                    if (!await db.Set<XpLedgerEntry>().AnyAsync(x => x.LearnerId == learner && x.SourceKey == grant.SourceKey, ct))
-                    {
-                        db.Set<XpLedgerEntry>().Add(new(learner, grant, state.Id, now));
-                        xp = grant.Delta;
-                    }
-                }
+                xp = await GrantCompletionXpAsync(learner, state, now, ct);
                 break;
             default:
                 throw Invalid("Thao tác không hợp lệ cho phiên này.");
@@ -298,6 +307,16 @@ public sealed class AcademicStudy(StudyDbContext db, AcademicCatalog catalog, Ti
         await db.SaveChangesAsync(ct);
         await tx.CommitAsync(ct);
         return new { session = Project(state), changed = true, xpGranted = xp };
+    }
+
+    private async Task<int> GrantCompletionXpAsync(Guid learner, State state, DateTimeOffset now, CancellationToken ct)
+    {
+        if (state.IsRetry || state.Activity.Mode == "review" ||
+            state.Activity.CompletionKey.StartsWith("tu-vung/set-", StringComparison.Ordinal)) return 0;
+        var grant = XpGrant.SelfStudyCompleted(state.Activity.CompletionKey);
+        if (await db.Set<XpLedgerEntry>().AnyAsync(x => x.LearnerId == learner && x.SourceKey == grant.SourceKey, ct)) return 0;
+        db.Set<XpLedgerEntry>().Add(new(learner, grant, state.Id, now));
+        return grant.Delta;
     }
 
     private async Task<Activity> VocabularyActivityAsync(Guid learner, StartInput input, DateTimeOffset now, CancellationToken ct)
@@ -425,9 +444,11 @@ public sealed class AcademicStudy(StudyDbContext db, AcademicCatalog catalog, Ti
             throw new UseCaseException(403, "academic.onboarding_required", "Hoàn tất thiết lập học tập trước khi bắt đầu.");
     }
 
-    internal static AcademicLearner NewLearner(Guid id, string name, bool onboarded) => new()
+    internal static AcademicLearner NewLearner(Guid id, string name, bool onboarded,
+        ProficiencyLevel level = ProficiencyLevel.A1, int minutes = 15) => new()
     {
-        Id = id, Payload = Encode(new Profile(new(name, "A1", "B1", "Giao tiếp", Certificates[^1], "Anh-Mỹ", 15, false, onboarded)))
+        Id = id, Payload = Encode(new Profile(new(name, level.ToString(), Levels[Math.Max(2, Math.Min((int)level + 1, Levels.Length - 1))],
+            "Giao tiếp", Certificates[^1], "Anh-Mỹ", minutes, false, onboarded)))
     };
 
     private string[] WordIds(string[] terms, int max)

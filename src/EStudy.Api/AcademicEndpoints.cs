@@ -18,16 +18,23 @@ internal static class AcademicEndpoints
             await service.LoginAsync(input, ct);
             return Results.NoContent();
         }).RequireRateLimiting("credentials");
-        api.MapGet("/auth/demo-account", (HttpContext http, AcademicAccounts service, CancellationToken ct) =>
-            service.AccountAsync(AccountId(http), ct)).RequireAuthorization();
+        api.MapGet("/auth/demo-account", async (HttpContext http, AcademicAccounts service, CancellationToken ct) =>
+        {
+            http.Response.Headers.CacheControl = "no-store";
+            return http.User.Identity?.IsAuthenticated == true
+                ? Results.Ok(await service.AccountAsync(AccountId(http), ct)) : Results.NoContent();
+        });
         api.MapGet("/catalog/demo-site", async (AcademicStaff staff, CancellationToken ct) =>
             new { announcement = await staff.AnnouncementAsync(ct) });
+        api.MapGet("/catalog/demo-teachers", (AcademicStaff staff, CancellationToken ct) => staff.TeacherDirectoryAsync(ct));
 
         var learner = api.MapGroup("/demo").RequireAuthorization();
         Guard(learner, "Learner");
         learner.MapGet("/home", (HttpContext http, AcademicStudy study, CancellationToken ct) =>
             study.DashboardAsync(AccountId(http), ct));
         learner.MapGet("/dictionary", (string? q, AcademicCatalog catalog) => catalog.Dictionary(q));
+        learner.MapGet("/curriculum-vocabulary/{groupId:guid}", (Guid groupId, HttpContext http,
+            AcademicStudy study, CancellationToken ct) => study.CurriculumVocabularyAsync(AccountId(http), groupId, ct));
         learner.MapGet("/assignments", (HttpContext http, AcademicStaff staff, CancellationToken ct) =>
             staff.AssignmentsAsync(AccountId(http), ct));
         learner.MapPost("/profile", async (HttpContext http, AcademicStudy.Preferences input, AcademicStudy study, CancellationToken ct) =>

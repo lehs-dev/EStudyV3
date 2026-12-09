@@ -1,11 +1,12 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useEffect, useId, useRef, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import Landing51, { Brand } from './Landing51';
 import Onboarding61 from './Onboarding61';
 import OwlAssistant from './OwlAssistant';
 import GuidedTour, { learnerSteps, useGuidedTour } from './GuidedTour';
 import { academic, demoPassword, useRemote } from './academic';
-import { CourseHub, CurriculumPanel, LoadState } from './academic-courses';
+import { dateTime, duration, moduleName, WeekActivity } from './academic-activity';
+import { CourseHub, CurriculumPanel, CurriculumVocabularyPage, LoadState } from './academic-courses';
 import { StaffPortal } from './academic-staff';
 import { contentDefault } from './authored';
 import { packs, typingLessons } from './study/catalog';
@@ -25,7 +26,6 @@ const pages = {
 };
 const locationRoute = () => location.hash.slice(1) || '/';
 const go = path => { location.hash = path; window.scrollTo(0, 0); };
-const say = (text, accent) => speak(text, accent);
 
 function App() {
   const [route, setRoute] = useState(locationRoute);
@@ -34,6 +34,7 @@ function App() {
   const [booting, setBooting] = useState(true);
   const [error, setError] = useState('');
   const [toast, setToast] = useState('');
+  const logoutPending = useRef(false);
   const adminPage = /^\/admin(?:\/|$)/.test(location.pathname);
   const [pathname, query = ''] = route.split('?');
   const parts = pathname.split('/').filter(Boolean);
@@ -47,7 +48,7 @@ function App() {
   }
 
   async function loadAccount() {
-    try { setAccount(await academic('/auth/demo-account')); }
+    try { setAccount(await academic('/auth/demo-account') || null); }
     catch (error) {
       setAccount(null);
       if (error.status !== 401) setError(error.message);
@@ -65,6 +66,7 @@ function App() {
     if (registration) await academic('/auth/demo-register', registration);
     await academic('/auth/demo-login', { email, password, portal: adminPage ? 'admin' : 'web' });
     const user = await academic('/auth/demo-account');
+    if (!user) throw new Error('Không mở được phiên đăng nhập. Hãy kiểm tra cookie của trình duyệt và thử lại.');
     setAccount(user);
     setError('');
     setAuth('');
@@ -74,11 +76,14 @@ function App() {
   }
 
   async function logout() {
+    if (logoutPending.current) return;
+    logoutPending.current = true;
     try { await academic('/auth/logout', {}); }
     catch (error) {
       if (error.status !== 401) { notify(error.message); return; }
-    }
+    } finally { logoutPending.current = false; }
     setAccount(null);
+    setAuth('');
     go(adminPage ? '/' : '/landing');
   }
 
@@ -96,9 +101,10 @@ function App() {
       <a href="#/landing"><Brand/></a><div className="v6-actions">
         <button className="btn" onClick={() => setAuth('login')}>Đăng nhập</button>
         <button className="btn dark" onClick={() => setAuth('register')}>Đăng ký</button>
-      </div></header><CourseHub parts={parts} catalog={catalog} onLogin={() => setAuth('login')}/></div>;
+      </div></header><CourseHub parts={parts} params={new URLSearchParams(query)} catalog={catalog} onLogin={() => setAuth('login')}/></div>;
   } else {
-    content = <Landing51 open={setAuth} catalog={catalog.value?.items} catalogError={catalog.error || site.error}
+    content = <Landing51 open={setAuth} catalog={catalog.value?.items} catalogCount={catalog.value?.total} catalogLoading={catalog.loading}
+      catalogError={catalog.error || site.error} retryCatalog={() => Promise.allSettled([catalog.reload(), site.reload()])}
       announcement={site.value?.announcement} demo={() => login('demo@estudy.test', demoPassword).catch(e => notify(e.message))}/>;
   }
 
@@ -114,13 +120,23 @@ function Auth({ mode, setMode, close, submit, admin = false }) {
   const [confirmation, setConfirmation] = useState('');
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
+  const title = useId();
+  const form = useRef(null);
   const register = mode === 'register';
   const accounts = admin ? [['Quản trị viên', 'admin@estudy.test']]
     : [['Học viên', 'student@estudy.test'], ['Giáo viên', 'teacher@estudy.test']];
 
+  useEffect(() => {
+    if (admin) return;
+    const opener = document.activeElement;
+    form.current?.focus();
+    return () => opener?.focus();
+  }, [admin]);
+
   async function enter(event) {
     event.preventDefault();
     if (busy) return;
+    if (register && password !== confirmation) { setError('Mật khẩu xác nhận chưa khớp.'); return; }
     setBusy(true);
     setError('');
     try {
@@ -129,22 +145,24 @@ function Auth({ mode, setMode, close, submit, admin = false }) {
     finally { setBusy(false); }
   }
 
-  return <div className={admin ? 'academic-admin-login' : 'overlay'} onClick={close}>
-    <form className="modal auth-upgrade" onClick={e => e.stopPropagation()} onSubmit={enter}>
-      {close && <button className="close" type="button" aria-label="Đóng" onClick={close}>×</button>}
-      <Brand/><h1>{admin ? 'Quản trị EStudy' : register ? 'Tạo tài khoản' : 'Chào mừng trở lại!'}</h1>
+  return <div className={admin ? 'academic-admin-login' : 'overlay'} onClick={() => { if (!busy) close?.(); }}>
+    <form ref={form} tabIndex={admin ? undefined : -1} role={admin ? undefined : 'dialog'} aria-modal={admin ? undefined : 'true'}
+      aria-labelledby={title} className="modal auth-upgrade" onClick={e => e.stopPropagation()} onSubmit={enter}
+      onKeyDown={event => { if (event.key === 'Escape' && !busy) close?.(); }}>
+      {close && <button className="close" type="button" aria-label="Đóng" onClick={close} disabled={busy}>×</button>}
+      <Brand/><h1 id={title}>{admin ? 'Quản trị EStudy' : register ? 'Tạo tài khoản' : 'Chào mừng trở lại!'}</h1>
       <p className="muted">{register ? 'Dùng email giả kết thúc bằng @estudy.test. Bản demo mô phỏng xác nhận email.'
         : admin ? 'Cổng quản trị cho bản demo cục bộ.' : 'Học viên và giáo viên đăng nhập tại đây.'}</p>
       {!register && <div className="auth-demo"><small>TÀI KHOẢN TRẢI NGHIỆM</small>
         {accounts.map(([role, address]) => <button key={address} type="button" onClick={() => { setEmail(address); setPassword(demoPassword); }}>
           <span>{role === 'Giáo viên' ? '👩🏻‍🏫' : admin ? '⚙' : '🎓'}</span><div><b>{role}</b><small>{address}</small></div><span>↗</span>
         </button>)}</div>}
-      {register && <label>Tên hiển thị<input autoComplete="name" value={name} maxLength={40} required onChange={e => setName(e.target.value)}/></label>}
+      {register && <label>Tên hiển thị<input autoComplete="name" value={name} minLength={2} maxLength={40} required onChange={e => setName(e.target.value)}/></label>}
       <label>Email<input type="email" autoComplete="username" value={email} maxLength={254} required onChange={e => setEmail(e.target.value)}/></label>
       <label>Mật khẩu<input type="password" autoComplete={register ? 'new-password' : 'current-password'} value={password} maxLength={128}
         minLength={register ? 8 : 1} required onChange={e => setPassword(e.target.value)}/></label>
       {register && <><small>Ít nhất 8 ký tự, gồm chữ hoa, chữ thường, số và ký tự đặc biệt.</small>
-        <label>Xác nhận mật khẩu<input autoComplete="new-password" type="password" required value={confirmation} onChange={e => setConfirmation(e.target.value)}/></label></>}
+        <label>Xác nhận mật khẩu<input autoComplete="new-password" type="password" maxLength={128} required value={confirmation} onChange={e => setConfirmation(e.target.value)}/></label></>}
       {error && <p className="ws-error" role="alert">{error}</p>}
       <button className="btn dark" type="submit" disabled={busy}>{busy ? 'Đang xử lý…' : register ? 'Đăng ký →' : 'Đăng nhập →'}</button>
       {admin ? <a href="/">Về trang chủ EStudy</a> : <p>{register ? 'Đã có tài khoản?' : 'Chưa có tài khoản?'}{' '}
@@ -162,6 +180,7 @@ function Learner({ account, route, parts, catalog, site, notify, logout }) {
   const [gear, setGear] = useState(false);
   const [lookup, setLookup] = useState(null);
   const [busy, setBusy] = useState(false);
+  const say = (text, accent) => speak(text, accent, 1, notify);
   const [dark, setDark] = useState(() => localStorage.getItem('estudy:dark') === 'yes');
   const draftKey = 'estudy:onboarding-draft:' + account.id;
   const [draft, setDraft] = useState(() => {
@@ -263,33 +282,43 @@ function Learner({ account, route, parts, catalog, site, notify, logout }) {
     { id: 'ban-be', name: 'Tiến độ & xếp hạng', icon: '🏆', color: 'peach' },
     { id: 'giao-vien', name: 'Học cùng giáo viên', icon: '👩🏻‍🏫', color: 'pink' }];
   let page;
+  const vocabularyGroup = parts[1]?.match(/^giao-trinh-([0-9a-f-]{36})$/i)?.[1];
   if (!base || base === 'landing' || base === 'tu-dien') page = <Home {...{ data, catalog, site, check, busy, openDictionary }}/>;
+  else if (base === 'tu-vung' && vocabularyGroup) page = <CurriculumVocabularyPage key={vocabularyGroup} groupId={vocabularyGroup} context={context}/>;
   else if (base === 'tu-vung' && !dictionary.value) page = <Panel title="Từ vựng">{dictionary.error ? <p role="alert">{dictionary.error} <button className="btn" onClick={() => dictionary.reload().catch(() => {})}>Thử lại</button></p> : <p role="status">Đang tải kho từ…</p>}</Panel>;
   else if (Study) page = <Study key={parts.join('/')} {...context}/>;
-  else if (teacherArea) page = <CourseHub {...{ parts, catalog, account, notify }} refresh={home.reload}/>;
-  else if (base === 'lo-trinh') page = <><CurriculumPanel account={account} parts={parts} notify={notify}/><RoadmapStudy {...context}/></>;
-  else if (base === 'ban-be' || base === 'hoat-dong') page = <><Ranking account={account}/><History data={data}/></>;
+  else if (teacherArea) page = <CourseHub {...{ parts, params, catalog, account }} refresh={home.reload}/>;
+  else if (base === 'lo-trinh') page = <><CurriculumPanel account={account} parts={parts} notify={notify} refresh={home.reload}/><RoadmapStudy {...context}/></>;
+  else if (base === 'ban-be' || base === 'hoat-dong') page = <>
+    <header className="study-head study-typing"><div><h1>🏆 Tiến độ học tập</h1><p>Theo dõi hoạt động, kết quả và XP của bạn.</p></div></header>
+    <LearningActivity data={data}/><div className="split"><History data={data}/><Ranking account={account}/></div>
+  </>;
   else if (base === 'cai-dat' && params.get('tab') === 'activity') page = <History data={data}/>;
   else if (base === 'cai-dat' && params.get('tab') === 'payments') page = <Panel title="Lịch sử giao dịch"><p>Các khóa trong bản demo được ghi danh miễn phí.</p></Panel>;
   else if (base === 'cai-dat') page = <Profile data={data} refresh={home.reload} notify={notify} setDark={setDark}/>;
   else if (base === 'phap-ly') page = <Panel title="Thông tin bản demo"><p>{contentDefault.site.legal}</p></Panel>;
   else page = <Panel title="Không tìm thấy trang"><a href="#/">Về trang chủ →</a></Panel>;
 
-  return <div className="app"><aside className={menu ? 'sidebar open' : 'sidebar'}>
+  return <div className="app" onKeyDown={event => { if (event.key === 'Escape') { setMenu(false); setGear(false); } }}>
+    {menu && <button type="button" className="academic-menu-shade" aria-label="Đóng điều hướng" onClick={() => setMenu(false)}/>}
+    <aside className={menu ? 'sidebar open' : 'sidebar'}>
     <a href="#/" className="brand"><Brand/></a>
     <nav data-tour="learner-nav">{nav.map(item => <a data-tour={item.id === 'giao-vien' ? 'learner-assignment' : undefined}
-      key={item.id} href={'#/' + item.id} className={'nav ' + (item.id === base || (item.id === 'giao-vien' && teacherArea) ? 'active' : '')}>
+      key={item.id} href={'#/' + item.id} aria-current={item.id === base || (item.id === 'giao-vien' && teacherArea) ? 'page' : undefined}
+      className={'nav ' + (item.id === base || (item.id === 'giao-vien' && teacherArea) ? 'active' : '')}>
       <span className={'nav-icon ' + item.color}>{item.icon}</span>{item.name}</a>)}</nav>
     <div className="profile"><div className="profile-top"><span className="avatar">🌱</span>
       <div><b>{data.name}</b><small>Trình độ {data.level} · Học viên</small></div>
-      <button type="button" className="profile-gear" data-tour="learner-settings" aria-label="Mở cài đặt" aria-expanded={gear} onClick={() => setGear(!gear)}>⚙</button>
-      </div>{gear && <div className="profile-menu">
+      <button type="button" className="profile-gear" data-tour="learner-settings" aria-label="Mở cài đặt" aria-expanded={gear}
+        aria-controls={gear ? 'profile-menu' : undefined} onClick={() => setGear(!gear)}>⚙</button>
+      </div>{gear && <div id="profile-menu" className="profile-menu">
       <a href="#/cai-dat">⚙ Cài đặt & hồ sơ</a><a href="#/hoat-dong">📅 Lịch hoạt động</a>
       <button onClick={() => { setGear(false); tour.start(); go('/'); }}>✦ Hướng dẫn giao diện</button>
       <button onClick={logout}>↪ Đăng xuất</button></div>}
-      <div className="profile-stats"><span>🔥 {data.streak}<small>Ngày streak</small></span><span>⭐ {data.xp}<small>Tổng XP</small></span></div>
+      <div className="profile-stats"><span>🔥 {data.streak}<small>Ngày liên tiếp</small></span><span>⭐ {data.xp}<small>Tổng XP</small></span></div>
     </div>
-  </aside><main><div className="mobile-head"><button data-tour="learner-mobile" aria-label="Mở điều hướng" onClick={() => setMenu(!menu)}>☰</button><Brand/></div>
+  </aside><main><div className="mobile-head"><button data-tour="learner-mobile" aria-label="Mở điều hướng" aria-expanded={menu}
+    onClick={() => setMenu(!menu)}>☰</button><Brand/></div>
     {home.error && <p role="alert" className="academic-error">{home.error}</p>}{page}
     <footer>{contentDefault.site.footer} · <a href="#/phap-ly">Thông tin bản demo</a></footer>
   </main>{lookup && !dictionary.value && <div className="academic-lookup-status">
@@ -315,45 +344,70 @@ function Home({ data, catalog, site, check, busy, openDictionary }) {
   const pack = packs.find(item => item.id === 'lo-trinh-' + data.level.toLowerCase()) || packs[0];
   const lessons = typingLessons(pack);
   const count = lessons.filter(lesson => data.done.includes('go-cau/' + pack.id + '/' + lesson.id)).length;
-  const today = new Date();
+  const today = data.weeklyActivity.at(-1).date;
   return <>{site.value?.announcement && <div className="site-announcement">{site.value.announcement}</div>}
     <section className="greeting panel cream home61-hero"><div className="home61-intro"><div>
       <span className="home61-kicker">HÀNH TRÌNH TIẾNG ANH CỦA BẠN</span><h1>Chào {data.name}! <span>✦</span></h1>
       <p>Học mỗi ngày một chút, tiến gần hơn đến mục tiêu {data.targetLevel}.</p><div className="actions">
         <a className="btn dark" href={next ? '#/' + next.id : '#/lo-trinh'}>{next ? 'Tiếp tục học →' : 'Xem lộ trình →'}</a><button className="btn" onClick={() => openDictionary()}>📖 Tra từ nhanh</button></div>
       </div><img className="home61-owl" src="/owl-estudy.svg" alt=""/></div>
-      <div className="streak" data-tour="learner-streak"><span className="date"><small>Hôm nay</small><b>{today.getDate()} Th {today.getMonth() + 1}</b></span>
+      <div className="streak" data-tour="learner-streak"><span className="date"><small>Hôm nay</small><b>{Number(today.slice(8))} Th {Number(today.slice(5, 7))}</b></span>
         <div className="streak-label">🔥 <b>{data.streak} ngày</b><small>Chuỗi học tập</small></div>
         <div><small>Mục tiêu mỗi ngày</small><b>{data.minutes} phút</b></div>
-        <button className="btn red" onClick={check} disabled={busy || Boolean(data.day)}>{data.day ? '✓ Đã điểm danh' : '🔥 Điểm danh'}</button></div>
+        <ol className="academic-streak-week" aria-label="Ngày có hoạt động trong 7 ngày qua">{data.weeklyActivity.map(day =>
+          <li key={day.date} className={day.sessions || day.checkedIn ? 'active' : ''}>
+            <time dateTime={day.date} aria-label={`${day.date} · ${day.sessions || day.checkedIn ? 'Có hoạt động' : 'Chưa có hoạt động'}`}>{day.date.slice(8)}</time>
+          </li>)}</ol>
+        <button className="btn red" onClick={check} disabled={busy || Boolean(data.day)}>{data.day ? '✓ Đã điểm danh' : '🔥 Điểm danh'}</button>
+      </div>
     </section>
     <div className="home-title"><h2>{contentDefault.site.homeTitle}</h2><span>— Học mỗi ngày một chút, đều đặn là được.</span></div>
     <div className="feature-grid" data-tour="learner-modules">{cards.map(module => <a key={module.id} href={'#/' + module.id} className={'feature ' + module.color}>
       <small className="pill">{module.count.toUpperCase()}</small><b>{module.short || module.name}</b><small>{module.desc}</small><span className="feature-art">{module.icon}</span></a>)}</div>
     <Panel title="Khóa học đã xuất bản" color="blue" extra={<a href="#/khoa-hoc">Xem tất cả →</a>}>
-      {catalog.error && <p role="alert">{catalog.error}</p>}
+      <LoadState remote={catalog} loading="Đang tải khóa học…"/>
+      {catalog.value?.items.length === 0 && <p>Chưa có khóa học xuất bản.</p>}
       <div className="study-grid">{catalog.value?.items.slice(0, 3).map(course => <a key={course.id} className="study-tile" href={'#/khoa-hoc/' + course.id}>
         <span className="study-tile-icon">📘</span><div><b>{course.title}</b><small>{course.level} · Miễn phí</small></div><span>›</span></a>)}</div>
     </Panel><div className="split">
-      <Panel title="🗒️ Kế hoạch hôm nay." tour="learner-plan" color="yellow" extra={data.dailyPlan.length > 0 && <span className="ring">{done.length}/{data.dailyPlan.length}<small>bài</small></span>}>
+      <Panel title="🗒️ Kế hoạch hôm nay" tour="learner-plan" color="yellow" extra={data.dailyPlan.length > 0 && <span className="ring">{done.length}/{data.dailyPlan.length}<small>bài</small></span>}>
         <div className="rows">{data.dailyPlan.map(item => <a className={'line ' + (item.id === next?.id ? 'highlight' : '')} key={item.id} href={'#/' + item.id}>
           <span className="line-icon">{done.includes(item) ? '✅' : '◯'}</span><div><small>{item.type}</small><b>{item.title}</b></div><span>{item.minutes} phút ›</span></a>)}</div>
         {data.dailyPlan.length === 0 && <p>Chưa có bài gợi ý phù hợp với trình độ và thời lượng hiện tại. Bạn có thể mở lộ trình để học thêm.</p>}
         {data.dailyPlan.length > 0 && !next && <p>Đã hoàn thành các bài gợi ý hôm nay.</p>}
         <div className="plan-foot"><b>Bài đã làm · {done.reduce((sum, item) => sum + item.minutes, 0)}/{data.minutes} phút ước tính</b></div>
       </Panel>
-      <Panel title="🗺️ Lộ trình." tour="learner-road" extra={<a href="#/lo-trinh">Mở →</a>}>
+      <Panel title="🗺️ Lộ trình & giáo trình" tour="learner-road" extra={<a href="#/lo-trinh">Mở →</a>}>
         <div className="road-stat"><strong>{Math.round(count * 100 / lessons.length)}%</strong><p>{count}/{lessons.length} bài gõ trong lộ trình {pack.level}</p></div>
-        <a className="btn" href="#/lo-trinh">Xem lộ trình và giáo trình →</a>
-      </Panel></div><div className="split"><Ranking account={data}/><History data={data} short/></div>
+        {data.curriculum ? <><p><b>{data.curriculum.title}</b> · {data.curriculum.completed}/{data.curriculum.total} mục đã học</p>
+          <a className="btn" href={'#/lo-trinh/' + data.curriculum.id}>Tiếp tục giáo trình →</a></> :
+          <a className="btn" href="#/lo-trinh">Chọn giáo trình →</a>}
+      </Panel></div><LearningActivity data={data}/><div className="split"><Ranking account={data}/><History data={data} short/></div>
   </>;
+}
+
+function LearningActivity({ data }) {
+  return <div className="split academic-analytics">
+    <Panel title="Hoạt động 7 ngày" color="blue">
+      <div className="academic-learner-metrics">
+        <div><small>Tổng XP</small><b>{data.xp} XP</b></div>
+        <div><small>Thời lượng phiên học</small><b>{duration(data.durationSeconds)}</b></div>
+        <a href="#/tu-vung/review"><small>Từ cần ôn</small><b>{data.dueWords} từ →</b></a>
+      </div>
+      <WeekActivity days={data.weeklyActivity}/>
+      {!data.weeklyActivity.some(day => day.sessions) && <p className="muted">Chưa có phiên hoàn thành trong 7 ngày qua.</p>}
+    </Panel>
+    <Panel title="Tiến độ tự học"><ul className="academic-count-bars">{data.moduleProgress.map(row => <li key={row.module}>
+      <div><span>{moduleName(row.module)}</span><b>{row.total === null ? `${row.completed} bộ đã học` : `${row.completed}/${row.total}`}</b></div>
+      {row.total !== null && <progress aria-label={moduleName(row.module)} value={row.completed} max={row.total}/>}
+    </li>)}</ul></Panel>
+  </div>;
 }
 
 function Ranking({ account }) {
   const ranking = useRemote('/leaderboard?period=all-time', account.id);
   return <Panel title="🏆 Bảng xếp hạng XP" color="peach">
-    {ranking.error && <p role="alert">{ranking.error}</p>}
-    {ranking.loading && !ranking.value && <p role="status">Đang tải bảng xếp hạng…</p>}
+    <LoadState remote={ranking} loading="Đang tải bảng xếp hạng…"/>
     <div className="rows">{ranking.value?.items?.slice(0, 8).map((item, index) =>
       <div className="line" key={index}><b>#{item.rank} {item.displayName}{item.isYou ? ' · Bạn' : ''}</b><span>{item.xp} XP</span></div>)}</div>
     {ranking.value?.items?.length === 0 && <p>Chưa có học viên đạt XP.</p>}
@@ -365,7 +419,7 @@ function History({ data, short }) {
   return <Panel title="📅 Lịch sử học tập" color="pink" extra={short && <a href="#/hoat-dong">Xem tất cả →</a>}>
     {completed.length === 0 && <p>Chưa có phiên học hoàn thành.</p>}
     <div className="rows">{completed.slice(0, short ? 4 : 150).map(s => <div className="line" key={s.id}>
-      <div><b>{s.title}</b><small>{s.courseTitle || 'Tự học'} · {new Date(s.completedAt).toLocaleString('vi-VN')}</small></div>
+      <div><b>{s.title}</b><small>{s.courseTitle || moduleName(s.module)} · {dateTime.format(new Date(s.completedAt))} · {duration(s.durationSeconds)}</small></div>
       <span>{s.percent === null ? 'Không tính điểm' : Number(s.percent.toFixed(1)) + '%'}</span>
     </div>)}</div></Panel>;
 }
@@ -384,7 +438,8 @@ function Profile({ data, refresh, notify, setDark }) {
     } catch (error) { notify(error.message); }
     finally { setBusy(false); }
   }
-  return <><Panel title="Hồ sơ & cài đặt"><form className="academic-form" onSubmit={save}>
+  return <><header className="study-head study-grammar"><div><h1>⚙ Cài đặt</h1><p>Quản lý hồ sơ và tùy chọn học tập.</p></div></header>
+  <Panel title="Hồ sơ học viên"><form className="academic-form" onSubmit={save}>
     <label>Tên hiển thị<input required minLength={2} maxLength={40} value={name} onChange={e => setName(e.target.value)}/></label>
     <label>Email<input value={data.email} readOnly/></label><p>Trình độ {data.level} · {data.minutes} phút/ngày · {data.accent}</p>
     <button className="btn dark" type="submit" disabled={busy}>Lưu hồ sơ</button>

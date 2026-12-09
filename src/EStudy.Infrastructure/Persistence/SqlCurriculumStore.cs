@@ -3,6 +3,7 @@ using EStudy.Application.Learning;
 using EStudy.Domain.Content;
 using EStudy.Domain.Curricula;
 using EStudy.Domain.Learning;
+using EStudy.Infrastructure.AcademicDemo;
 using EStudy.Infrastructure.Retention;
 using Microsoft.Data.SqlClient;
 using Microsoft.EntityFrameworkCore;
@@ -52,10 +53,14 @@ internal sealed class SqlCurriculumStore(StudyDbContext db) : ICurriculumQueries
         var items = await ResourceItems(learnerId).Where(item => chapterIds.Contains(item.ChapterId))
             .OrderBy(item => item.ChapterId).ThenBy(item => item.Position).Take(maxItems + 1).ToListAsync(ct);
         var byChapter = items.ToLookup(item => item.ChapterId);
+        var vocabulary = items.Any(item => item.VocabularyGroupId.HasValue)
+            ? await AcademicStudy.CompletedVocabularyGroupsAsync(db, learnerId, ct) : [];
         return new CurriculumDetailData(ToSummary(version.Row), rows.Select(chapter => new CurriculumChapterDto(chapter.Id,
             chapter.Title, chapter.Position, byChapter[chapter.Id].OrderBy(item => item.Position).Select(item =>
                 new CurriculumItemDto(item.Id, item.Title ?? "Học liệu hiện không khả dụng", item.Position,
-                    item.Kind.ToString(), item.Title is not null, item.IsCompleted, item.HasPassed)).ToArray())).ToArray(),
+                    item.Kind.ToString(), item.Title is not null, item.IsCompleted ||
+                        (item.VocabularyGroupId is { } groupId && vocabulary.ContainsKey(groupId)), item.HasPassed ||
+                        (item.VocabularyGroupId is { } passedGroupId && vocabulary.GetValueOrDefault(passedGroupId)))).ToArray())).ToArray(),
             version.CanSelect);
     }
 

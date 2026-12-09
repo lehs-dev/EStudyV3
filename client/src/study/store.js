@@ -3,7 +3,8 @@ import { academic } from '../academic';
 export function start(accountId, activity, intent, resume = true, retrySessionId) {
   return academic('/demo/sessions', {
     activityId: activity.id, mode: activity.mode, intent, resume, retrySessionId,
-    wordIds: activity.module === 'Vocabulary' ? activity.items.map(item => item.id) : undefined,
+    wordIds: activity.module === 'Vocabulary' && !activity.id.startsWith('tu-vung/giao-trinh-')
+      ? activity.items.map(item => item.id) : undefined,
   }, accountId);
 }
 
