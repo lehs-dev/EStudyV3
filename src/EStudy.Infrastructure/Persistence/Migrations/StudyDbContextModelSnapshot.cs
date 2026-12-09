@@ -2378,6 +2378,103 @@ namespace EStudy.Infrastructure.Persistence.Migrations
                         });
                 });
 
+            modelBuilder.Entity("EStudy.Infrastructure.AcademicDemo.AcademicAssignment", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<string>("ActivityId")
+                        .IsRequired()
+                        .HasMaxLength(240)
+                        .HasColumnType("nvarchar(240)");
+
+                    b.Property<DateTimeOffset>("AssignedAt")
+                        .HasColumnType("datetimeoffset");
+
+                    b.Property<Guid>("AuthorId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<Guid>("CourseVersionId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<DateTimeOffset>("DueAt")
+                        .HasColumnType("datetimeoffset");
+
+                    b.Property<string>("Instructions")
+                        .IsRequired()
+                        .HasMaxLength(1200)
+                        .HasColumnType("nvarchar(1200)");
+
+                    b.Property<Guid>("LearnerId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<string>("Title")
+                        .IsRequired()
+                        .HasMaxLength(120)
+                        .HasColumnType("nvarchar(120)");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("CourseVersionId");
+
+                    b.HasIndex("AuthorId", "DueAt");
+
+                    b.HasIndex("LearnerId", "DueAt");
+
+                    b.ToTable("Assignments", "academic");
+                });
+
+            modelBuilder.Entity("EStudy.Infrastructure.AcademicDemo.AcademicLearner", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<string>("Payload")
+                        .IsRequired()
+                        .HasColumnType("nvarchar(max)");
+
+                    b.HasKey("Id");
+
+                    b.ToTable("Learners", "academic");
+                });
+
+            modelBuilder.Entity("EStudy.Infrastructure.AcademicDemo.AcademicSession", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<Guid>("LearnerId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<string>("Payload")
+                        .IsRequired()
+                        .HasColumnType("nvarchar(max)");
+
+                    b.Property<DateTimeOffset>("UpdatedAt")
+                        .HasColumnType("datetimeoffset");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("LearnerId", "UpdatedAt");
+
+                    b.ToTable("Sessions", "academic");
+                });
+
+            modelBuilder.Entity("EStudy.Infrastructure.AcademicDemo.AcademicSite", b =>
+                {
+                    b.Property<int>("Id")
+                        .HasColumnType("int");
+
+                    b.Property<string>("Announcement")
+                        .IsRequired()
+                        .HasMaxLength(400)
+                        .HasColumnType("nvarchar(400)");
+
+                    b.HasKey("Id");
+
+                    b.ToTable("Site", "academic");
+                });
+
             modelBuilder.Entity("EStudy.Infrastructure.Identity.AccountGovernanceState", b =>
                 {
                     b.Property<Guid>("UserId")
@@ -3148,6 +3245,9 @@ namespace EStudy.Infrastructure.Persistence.Migrations
                     b.Property<Guid>("Id")
                         .HasColumnType("uniqueidentifier");
 
+                    b.Property<Guid?>("AcademicSessionId")
+                        .HasColumnType("uniqueidentifier");
+
                     b.Property<int>("Delta")
                         .HasColumnType("int");
 
@@ -3198,6 +3298,8 @@ namespace EStudy.Infrastructure.Persistence.Migrations
 
                     b.HasKey("Id");
 
+                    b.HasIndex("AcademicSessionId");
+
                     b.HasIndex("OriginalGrantId")
                         .IsUnique()
                         .HasFilter("[OriginalGrantId] IS NOT NULL");
@@ -3221,7 +3323,7 @@ namespace EStudy.Infrastructure.Persistence.Migrations
 
                     b.ToTable("XpLedger", "engagement", t =>
                         {
-                            t.HasCheckConstraint("CK_XpLedger_Source", "(\n    (([Kind] = 'LessonCompleted' AND [Delta] = 20 OR [Kind] = 'LessonPerfect' AND [Delta] = 10\n        OR [Kind] = 'SectionCompleted' AND [Delta] = 50)\n        AND [SessionId] IS NOT NULL AND [ReviewLogId] IS NULL AND [StudyDayId] IS NULL)\n    OR ([Kind] = 'DueReview' AND [Delta] = 2 AND [SessionId] IS NULL AND [ReviewLogId] IS NOT NULL AND [StudyDayId] IS NULL)\n    OR ([Kind] = 'DailyGoal' AND [Delta] = 15 AND [SessionId] IS NULL AND [ReviewLogId] IS NULL AND [StudyDayId] IS NOT NULL)\n)\nAND [OriginalGrantId] IS NULL AND [OriginalGrantDelta] IS NULL AND [ModeratedBy] IS NULL\nAND [ModerationRequestId] IS NULL AND [ModerationReason] IS NULL AND [RecordedAt] IS NULL\nOR ([Kind] = 'Reversal' AND [OriginalGrantId] IS NOT NULL AND [OriginalGrantId] <> [Id]\n    AND [OriginalGrantDelta] IS NOT NULL AND [OriginalGrantDelta] > 0 AND [Delta] = -[OriginalGrantDelta]\n    AND [ModeratedBy] IS NOT NULL AND [ModerationRequestId] IS NOT NULL\n    AND [ModerationReason] IS NOT NULL AND LEN(LTRIM(RTRIM([ModerationReason]))) BETWEEN 1 AND 1000\n    AND [RecordedAt] IS NOT NULL AND [RecordedAt] >= [OccurredAt] AND DATEPART(TZOFFSET,[RecordedAt]) = 0\n    AND [SessionId] IS NULL AND [ReviewLogId] IS NULL AND [StudyDayId] IS NULL)");
+                            t.HasCheckConstraint("CK_XpLedger_Source", "(\n    (([Kind] = 'LessonCompleted' AND [Delta] = 20 OR [Kind] = 'LessonPerfect' AND [Delta] = 10\n        OR [Kind] = 'SectionCompleted' AND [Delta] = 50)\n        AND [SessionId] IS NOT NULL AND [ReviewLogId] IS NULL AND [StudyDayId] IS NULL AND [AcademicSessionId] IS NULL)\n    OR ([Kind] = 'DueReview' AND [Delta] = 2 AND [SessionId] IS NULL AND [ReviewLogId] IS NOT NULL AND [StudyDayId] IS NULL AND [AcademicSessionId] IS NULL)\n    OR (([Kind] = 'SelfStudyCompleted' AND [Delta] = 20 OR [Kind] = 'SelfStudyReview' AND [Delta] = 2)\n        AND [SessionId] IS NULL AND [ReviewLogId] IS NULL AND [StudyDayId] IS NULL AND [AcademicSessionId] IS NOT NULL)\n    OR ([Kind] = 'DailyGoal' AND [Delta] = 15 AND [SessionId] IS NULL AND [ReviewLogId] IS NULL AND [StudyDayId] IS NOT NULL AND [AcademicSessionId] IS NULL)\n)\nAND [OriginalGrantId] IS NULL AND [OriginalGrantDelta] IS NULL AND [ModeratedBy] IS NULL\nAND [ModerationRequestId] IS NULL AND [ModerationReason] IS NULL AND [RecordedAt] IS NULL\nOR ([Kind] = 'Reversal' AND [OriginalGrantId] IS NOT NULL AND [OriginalGrantId] <> [Id]\n    AND [OriginalGrantDelta] IS NOT NULL AND [OriginalGrantDelta] > 0 AND [Delta] = -[OriginalGrantDelta]\n    AND [ModeratedBy] IS NOT NULL AND [ModerationRequestId] IS NOT NULL\n    AND [ModerationReason] IS NOT NULL AND LEN(LTRIM(RTRIM([ModerationReason]))) BETWEEN 1 AND 1000\n    AND [RecordedAt] IS NOT NULL AND [RecordedAt] >= [OccurredAt] AND DATEPART(TZOFFSET,[RecordedAt]) = 0\n    AND [SessionId] IS NULL AND [ReviewLogId] IS NULL AND [StudyDayId] IS NULL AND [AcademicSessionId] IS NULL)");
 
                             t.HasCheckConstraint("CK_XpLedger_Utc", "DATEPART(TZOFFSET, [OccurredAt]) = 0");
                         });
@@ -4186,6 +4288,45 @@ namespace EStudy.Infrastructure.Persistence.Migrations
                         .IsRequired();
                 });
 
+            modelBuilder.Entity("EStudy.Infrastructure.AcademicDemo.AcademicAssignment", b =>
+                {
+                    b.HasOne("Microsoft.AspNetCore.Identity.IdentityUser<System.Guid>", null)
+                        .WithMany()
+                        .HasForeignKey("AuthorId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("EStudy.Domain.Content.CourseVersion", null)
+                        .WithMany()
+                        .HasForeignKey("CourseVersionId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("Microsoft.AspNetCore.Identity.IdentityUser<System.Guid>", null)
+                        .WithMany()
+                        .HasForeignKey("LearnerId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("EStudy.Infrastructure.AcademicDemo.AcademicLearner", b =>
+                {
+                    b.HasOne("Microsoft.AspNetCore.Identity.IdentityUser<System.Guid>", null)
+                        .WithOne()
+                        .HasForeignKey("EStudy.Infrastructure.AcademicDemo.AcademicLearner", "Id")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("EStudy.Infrastructure.AcademicDemo.AcademicSession", b =>
+                {
+                    b.HasOne("Microsoft.AspNetCore.Identity.IdentityUser<System.Guid>", null)
+                        .WithMany()
+                        .HasForeignKey("LearnerId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+                });
+
             modelBuilder.Entity("EStudy.Infrastructure.Identity.AccountGovernanceState", b =>
                 {
                     b.HasOne("Microsoft.AspNetCore.Identity.IdentityUser<System.Guid>", null)
@@ -4442,6 +4583,11 @@ namespace EStudy.Infrastructure.Persistence.Migrations
 
             modelBuilder.Entity("EStudy.Infrastructure.Persistence.XpLedgerEntry", b =>
                 {
+                    b.HasOne("EStudy.Infrastructure.AcademicDemo.AcademicSession", null)
+                        .WithMany()
+                        .HasForeignKey("AcademicSessionId")
+                        .OnDelete(DeleteBehavior.Restrict);
+
                     b.HasOne("Microsoft.AspNetCore.Identity.IdentityUser<System.Guid>", null)
                         .WithMany()
                         .HasForeignKey("LearnerId")

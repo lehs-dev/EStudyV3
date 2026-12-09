@@ -18,7 +18,7 @@ public sealed record XpReversal
         var expected = kind switch
         {
             XpGrantKind.LessonCompleted => 20, XpGrantKind.LessonPerfect => 10,
-            XpGrantKind.DueReview => 2, XpGrantKind.DailyGoal => 15, XpGrantKind.SectionCompleted => 50, _ => 0
+            XpGrantKind.DueReview or XpGrantKind.SelfStudyReview => 2, XpGrantKind.SelfStudyCompleted => 20, XpGrantKind.DailyGoal => 15, XpGrantKind.SectionCompleted => 50, _ => 0
         };
         if (originalId == Guid.Empty || expected == 0 || originalDelta != expected)
             throw new DomainException("engagement.invalid_original_grant", "An original positive grant is required.");

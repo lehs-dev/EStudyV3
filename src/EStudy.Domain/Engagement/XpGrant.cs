@@ -3,7 +3,7 @@ using EStudy.Domain.Retention;
 
 namespace EStudy.Domain.Engagement;
 
-public enum XpGrantKind { LessonCompleted, LessonPerfect, DueReview, DailyGoal, SectionCompleted, Reversal }
+public enum XpGrantKind { LessonCompleted, LessonPerfect, DueReview, DailyGoal, SectionCompleted, Reversal, SelfStudyCompleted, SelfStudyReview }
 
 // BR-038 and P-04. Only a finalized server fact is eligible for a grant.
 public sealed record XpGrant
@@ -39,6 +39,21 @@ public sealed record XpGrant
 
     public static XpGrant SectionCompleted(Guid logicalSectionId) =>
         new(XpGrantKind.SectionCompleted, $"section-complete:{RequireId(logicalSectionId):D}", 50);
+
+    public static XpGrant SelfStudyCompleted(string completionKey)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(completionKey);
+        var hash = System.Security.Cryptography.SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(completionKey));
+        return new(XpGrantKind.SelfStudyCompleted, "self:" + Convert.ToHexString(hash), 20);
+    }
+
+    public static XpGrant SelfStudyReview(Guid sessionId, string wordId)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(wordId);
+        var hash = System.Security.Cryptography.SHA256.HashData(
+            System.Text.Encoding.UTF8.GetBytes($"{RequireId(sessionId):D}:{wordId}"));
+        return new(XpGrantKind.SelfStudyReview, "self-review:" + Convert.ToHexString(hash), 2);
+    }
 
     public static XpGrant DailyGoal(Guid studyDayId) =>
         new(XpGrantKind.DailyGoal, $"daily-goal:{RequireId(studyDayId):D}", 15);

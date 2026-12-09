@@ -17,9 +17,11 @@ internal static class XpLedgerMapping
                     (
                         (([Kind] = 'LessonCompleted' AND [Delta] = 20 OR [Kind] = 'LessonPerfect' AND [Delta] = 10
                             OR [Kind] = 'SectionCompleted' AND [Delta] = 50)
-                            AND [SessionId] IS NOT NULL AND [ReviewLogId] IS NULL AND [StudyDayId] IS NULL)
-                        OR ([Kind] = 'DueReview' AND [Delta] = 2 AND [SessionId] IS NULL AND [ReviewLogId] IS NOT NULL AND [StudyDayId] IS NULL)
-                        OR ([Kind] = 'DailyGoal' AND [Delta] = 15 AND [SessionId] IS NULL AND [ReviewLogId] IS NULL AND [StudyDayId] IS NOT NULL)
+                            AND [SessionId] IS NOT NULL AND [ReviewLogId] IS NULL AND [StudyDayId] IS NULL AND [AcademicSessionId] IS NULL)
+                        OR ([Kind] = 'DueReview' AND [Delta] = 2 AND [SessionId] IS NULL AND [ReviewLogId] IS NOT NULL AND [StudyDayId] IS NULL AND [AcademicSessionId] IS NULL)
+                        OR (([Kind] = 'SelfStudyCompleted' AND [Delta] = 20 OR [Kind] = 'SelfStudyReview' AND [Delta] = 2)
+                            AND [SessionId] IS NULL AND [ReviewLogId] IS NULL AND [StudyDayId] IS NULL AND [AcademicSessionId] IS NOT NULL)
+                        OR ([Kind] = 'DailyGoal' AND [Delta] = 15 AND [SessionId] IS NULL AND [ReviewLogId] IS NULL AND [StudyDayId] IS NOT NULL AND [AcademicSessionId] IS NULL)
                     )
                     AND [OriginalGrantId] IS NULL AND [OriginalGrantDelta] IS NULL AND [ModeratedBy] IS NULL
                     AND [ModerationRequestId] IS NULL AND [ModerationReason] IS NULL AND [RecordedAt] IS NULL
@@ -28,7 +30,7 @@ internal static class XpLedgerMapping
                         AND [ModeratedBy] IS NOT NULL AND [ModerationRequestId] IS NOT NULL
                         AND [ModerationReason] IS NOT NULL AND LEN(LTRIM(RTRIM([ModerationReason]))) BETWEEN 1 AND 1000
                         AND [RecordedAt] IS NOT NULL AND [RecordedAt] >= [OccurredAt] AND DATEPART(TZOFFSET,[RecordedAt]) = 0
-                        AND [SessionId] IS NULL AND [ReviewLogId] IS NULL AND [StudyDayId] IS NULL)
+                        AND [SessionId] IS NULL AND [ReviewLogId] IS NULL AND [StudyDayId] IS NULL AND [AcademicSessionId] IS NULL)
                     """);
                 table.HasCheckConstraint("CK_XpLedger_Utc", "DATEPART(TZOFFSET, [OccurredAt]) = 0");
             });

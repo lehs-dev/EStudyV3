@@ -131,6 +131,7 @@ public sealed class Exercise
     public string? Feedback { get; private set; }
     public string? Hint { get; private set; }
     public bool Required { get; private set; }
+    internal void ChangeAnswer(string answerJson) => AnswerJson = answerJson;
     public int MaxPoints { get; private set; }
 }
 

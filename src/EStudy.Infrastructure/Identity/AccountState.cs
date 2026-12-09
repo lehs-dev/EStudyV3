@@ -18,6 +18,14 @@ public sealed class AccountState
             Rev = Guid.NewGuid()
         };
 
+    internal static AccountState NewAcademicStaff(Guid userId, string displayName, string kind, DateTimeOffset now)
+    {
+        if (kind is not ("Admin" or "Teacher")) throw new ArgumentOutOfRangeException(nameof(kind));
+        var state = NewLearner(userId, displayName, now);
+        state.AccountKind = kind;
+        return state;
+    }
+
     internal static AccountState NewTeacher(Guid userId, DateTimeOffset now) => new()
     {
         UserId = userId, AccountKind = "Teacher", ActivationState = "PendingActivation", UpdatedAt = now, Rev = Guid.NewGuid()
@@ -53,6 +61,13 @@ public sealed class AccountState
         SuspendedAt = suspend ? now : null;
         SuspendedBy = suspend ? actorId : null;
         Reason = suspend ? reason : null;
+        UpdatedAt = now;
+        Rev = Guid.NewGuid();
+    }
+
+    internal void ChangeAcademicDisplayName(string name, DateTimeOffset now)
+    {
+        DisplayName = name;
         UpdatedAt = now;
         Rev = Guid.NewGuid();
     }
