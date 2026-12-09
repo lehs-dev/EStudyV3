@@ -18,7 +18,7 @@ using Microsoft.Extensions.Hosting;
 
 namespace EStudy.Infrastructure.AcademicDemo;
 
-public static class AcademicBootstrap
+public static partial class AcademicBootstrap
 {
     public const string DatabaseName = "EStudyM0DemoV62";
     public const string DemoPassword = "EStudy!Demo26";
@@ -132,9 +132,11 @@ public static class AcademicBootstrap
             db.Set<AcademicSite>().Add(new() { Id = 1 });
             await db.SaveChangesAsync(ct);
         }
+        await SeedPolishAsync(db, catalog, study, EnsureAccount, now, ct);
         Console.WriteLine($"Academic demo seeded in {DatabaseName}. Teacher login: teacher@estudy.test.");
 
-        async Task EnsureAccount(Guid id, string email, string name, string kind, string? username = null, string? role = null)
+        async Task EnsureAccount(Guid id, string email, string name, string kind, string? username = null, string? role = null,
+            ProficiencyLevel level = ProficiencyLevel.A1, int minutes = 15)
         {
             var user = await users.FindByIdAsync(id.ToString());
             if (user is not null) return;
@@ -142,13 +144,14 @@ public static class AcademicBootstrap
                 throw new InvalidOperationException($"The synthetic email {email} is already used by a different account.");
             user = new() { Id = id, UserName = username ?? email, Email = email, EmailConfirmed = true, LockoutEnabled = true };
             Check(await users.CreateAsync(user, DemoPassword));
-            db.AccountStates.Add(kind == "Learner" ? AccountState.NewLearner(id, name, now)
-                : AccountState.NewAcademicStaff(id, name, kind, now));
+            var joinedAt = now.AddDays(-45);
+            db.AccountStates.Add(kind == "Learner" ? AccountState.NewLearner(id, name, joinedAt)
+                : AccountState.NewAcademicStaff(id, name, kind, joinedAt));
             if (kind == "Learner")
             {
-                db.Set<AcademicLearner>().Add(AcademicStudy.NewLearner(id, name, true));
-                db.LearningProfiles.Add(LearningProfile.Create(id, ProficiencyLevel.A1, "Giao tiếp", "US", 15,
-                    "Asia/Ho_Chi_Minh", "ShowName", name, Guid.NewGuid(), now));
+                db.Set<AcademicLearner>().Add(AcademicStudy.NewLearner(id, name, true, level, minutes));
+                db.LearningProfiles.Add(LearningProfile.Create(id, level, "Giao tiếp", "US", minutes,
+                    "Asia/Ho_Chi_Minh", "ShowName", name, Stable("profile-" + id), joinedAt));
             }
             await db.SaveChangesAsync(ct);
             if (role is not null) Check(await users.AddToRoleAsync(user, role));

@@ -50,3 +50,11 @@
 - PASS một Chromium/page cho FAQ, nút kế hoạch, lịch sử có thời lượng, lịch sử hai nguồn, đổi UK/US và tải lại, đường dẫn lộ trình, Admin hủy/xác nhận ẩn khóa thử, thu rồi cấp lại quyền Teacher. Lượt cuối không có lỗi console ngoài phản hồi 401 dự kiến khi chưa đăng nhập và không có HTTP 5xx. Lượt trước ghi nhận favicon 404 đã sửa và một 429 khi lặp đăng nhập trong cùng cửa sổ rate limit. Lượt cuối qua sau khi cửa sổ hết hạn, giữ nguyên giới hạn.
 - PASS kiểm HTTP sau ẩn khóa. Guest không thấy khóa thử và không mở được trang chi tiết. Phiên đang học bị chặn, kết quả đã hoàn thành còn đọc được với chủ sở hữu và không xuất hiện với Learner khác. Quyền Teacher đã về trạng thái ban đầu.
 - Giữ DB và hai khóa seed. Chỉ dùng SQL/API/Vite local và một Chromium/page, RAM available trước lệnh nặng còn khoảng 7,3–8,5 GiB. Không chạy full suite, full CI local, browser matrix hay load test trong vòng này.
+
+## Final Visual & Data Polish — 09/12/2026
+
+- Nhánh `integration/v62-final-polish` từ baseline `7dfb1bc`. Rà các nhóm màn hình với source và ảnh V6.2. Bổ sung trạng thái tải và thử lại, chỉnh cụm điều hướng mobile, bảng người dùng, trạng thái hộp thoại và phản hồi form.
+- Giáo trình mở đúng nhóm từ SQL và phản ánh kết quả trên lộ trình và trang chủ. XP dùng ledger chung và cấp một lần cho mỗi nhóm. Bổ sung thư mục giảng viên từ khóa công bố và trang quản trị khóa, ghi danh, kết quả học tập.
+- Dashboard của ba vai trò hiển thị dữ liệu tổng hợp từ kết quả, ghi danh và hồ sơ. Seed sạch có 38 tài khoản, 15 khóa, 51 bài học, 54 lượt ghi danh, 50 bài giao và lịch sử hai nguồn trong khoảng 30 ngày. Seed lần hai giữ nguyên số lượng và checksum kiểm thử.
+- PASS build riêng API và client, `CurriculumTests` 4/4, unit reference 80/80, smoke HTTP và Chromium đủ bốn vai trò ở 1280 và 390 px. Kiểm tra lại trạng thái sau refresh và restart API. Lượt browser chính không có lỗi console hoặc HTTP 5xx.
+- Kết quả build, smoke, phạm vi đối chiếu và giới hạn nằm trong báo cáo bàn giao. [Final Polish Report](FINAL-POLISH-REPORT.md)

@@ -23,8 +23,20 @@ public sealed class AcademicCatalog
     }
 
     internal Activity? Find(string id, string mode) => activities.GetValueOrDefault((id, mode));
+    internal IEnumerable<Activity> Activities => fixture.Activities;
+
+    internal object[] ModuleProgress(IReadOnlySet<string> done, int vocabularyCompleted) => fixture.Activities
+        .Where(activity => activity.Module != "Vocabulary").GroupBy(activity => activity.Module)
+        .Select(group => (Module: group.Key, Keys: group.Select(a => a.CompletionKey).Distinct().ToArray()))
+        .Select(group => (object)new { module = group.Module, completed = group.Keys.Count(done.Contains), total = (int?)group.Keys.Length })
+        .Append(new { module = "Vocabulary", completed = vocabularyCompleted, total = (int?)null }).ToArray();
     public IReadOnlyList<PlanItem> Plan => fixture.Plan.Select(row => new PlanItem(row[0].GetString()!,
         row[1].GetString()!, row[2].GetString()!, row[3].GetInt32())).ToArray();
+
+    internal IReadOnlyList<PlanItem> AssignmentOptions => Plan.Concat(fixture.Activities.Where(a =>
+        (a.Module, a.Mode) is ("Typing", "translate") or ("Grammar", "choice") or ("Reading", "comprehension") or ("Video", "dictation"))
+        .Select(a => new PlanItem(a.Module, $"{a.Level} · {a.Title}", a.Id, 0, a.CompletionKey)))
+        .DistinctBy(item => item.Id).ToArray();
 
     internal IReadOnlyList<PlanItem> DailyPlan(string level, int minutes, IReadOnlySet<string> done,
         IReadOnlySet<string> todayDone)

@@ -53,9 +53,9 @@ Tất cả tài khoản dưới đây dùng mật khẩu `EStudy!Demo26`. Mật 
 
 | Email | Luồng |
 |---|---|
-| `student@estudy.test` | Minh Anh, đã ghi danh, có bài được giao và từ đến hạn |
+| `student@estudy.test` | Minh Anh, có lịch sử học, XP, lượt ghi danh, bài được giao và từ đến hạn |
 | `ha@estudy.test` | Ngọc Hà, có kết quả tự học và hồ sơ ứng tuyển |
-| `demo@estudy.test` | Tài khoản trải nghiệm từ landing |
+| `demo@estudy.test` | Tài khoản trải nghiệm từ landing, có mục từ đã đạt trong giáo trình Tiếng Anh trong lớp học |
 | `teacher@estudy.test` | Ms. Linh, có khóa đã công bố, khóa chờ duyệt và học viên |
 | `admin@estudy.test` | Quản trị tại `/admin` |
 
@@ -64,7 +64,7 @@ Tất cả tài khoản dưới đây dùng mật khẩu `EStudy!Demo26`. Mật 
 1. Guest gõ thử câu trên landing, mở khóa đã công bố. Đăng ký bằng email giả như `hocvien@estudy.test` với mật khẩu đủ rule. Đi qua 6 bước onboarding rồi kiểm Home, điểm danh và kế hoạch ngày.
 2. Learner mở **Gõ câu → Lộ trình A1 → Bài 1 → Gõ lại**, làm ba câu và xem kết quả. Dùng gợi ý ở một câu rồi ôn lại từ màn hình kết quả. Tải lại để xem phiên và lịch sử. Lần hoàn thành đầu nhận XP, lần ôn câu sai giữ nguyên XP.
 3. Mở **Ngữ pháp → Động từ to be** và làm một lượt trắc nghiệm hoặc điền từ. Tra `hello` qua Cú EStudy, lưu từ, mở **Từ vựng của tôi → Ôn từ đến hạn**. Chọn **Quên** để kiểm thời hạn mới sau 10 phút.
-4. Chọn giáo trình **Tiếng Anh hằng ngày** ở **Lộ trình**, mở một bài thuộc khóa. Kiểm tra **Phát âm → /iː/**, một bài **Đọc & Dịch** và **Video → English greetings**, bật phụ đề và phát một đoạn.
+4. Chọn giáo trình **Tiếng Anh hằng ngày** ở **Lộ trình**, mở một bài thuộc khóa. Chọn **Tiếng Anh trong lớp học**, mở nhóm **Trong lớp học**, học hết hai thẻ rồi quay lại xem trạng thái **Đã học**. Kiểm tra **Phát âm → /iː/**, một bài **Đọc & Dịch** và **Video → English greetings**, bật phụ đề và phát một đoạn.
 5. Teacher mở **Học viên** và **Giao bài**. Tạo khóa, thêm bài học, thêm bài tập gõ câu rồi **Gửi duyệt**.
 6. Admin mở **Kiểm duyệt khóa**, xem nội dung, duyệt rồi xuất bản. Xem người dùng và hồ sơ ứng tuyển. Đăng xuất, mở danh mục Guest và thấy khóa mới. Đăng nhập lại bằng Learner để kiểm tra lịch sử, kho từ và kết quả đã lưu.
 
