@@ -58,3 +58,9 @@
 - Dashboard của ba vai trò hiển thị dữ liệu tổng hợp từ kết quả, ghi danh và hồ sơ. Seed sạch có 38 tài khoản, 15 khóa, 51 bài học, 54 lượt ghi danh, 50 bài giao và lịch sử hai nguồn trong khoảng 30 ngày. Seed lần hai giữ nguyên số lượng và checksum kiểm thử.
 - PASS build riêng API và client, `CurriculumTests` 4/4, unit reference 80/80, smoke HTTP và Chromium đủ bốn vai trò ở 1280 và 390 px. Kiểm tra lại trạng thái sau refresh và restart API. Lượt browser chính không có lỗi console hoặc HTTP 5xx.
 - Kết quả build, smoke, phạm vi đối chiếu và giới hạn nằm trong báo cáo bàn giao. [Final Polish Report](FINAL-POLISH-REPORT.md)
+
+## Academic Release · Feature Freeze — 09/12/2026
+
+- Nhánh `release/v62-academic` lấy baseline `67b730a4a1e1f6222ec1c324495d5102518a53cd`, merge PR #59. Bộ bàn giao gồm 15 tài liệu Markdown và 22 ảnh chọn từ lượt Chromium Final Polish. [Mục lục Academic Release](../academic-release/README.md)
+- Đối chiếu nghiệp vụ, contract API và schema SQL với source. Báo cáo kiểm thử phân tách checkpoint, head PR #58, head PR #59 và ba workflow cloud chạy trực tiếp trên baseline merge. [Báo cáo kiểm thử](../academic-release/TEST-REPORT.md)
+- Artefact bàn giao là tài liệu và ảnh. Kiểm 28 sơ đồ Mermaid bằng trình render cục bộ, đối chiếu mã FR/NFR, route, mapping, link và ảnh. Kết quả chạy sản phẩm lấy từ các mốc nêu trong Test Report.
