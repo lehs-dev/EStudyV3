@@ -2,6 +2,11 @@
 
 # EStudy documentation — Academic Demo Edition
 
+## Academic Release sau Feature Freeze
+
+- [Mục lục bàn giao V6.2](academic-release/README.md) tập hợp SRS, Use Case, kiến trúc, API, database, ERD, báo cáo kiểm thử và tài liệu bảo vệ.
+- [Cài đặt](academic-release/INSTALLATION-GUIDE.md) · [Hướng dẫn sử dụng](academic-release/USER-GUIDE.md) · [Kịch bản bảo vệ](academic-release/DEMO-SCRIPT.md).
+
 ## Active instructions
 
 - [Root AGENTS.md](../AGENTS.md): owner-approved priority and constraints.
